@@ -1,0 +1,270 @@
+import * as THREE from 'three';
+import { loadCustomTextureOrFallback } from '../assets/customAssets';
+import {
+  createTeacherParkFallbackTexture,
+  createZzzSpriteTexture,
+} from '../assets/proceduralTextures';
+import type { Vec3 } from '../types/game';
+import { FLOOR_B1_Y } from '../world/houseLayout';
+
+export type TeacherState = 'SLEEPING' | 'SWINGING' | 'COOLDOWN';
+
+export const STORAGE_EJECT_POS: Vec3 = {
+  x: 10.0,
+  y: FLOOR_B1_Y,
+  z: 2.55,
+};
+
+export interface TeacherUpdateContext {
+  playerPos: Vec3;
+  playerSprinting: boolean;
+  madeLoudNoiseInStorage: boolean;
+}
+
+export interface TeacherUpdateResult {
+  justWoke: boolean;
+  ejectPlayer: boolean;
+  snored: boolean;
+}
+
+export class TeacherPark {
+  public readonly root = new THREE.Group();
+  public state: TeacherState = 'SLEEPING';
+
+  private readonly bodyPivot = new THREE.Group();
+  private readonly bambooPivot = new THREE.Group();
+  private readonly zzzSprite: THREE.Sprite;
+
+  private stateTimer = 0;
+  private snoreTimer = 1.2;
+  private elapsed = 0;
+
+  constructor(scene: THREE.Scene) {
+    const sweaterMat = new THREE.MeshPhongMaterial({
+      color: 0x3b4d3e,
+      shininess: 8,
+    });
+    const pantsMat = new THREE.MeshPhongMaterial({
+      color: 0x2a2b2e,
+      shininess: 5,
+    });
+    const skinMat = new THREE.MeshPhongMaterial({
+      color: 0xd1b395,
+      shininess: 10,
+    });
+    const bambooMat = new THREE.MeshPhongMaterial({
+      color: 0xb7a05a,
+      shininess: 22,
+    });
+    const bambooJointMat = new THREE.MeshPhongMaterial({
+      color: 0x6e5c2b,
+      shininess: 14,
+    });
+
+    this.root.position.set(7.4, FLOOR_B1_Y, 8.9);
+    this.root.add(this.bodyPivot);
+
+    // Torso & Legs
+    const legs = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.72, 0.22),
+      pantsMat,
+    );
+    legs.position.set(0, 0.36, 0);
+    this.bodyPivot.add(legs);
+
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.62, 0.26),
+      sweaterMat,
+    );
+    torso.position.set(0, 1.02, 0);
+    this.bodyPivot.add(torso);
+
+    // Head + Custom face texture (teacher_park.*)
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.34, 0.32),
+      skinMat,
+    );
+    head.position.set(0, 1.52, 0);
+    this.bodyPivot.add(head);
+
+    const hasDom = typeof document !== 'undefined';
+    const fallbackTex = hasDom ? createTeacherParkFallbackTexture() : null;
+    const faceMat = new THREE.MeshBasicMaterial(
+      fallbackTex ? { map: fallbackTex } : { color: 0xd1b395 },
+    );
+    const facePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.3, 0.32),
+      faceMat,
+    );
+    facePlane.position.set(0, 1.52, 0.164);
+    this.bodyPivot.add(facePlane);
+
+    if (hasDom && fallbackTex) {
+      void loadCustomTextureOrFallback('teacher_park', () => fallbackTex).then(
+        (tex) => {
+          faceMat.map = tex;
+          faceMat.needsUpdate = true;
+        },
+      );
+    }
+
+    // Right arm holding segmented bamboo stick (대나무 막대기)
+    this.bambooPivot.position.set(0.3, 1.24, 0.04);
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.45, 0.11),
+      sweaterMat,
+    );
+    arm.position.y = -0.2;
+    this.bambooPivot.add(arm);
+
+    const stick = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.03, 1.15, 8),
+      bambooMat,
+    );
+    stick.rotation.x = Math.PI / 2.3;
+    stick.position.set(0, -0.42, 0.46);
+    this.bambooPivot.add(stick);
+
+    for (const d of [0.22, 0.48, 0.74]) {
+      const joint = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.033, 0.033, 0.03, 8),
+        bambooJointMat,
+      );
+      joint.rotation.x = Math.PI / 2.3;
+      joint.position.set(0, -0.42 + (0.46 - d) * 0.2, d);
+      this.bambooPivot.add(joint);
+    }
+    this.bodyPivot.add(this.bambooPivot);
+
+    // Floating Zzz sleeping indicator
+    const zzzTex = hasDom ? createZzzSpriteTexture() : null;
+    const zzzMat = new THREE.SpriteMaterial(
+      zzzTex ? { map: zzzTex, transparent: true } : { transparent: true },
+    );
+    this.zzzSprite = new THREE.Sprite(zzzMat);
+    this.zzzSprite.scale.set(0.75, 0.38, 1);
+    this.zzzSprite.position.set(-0.65, 1.18, 0.05);
+    this.root.add(this.zzzSprite);
+
+    this.applyPose();
+    scene.add(this.root);
+  }
+
+  public reset(): void {
+    this.state = 'SLEEPING';
+    this.stateTimer = 0;
+    this.snoreTimer = 1.2;
+    this.applyPose();
+  }
+
+  public setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
+  public isPlayerInsideStorage(pos: Vec3): boolean {
+    return (
+      pos.y < -2.0 &&
+      pos.x >= 5.1 &&
+      pos.x <= 14.9 &&
+      pos.z >= 4.2 &&
+      pos.z <= 12.9
+    );
+  }
+
+  private applyPose(): void {
+    if (this.state === 'SLEEPING') {
+      // Lying peacefully along cot (X axis, centered without wall clip)
+      this.bodyPivot.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+      this.bodyPivot.position.set(0.82, 0.72, 0);
+      this.bambooPivot.position.set(0.3, 1.24, 0.38);
+      this.bambooPivot.rotation.set(Math.PI - Math.PI / 2.3, 0, 0);
+      this.zzzSprite.visible = true;
+      return;
+    }
+
+    // Awake standing beside cot facing toward storage aisle
+    this.bodyPivot.rotation.set(0, 0.8, 0);
+    this.bodyPivot.position.set(0.2, 0, 1.05);
+    this.bambooPivot.position.set(0.3, 1.24, 0.04);
+    this.bambooPivot.rotation.set(0, 0, 0);
+    this.zzzSprite.visible = false;
+  }
+
+  public update(
+    dt: number,
+    ctx: TeacherUpdateContext,
+  ): TeacherUpdateResult {
+    this.elapsed += dt;
+    const res: TeacherUpdateResult = {
+      justWoke: false,
+      ejectPlayer: false,
+      snored: false,
+    };
+
+    const inStorage = this.isPlayerInsideStorage(ctx.playerPos);
+
+    if (this.state === 'SLEEPING') {
+      this.zzzSprite.position.y = 1.18 + Math.sin(this.elapsed * 2.2) * 0.1;
+
+      this.snoreTimer -= dt;
+      if (this.snoreTimer <= 0) {
+        this.snoreTimer = 2.6;
+        res.snored = true;
+      }
+
+      if (inStorage) {
+        const distToCot = Math.hypot(
+          ctx.playerPos.x - 7.4,
+          ctx.playerPos.z - 8.9,
+        );
+        if (
+          ctx.playerSprinting ||
+          ctx.madeLoudNoiseInStorage ||
+          distToCot < 1.35
+        ) {
+          this.state = 'SWINGING';
+          this.stateTimer = 0.9;
+          this.applyPose();
+          res.justWoke = true;
+          res.ejectPlayer = true;
+          return res;
+        }
+      }
+      return res;
+    }
+
+    if (this.state === 'SWINGING') {
+      this.stateTimer -= dt;
+      const swingT = 1 - Math.max(0, this.stateTimer / 0.9);
+      this.bambooPivot.rotation.x = -1.6 + Math.sin(swingT * Math.PI * 2) * 1.4;
+      if (this.stateTimer <= 0) {
+        this.state = 'COOLDOWN';
+        this.stateTimer = 8.0;
+        this.bambooPivot.rotation.x = -0.35;
+      }
+      return res;
+    }
+
+    // COOLDOWN
+    this.stateTimer -= dt;
+    if (this.stateTimer <= 0 && !inStorage) {
+      this.state = 'SLEEPING';
+      this.snoreTimer = 1.2;
+      this.applyPose();
+    }
+    return res;
+  }
+
+  public dispose(): void {
+    this.root.removeFromParent();
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (!Array.isArray(obj.material)) obj.material.dispose();
+      } else if (obj instanceof THREE.Sprite) {
+        obj.material.map?.dispose();
+        obj.material.dispose();
+      }
+    });
+  }
+}

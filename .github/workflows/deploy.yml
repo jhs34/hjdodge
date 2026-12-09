@@ -1,0 +1,132 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - preview
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Determine deploy target
+        id: target
+        run: |
+          if [ "${{ github.ref_name }}" = "preview" ]; then
+            echo "vite_base=/hjdodge/preview/" >> "$GITHUB_OUTPUT"
+            echo "subdir=preview" >> "$GITHUB_OUTPUT"
+          else
+            echo "vite_base=/hjdodge/" >> "$GITHUB_OUTPUT"
+            echo "subdir=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build production bundle
+        env:
+          VITE_BASE: ${{ steps.target.outputs.vite_base }}
+        run: npm run build
+
+      - name: Stage combined GitHub Pages tree (main + preview)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SUBDIR: ${{ steps.target.outputs.subdir }}
+        run: |
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          rm -rf site-stage pages-artifact
+
+          if git ls-remote --exit-code --heads "$REPO_URL" gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "$REPO_URL" site-stage
+          else
+            mkdir -p site-stage
+            git -C site-stage init
+            git -C site-stage checkout --orphan gh-pages
+            git -C site-stage remote add origin "$REPO_URL"
+          fi
+
+          touch site-stage/.nojekyll
+
+          if [ "$DEPLOY_SUBDIR" = "preview" ]; then
+            rm -rf site-stage/preview
+            mkdir -p site-stage/preview
+            cp -a dist/. site-stage/preview/
+            if [ ! -f site-stage/index.html ]; then
+              cat <<'EOF' > site-stage/index.html
+          <!doctype html>
+          <html lang="ko">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <title>형진할매 피하기</title>
+              <style>
+                body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #090807; color: #e6dccb; font-family: serif; text-align: center; padding: 1.5rem; }
+                .card { max-width: 26rem; padding: 2rem; border: 1px solid rgba(203,184,155,0.28); background: rgba(18,15,13,0.92); }
+                a { display: inline-block; margin-top: 1.25rem; padding: 0.75rem 1.4rem; background: #8c2020; color: #f6efe3; text-decoration: none; font-weight: 700; border-radius: 4px; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h1>형진할매 피하기</h1>
+                <p>정식 오픈 준비 중입니다. 먼저 프리뷰 버전에서 플레이하실 수 있습니다.</p>
+                <a href="./preview/">프리뷰 버전 플레이하기</a>
+              </div>
+            </body>
+          </html>
+          EOF
+            fi
+          else
+            find site-stage -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'preview' ! -name '.nojekyll' -exec rm -rf {} +
+            cp -a dist/. site-stage/
+          fi
+
+          git -C site-stage config user.name "github-actions[bot]"
+          git -C site-stage config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C site-stage add -A
+          if ! git -C site-stage diff --cached --quiet; then
+            git -C site-stage commit -m "Deploy ${{ github.ref_name }} (${{ github.sha }})"
+            git -C site-stage push origin HEAD:gh-pages
+          fi
+
+          mkdir -p pages-artifact
+          cp -a site-stage/. pages-artifact/
+          rm -rf pages-artifact/.git
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./pages-artifact
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ github.ref_name == 'preview' && format('{0}preview/', steps.deployment.outputs.page_url) || steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

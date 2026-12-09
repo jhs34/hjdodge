@@ -1,0 +1,166 @@
+import {
+  ITEM_LABELS,
+  type ItemId,
+  type Vec3,
+  type WorldItem,
+} from '../types/game';
+
+export const MAX_DAYS = 5;
+export const MAX_PLAYER_HP = 5;
+export const HEAT_BARRIER_SECONDS = 45;
+
+export class GameState {
+  public day = 1;
+  public hp = MAX_PLAYER_HP;
+  public heldItem: ItemId | null = null;
+
+  // Persistent house progress across Days 1..5
+  public dresserOpened = false;
+  public prisonBridgeLocked = false;
+  public vaseBroken = false;
+  public teddyPushed = false;
+  public lockboxKey1 = false;
+  public lockboxKey2 = false;
+  public carKeySpawned = false;
+  public carKeyInserted = false;
+  public waterLoaded = false;
+  public tvActive = false;
+  public tvCooldownSec = 0;
+  public electricBlanketTimerSec = 0;
+  public lastDeathReason = '';
+
+  public tickTimers(dt: number): boolean {
+    let heatJustExpired = false;
+    if (this.electricBlanketTimerSec > 0) {
+      this.electricBlanketTimerSec = Math.max(0, this.electricBlanketTimerSec - dt);
+      if (this.electricBlanketTimerSec === 0) {
+        heatJustExpired = true;
+      }
+    }
+    if (this.tvCooldownSec > 0) {
+      this.tvCooldownSec = Math.max(0, this.tvCooldownSec - dt);
+    }
+    return heatJustExpired;
+  }
+
+  public isGrannyRoomHeated(): boolean {
+    return this.electricBlanketTimerSec > 0;
+  }
+
+  public applyDamage(amount: number): { died: boolean } {
+    this.hp = Math.max(0, this.hp - amount);
+    return { died: this.hp <= 0 };
+  }
+
+  public dropHeldItem(
+    dropPos: Vec3,
+    items: WorldItem[],
+  ): { droppedItem: ItemId | null } {
+    if (!this.heldItem) return { droppedItem: null };
+    const id = this.heldItem;
+    const item = items.find((i) => i.id === id);
+    if (item) {
+      item.x = dropPos.x;
+      item.y = dropPos.y + 0.14;
+      item.z = dropPos.z;
+      item.pickedUp = false;
+      item.visible = true;
+    }
+    this.heldItem = null;
+    return { droppedItem: id };
+  }
+
+  public pickupItem(
+    itemId: ItemId,
+    dropPos: Vec3,
+    items: WorldItem[],
+  ): { picked: boolean; swappedFrom: ItemId | null } {
+    const target = items.find((i) => i.id === itemId);
+    if (!target || !target.visible || target.pickedUp) {
+      return { picked: false, swappedFrom: null };
+    }
+
+    let swappedFrom: ItemId | null = null;
+    if (this.heldItem && this.heldItem !== itemId) {
+      const dropRes = this.dropHeldItem(dropPos, items);
+      swappedFrom = dropRes.droppedItem;
+    }
+
+    target.pickedUp = true;
+    target.visible = false;
+    this.heldItem = itemId;
+    return { picked: true, swappedFrom };
+  }
+
+  public setElectricBlanketTemp(
+    tempC: number,
+  ): 'ACTIVATED' | 'OVERHEAT' | 'TOO_COOL' {
+    if (tempC === 69) {
+      this.electricBlanketTimerSec = HEAT_BARRIER_SECONDS;
+      return 'ACTIVATED';
+    }
+    return tempC > 69 ? 'OVERHEAT' : 'TOO_COOL';
+  }
+
+  public tryInsertLockboxKey(items: WorldItem[]): {
+    status: 'INSERTED_ONE' | 'UNLOCKED_CAR_KEY' | 'ALREADY_DONE' | 'WRONG_ITEM';
+    insertedKey?: ItemId;
+  } {
+    if (this.carKeySpawned) {
+      return { status: 'ALREADY_DONE' };
+    }
+
+    if (this.heldItem === 'key1' && !this.lockboxKey1) {
+      this.lockboxKey1 = true;
+      this.heldItem = null;
+      if (this.lockboxKey2) {
+        this.spawnCarKey(items);
+        return { status: 'UNLOCKED_CAR_KEY', insertedKey: 'key1' };
+      }
+      return { status: 'INSERTED_ONE', insertedKey: 'key1' };
+    }
+
+    if (this.heldItem === 'key2' && !this.lockboxKey2) {
+      this.lockboxKey2 = true;
+      this.heldItem = null;
+      if (this.lockboxKey1) {
+        this.spawnCarKey(items);
+        return { status: 'UNLOCKED_CAR_KEY', insertedKey: 'key2' };
+      }
+      return { status: 'INSERTED_ONE', insertedKey: 'key2' };
+    }
+
+    return { status: 'WRONG_ITEM' };
+  }
+
+  private spawnCarKey(items: WorldItem[]): void {
+    this.carKeySpawned = true;
+    const carKey = items.find((i) => i.id === 'car_key');
+    if (carKey) {
+      carKey.visible = true;
+      carKey.pickedUp = false;
+    }
+  }
+
+  public advanceDayOrGameOver(
+    cause: string,
+    safeDropPos: Vec3,
+    items: WorldItem[],
+  ): 'NEXT_DAY' | 'GAME_OVER' {
+    this.lastDeathReason = cause;
+    this.dropHeldItem(safeDropPos, items);
+    this.tvActive = false;
+
+    if (this.day >= MAX_DAYS) {
+      return 'GAME_OVER';
+    }
+
+    this.day += 1;
+    this.hp = MAX_PLAYER_HP;
+    return 'NEXT_DAY';
+  }
+
+  public getHeldItemLabel(): string | null {
+    return this.heldItem ? ITEM_LABELS[this.heldItem] : null;
+  }
+}

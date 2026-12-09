@@ -1,0 +1,1002 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadCustomTextureOrFallback } from '../assets/customAssets';
+import {
+  AnimatedTvStatic,
+  createHouseTextures,
+  type HouseTextureSet,
+} from '../assets/proceduralTextures';
+import type { DoorDef, ItemId, WorldItem } from '../types/game';
+import {
+  CEILING_1F_Y,
+  CEILING_2F_Y,
+  CEILING_B1_Y,
+  FLOOR_1F_Y,
+  FLOOR_2F_Y,
+  FLOOR_B1_Y,
+} from './houseLayout';
+
+export interface DoorVisual {
+  def: DoorDef;
+  pivot: THREE.Group;
+  currentAngle: number;
+  targetAngle: number;
+}
+
+export interface BuiltHouseScene {
+  textures: HouseTextureSet;
+  tvStatic: AnimatedTvStatic;
+  doorVisuals: Map<string, DoorVisual>;
+  itemMeshes: Map<ItemId, THREE.Group>;
+  trapsGroup: THREE.Group;
+  hallLampLight: THREE.PointLight;
+  bathLight: THREE.PointLight;
+  emptyRoomLight: THREE.PointLight;
+  emptyBulbMat: THREE.MeshBasicMaterial;
+  blanketHeatLight: THREE.PointLight;
+  blanketMat: THREE.MeshPhongMaterial;
+  dresserDrawer: THREE.Group;
+  prisonButtonLedMat: THREE.MeshBasicMaterial;
+  prisonSupportBeams: THREE.Group;
+  prisonPlanks: THREE.Group;
+  vaseIntact: THREE.Group;
+  vaseShards: THREE.Group;
+  bathWater: THREE.Mesh;
+  spiderRig: THREE.Group;
+  teddyGroup: THREE.Group;
+  lockboxLed1Mat: THREE.MeshBasicMaterial;
+  lockboxLed2Mat: THREE.MeshBasicMaterial;
+  carGroup: THREE.Group;
+  drivewayGroup: THREE.Group;
+  kitchenSinkGroup: THREE.Group;
+  carTrunkPivot: THREE.Group;
+  carHeadlightMat: THREE.MeshBasicMaterial;
+  garageShutter: THREE.Mesh;
+  updateVisibilityForPlayer: (playerX: number, playerY: number, playerZ: number) => void;
+  setCutsceneFloorMode: (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => void;
+  dispose: () => void;
+}
+
+class StaticBatcher {
+  private readonly buckets = new Map<
+    THREE.Material,
+    THREE.BufferGeometry[]
+  >();
+
+  public addBox(
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material,
+    rotX = 0,
+    rotY = 0,
+    rotZ = 0,
+  ): void {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (rotX !== 0) geo.rotateX(rotX);
+    if (rotY !== 0) geo.rotateY(rotY);
+    if (rotZ !== 0) geo.rotateZ(rotZ);
+    geo.translate(x, y, z);
+
+    let list = this.buckets.get(material);
+    if (!list) {
+      list = [];
+      this.buckets.set(material, list);
+    }
+    list.push(geo);
+  }
+
+  public addDoorFrame(
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    woodMat: THREE.Material,
+  ): void {
+    const offsets: Array<[number, number, number, number, number, number]> = [
+      [0.1, 2.38, 0.28, -0.7, 1.19, 0],
+      [0.1, 2.38, 0.28, 0.7, 1.19, 0],
+      [1.5, 0.1, 0.28, 0, 2.38, 0],
+    ];
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    for (const [w, h, d, lx, ly, lz] of offsets) {
+      const wx = x + lx * cos + lz * sin;
+      const wz = z - lx * sin + lz * cos;
+      this.addBox(w, h, d, wx, y + ly, wz, woodMat, 0, rotY, 0);
+    }
+  }
+
+  public addBed(
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    scaleX: number,
+    woodMat: THREE.Material,
+    fabricMat: THREE.Material,
+    blanketMat: THREE.Material,
+    pillowMat: THREE.Material,
+  ): void {
+    const parts: Array<[number, number, number, number, number, number, THREE.Material]> = [
+      [0.11, 0.44, 0.11, -0.68, 0.22, -0.92, woodMat],
+      [0.11, 0.44, 0.11, 0.68, 0.22, -0.92, woodMat],
+      [0.11, 0.44, 0.11, -0.68, 0.22, 0.92, woodMat],
+      [0.11, 0.44, 0.11, 0.68, 0.22, 0.92, woodMat],
+      [1.5, 0.12, 2.02, 0, 0.46, 0, woodMat],
+      [1.52, 0.72, 0.1, 0, 0.78, 0.98, woodMat],
+      [1.38, 0.2, 1.86, 0, 0.62, -0.02, fabricMat],
+      [1.42, 0.12, 1.25, 0, 0.68, -0.32, blanketMat],
+      [0.92, 0.11, 0.42, 0, 0.76, 0.68, pillowMat],
+    ];
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    for (const [w, h, d, lx, ly, lz, mat] of parts) {
+      const sx = lx * scaleX;
+      const wx = x + sx * cos + lz * sin;
+      const wz = z - sx * sin + lz * cos;
+      this.addBox(w * scaleX, h, d, wx, y + ly, wz, mat, 0, rotY, 0);
+    }
+  }
+
+  public addLocker(
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    woodMat: THREE.Material,
+    metalMat: THREE.Material,
+  ): void {
+    const parts: Array<[number, number, number, number, number, number, THREE.Material]> = [
+      [0.08, 2.15, 1.22, 0.36, 1.075, 0, woodMat],
+      [0.82, 0.08, 1.24, 0, 2.11, 0, woodMat],
+      [0.82, 0.08, 1.24, 0, 0.04, 0, woodMat],
+      [0.8, 2.06, 0.08, 0, 1.075, -0.57, woodMat],
+      [0.8, 2.06, 0.08, 0, 1.075, 0.57, woodMat],
+      [0.05, 1.98, 0.5, -0.37, 1.075, -0.28, woodMat],
+      [0.05, 1.98, 0.5, -0.37, 1.075, 0.28, woodMat],
+      [0.04, 0.18, 0.03, -0.41, 1.05, -0.08, metalMat],
+      [0.04, 0.18, 0.03, -0.41, 1.05, 0.08, metalMat],
+    ];
+    for (let i = 0; i < 4; i++) {
+      parts.push([0.06, 0.04, 0.28, -0.38, 1.48 + i * 0.1, -0.28, metalMat]);
+      parts.push([0.06, 0.04, 0.28, -0.38, 1.48 + i * 0.1, 0.28, metalMat]);
+    }
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    for (const [w, h, d, lx, ly, lz, mat] of parts) {
+      const wx = x + lx * cos + lz * sin;
+      const wz = z - lx * sin + lz * cos;
+      this.addBox(w, h, d, wx, y + ly, wz, mat, 0, rotY, 0);
+    }
+  }
+
+  public flushInto(target: THREE.Group): void {
+    for (const [material, geometries] of this.buckets.entries()) {
+      if (geometries.length === 0) continue;
+      const merged =
+        geometries.length === 1
+          ? geometries[0]
+          : mergeGeometries(geometries, false);
+      if (merged) {
+        const mesh = new THREE.Mesh(merged, material);
+        target.add(mesh);
+      }
+      if (geometries.length > 1) {
+        for (const g of geometries) g.dispose();
+      }
+    }
+    this.buckets.clear();
+  }
+}
+
+function addBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  material: THREE.Material,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+export function createBearTrapMesh(textures: HouseTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  const metalMat = new THREE.MeshPhongMaterial({
+    map: textures.rustedMetal,
+    shininess: 35,
+  });
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.24, 0.032, 6, 14),
+    metalMat,
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.035;
+  group.add(ring);
+
+  const plate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.12, 0.03, 10),
+    metalMat,
+  );
+  plate.position.y = 0.02;
+  group.add(plate);
+
+  const spikeGeo = new THREE.ConeGeometry(0.022, 0.07, 4);
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2;
+    const spike = new THREE.Mesh(spikeGeo, metalMat);
+    spike.position.set(Math.cos(angle) * 0.22, 0.07, Math.sin(angle) * 0.22);
+    group.add(spike);
+  }
+
+  return group;
+}
+
+export function createPickupMesh(itemId: ItemId): THREE.Group {
+  const grp = new THREE.Group();
+
+  if (itemId === 'key1' || itemId === 'key2' || itemId === 'car_key') {
+    const color =
+      itemId === 'key1' ? 0xd9a74a : itemId === 'key2' ? 0x9aaec4 : 0xc93a3a;
+    const mat = new THREE.MeshPhongMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.3,
+      shininess: 65,
+    });
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.018, 6, 12), mat);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.z = -0.07;
+    grp.add(bow);
+    addBox(grp, 0.025, 0.02, 0.16, 0, 0, 0.03, mat);
+    addBox(grp, 0.045, 0.02, 0.025, 0.025, 0, 0.09, mat);
+    addBox(grp, 0.035, 0.02, 0.022, 0.02, 0, 0.055, mat);
+    return grp;
+  }
+
+  if (itemId === 'needle') {
+    const mat = new THREE.MeshPhongMaterial({
+      color: 0xd0e2ea,
+      emissive: 0x3b6e82,
+      emissiveIntensity: 0.4,
+      shininess: 80,
+    });
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8),
+      mat,
+    );
+    body.rotation.z = Math.PI / 2;
+    grp.add(body);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.09, 6), mat);
+    tip.rotation.z = -Math.PI / 2;
+    tip.position.x = 0.15;
+    grp.add(tip);
+    return grp;
+  }
+
+  const jugMat = new THREE.MeshPhongMaterial({
+    color: 0x3c7fb5,
+    emissive: 0x163854,
+    emissiveIntensity: 0.3,
+    shininess: 40,
+  });
+  addBox(grp, 0.24, 0.34, 0.18, 0, 0.17, 0, jugMat);
+  const cap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8),
+    new THREE.MeshPhongMaterial({ color: 0xe6e0d4, shininess: 30 }),
+  );
+  cap.position.set(0.04, 0.36, 0);
+  grp.add(cap);
+  return grp;
+}
+
+export function buildFullHouseScene(
+  scene: THREE.Scene,
+  doors: DoorDef[],
+  items: WorldItem[],
+): BuiltHouseScene {
+  const textures = createHouseTextures();
+  const tvStatic = new AnimatedTvStatic();
+  const root = new THREE.Group();
+  scene.add(root);
+
+  const floor2Group = new THREE.Group();
+  const floor1Group = new THREE.Group();
+  const floorB1Group = new THREE.Group();
+  const stairs21Group = new THREE.Group();
+  const stairs1BGroup = new THREE.Group();
+  const drivewayGroup = new THREE.Group();
+  drivewayGroup.visible = false;
+  root.add(
+    floor2Group,
+    floor1Group,
+    floorB1Group,
+    stairs21Group,
+    stairs1BGroup,
+    drivewayGroup,
+  );
+
+  // Fast, rich MeshPhongMaterial (smooth SpotLight cones + 3-4x faster shader than PBR!)
+  const floorMat = new THREE.MeshPhongMaterial({ map: textures.woodFloor, shininess: 14 });
+  const wallMat = new THREE.MeshPhongMaterial({ map: textures.wallpaper, shininess: 6 });
+  const ceilingMat = new THREE.MeshPhongMaterial({ map: textures.ceiling, shininess: 4 });
+  const woodMat = new THREE.MeshPhongMaterial({ map: textures.walnutWood, shininess: 20 });
+  const fabricMat = new THREE.MeshPhongMaterial({ map: textures.fabric, shininess: 4 });
+  const metalMat = new THREE.MeshPhongMaterial({ map: textures.rustedMetal, shininess: 55 });
+  const bloodTileMat = new THREE.MeshPhongMaterial({ map: textures.bloodTile, shininess: 26 });
+  const prisonStoneMat = new THREE.MeshPhongMaterial({ map: textures.prisonStone, shininess: 8 });
+  const kitchenTileMat = new THREE.MeshPhongMaterial({ map: textures.kitchenTile, shininess: 22 });
+  const concreteFloorMat = new THREE.MeshPhongMaterial({ map: textures.concreteFloor, shininess: 6 });
+  const concreteWallMat = new THREE.MeshPhongMaterial({ map: textures.concreteWall, shininess: 5 });
+  const carpetMat = new THREE.MeshPhongMaterial({ map: textures.carpet, shininess: 3 });
+  const blanketDefaultMat = new THREE.MeshPhongMaterial({ color: 0x3b2824, shininess: 4 });
+  const blanketMasterMat = new THREE.MeshPhongMaterial({ color: 0x48222a, shininess: 4 });
+  const pillowMat = new THREE.MeshPhongMaterial({ color: 0x9b8e7b, shininess: 5 });
+  const porcelainMat = new THREE.MeshPhongMaterial({ color: 0x9b978f, shininess: 40 });
+
+  // Light #1: Global ambient fill (always on)
+  root.add(new THREE.HemisphereLight(0x746a5e, 0x1d1814, 0.95));
+
+  // =====================================================================
+  // 2F BATCHED GEOMETRY
+  // =====================================================================
+  const b2 = new StaticBatcher();
+  const f2 = FLOOR_2F_Y;
+  const h2 = CEILING_2F_Y - f2;
+  const y2Mid = f2 + h2 / 2;
+
+  b2.addBox(6.24, 0.14, 6.24, 0, f2 - 0.07, 5.0, floorMat);
+  b2.addBox(18.24, 0.14, 4.24, 0, f2 - 0.07, 0, floorMat);
+  b2.addBox(7.24, 0.14, 7.24, -12.5, f2 - 0.07, 0, floorMat);
+  b2.addBox(5.24, 0.14, 6.24, 6.5, f2 - 0.07, 5.0, bloodTileMat);
+  b2.addBox(1.7, 0.14, 6.24, 9.8, f2 - 0.07, 0, prisonStoneMat);
+  b2.addBox(5.4, 0.14, 6.24, 16.4, f2 - 0.07, 0, prisonStoneMat);
+  b2.addBox(36, 0.16, 17, 1.5, CEILING_2F_Y + 0.08, 0.5, ceilingMat);
+
+  // Start room
+  b2.addBox(6.24, h2, 0.24, 0, y2Mid, 8.0, wallMat);
+  b2.addBox(0.24, h2, 6.12, -3.0, y2Mid, 5.0, wallMat);
+  b2.addBox(0.24, h2, 6.12, 3.0, y2Mid, 5.0, wallMat);
+  b2.addBox(2.47, h2, 0.24, -1.885, y2Mid, 2.0, wallMat);
+  b2.addBox(2.47, h2, 0.24, 1.885, y2Mid, 2.0, wallMat);
+  b2.addBox(1.32, h2 - 2.34, 0.24, 0, f2 + 2.34 + (h2 - 2.34) / 2, 2.0, wallMat);
+  b2.addDoorFrame(0, f2, 2.0, 0, woodMat);
+  b2.addBox(1.44, 0.14, 0.05, 0.75, f2 + 1.98, 7.77, woodMat, 0, 0, 0.07);
+  b2.addBox(1.44, 0.14, 0.05, 0.75, f2 + 1.52, 7.77, woodMat, 0, 0, -0.05);
+
+  b2.addBed(-2.1, f2, 5.9, 0, 1.0, woodMat, fabricMat, blanketDefaultMat, pillowMat);
+  b2.addLocker(2.44, f2, 5.65, 0, woodMat, metalMat);
+
+  // Start room desk + lamp base
+  b2.addBox(0.86, 0.07, 1.38, -2.2, f2 + 0.78, 3.18, woodMat);
+  for (const [lx, lz] of [[-0.36, -0.62], [0.36, -0.62], [-0.36, 0.62], [0.36, 0.62]]) {
+    b2.addBox(0.07, 0.76, 0.07, -2.2 + lx, f2 + 0.38, 3.18 + lz, woodMat);
+  }
+  b2.addBox(0.18, 0.04, 0.18, -2.35, f2 + 0.84, 2.74, metalMat);
+  b2.addBox(0.04, 0.32, 0.04, -2.35, f2 + 1.0, 2.74, metalMat);
+
+  // 2F Hallway
+  b2.addBox(14.32, h2, 0.24, -1.96, y2Mid, -2.0, wallMat);
+  b2.addBox(1.64, h2, 0.24, 8.36, y2Mid, -2.0, wallMat);
+  b2.addBox(6.12, h2, 0.24, -6.06, y2Mid, 2.0, wallMat);
+  b2.addBox(2.75, h2, 0.24, 4.375, y2Mid, 2.0, wallMat);
+  b2.addBox(2.07, h2, 0.24, 8.085, y2Mid, 2.0, wallMat);
+  b2.addBox(1.32, h2 - 2.34, 0.24, 6.4, f2 + 2.34 + (h2 - 2.34) / 2, 2.0, wallMat);
+  b2.addDoorFrame(6.4, f2, 2.0, 0, woodMat);
+
+  b2.addBox(0.24, h2, 2.97, -9.0, y2Mid, -2.135, wallMat);
+  b2.addBox(0.24, h2, 2.97, -9.0, y2Mid, 2.135, wallMat);
+  b2.addBox(0.24, h2 - 2.34, 1.32, -9.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, wallMat);
+  b2.addDoorFrame(-9.0, f2, 0, Math.PI / 2, woodMat);
+
+  b2.addBox(0.24, h2, 2.47, 9.0, y2Mid, -1.885, wallMat);
+  b2.addBox(0.24, h2, 2.47, 9.0, y2Mid, 1.885, wallMat);
+  b2.addBox(0.24, h2 - 2.34, 1.32, 9.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, prisonStoneMat);
+  b2.addDoorFrame(9.0, f2, 0, -Math.PI / 2, metalMat);
+  b2.addBox(15.6, 0.015, 1.45, 0, f2 + 0.008, 0, carpetMat);
+
+  // Master Bedroom
+  b2.addBox(0.24, h2, 7.24, -16.0, y2Mid, 0, wallMat);
+  b2.addBox(7.24, h2, 0.24, -12.5, y2Mid, -3.5, wallMat);
+  b2.addBox(7.24, h2, 0.24, -12.5, y2Mid, 3.5, wallMat);
+  b2.addBed(-14.2, f2, -1.6, Math.PI / 2, 1.15, woodMat, fabricMat, blanketMasterMat, pillowMat);
+  b2.addLocker(-14.9, f2, 2.35, Math.PI, woodMat, metalMat);
+  b2.addBox(1.5, 0.9, 0.7, -11.8, f2 + 0.45, -2.9, woodMat);
+  b2.addBox(0.95, 1.1, 0.06, -11.8, f2 + 1.45, -3.18, woodMat);
+  b2.addBox(0.8, 0.92, 0.04, -11.8, f2 + 1.45, -3.15, porcelainMat);
+
+  // Prison
+  b2.addBox(0.24, h2, 6.24, 19.0, y2Mid, 0, prisonStoneMat);
+  b2.addBox(10.24, h2, 0.24, 14.0, y2Mid, -3.0, prisonStoneMat);
+  b2.addBox(10.24, h2, 0.24, 14.0, y2Mid, 3.0, prisonStoneMat);
+  for (let bz = -2.4; bz <= 2.4; bz += 0.55) {
+    if (Math.abs(bz) < 0.7) continue;
+    b2.addBox(0.05, h2 - 0.3, 0.05, 9.25, f2 + (h2 - 0.3) / 2, bz, metalMat);
+  }
+  b2.addBox(0.14, 0.26, 0.22, 8.85, f2 + 1.35, -1.35, metalMat);
+  b2.addBox(0.8, 0.9, 0.8, 17.55, f2 + 0.45, 0, prisonStoneMat);
+
+  // Bathroom
+  b2.addBox(0.24, h2, 6.24, 4.0, y2Mid, 5.0, bloodTileMat);
+  b2.addBox(0.24, h2, 6.24, 9.0, y2Mid, 5.0, bloodTileMat);
+  b2.addBox(5.24, h2, 0.24, 6.5, y2Mid, 8.0, bloodTileMat);
+  b2.addBox(0.65, 0.82, 1.1, 4.5, f2 + 0.41, 4.45, porcelainMat);
+  b2.addBox(0.12, 0.22, 0.12, 4.3, f2 + 0.94, 4.45, metalMat);
+  b2.addBox(1.5, 0.12, 2.7, 8.0, f2 + 0.06, 5.5, porcelainMat);
+  b2.addBox(0.12, 0.7, 2.7, 7.3, f2 + 0.36, 5.5, porcelainMat);
+  b2.addBox(0.12, 0.7, 2.7, 8.7, f2 + 0.36, 5.5, porcelainMat);
+  b2.addBox(1.5, 0.7, 0.12, 8.0, f2 + 0.36, 4.2, porcelainMat);
+  b2.addBox(1.5, 0.7, 0.12, 8.0, f2 + 0.36, 6.8, porcelainMat);
+
+  b2.flushInto(floor2Group);
+
+  // 2F Non-merged / Dynamic Props
+  const winPane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.18, 1.28),
+    new THREE.MeshBasicMaterial({ map: textures.windowGlass }),
+  );
+  winPane.rotation.y = Math.PI;
+  winPane.position.set(0.75, f2 + 1.75, 7.82);
+  floor2Group.add(winPane);
+
+  const noteMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.34, 0.42),
+    new THREE.MeshBasicMaterial({ map: textures.paperNote }),
+  );
+  noteMesh.rotation.x = -Math.PI / 2;
+  noteMesh.rotation.z = 0.18;
+  noteMesh.position.set(-2.12, f2 + 0.822, 3.1);
+  floor2Group.add(noteMesh);
+
+  const dresserDrawer = new THREE.Group();
+  dresserDrawer.position.set(-11.8, f2, -2.9);
+  addBox(dresserDrawer, 0.65, 0.24, 0.5, 0, 0.72, 0.14, woodMat);
+  addBox(dresserDrawer, 0.16, 0.04, 0.06, 0, 0.72, 0.41, metalMat);
+  floor2Group.add(dresserDrawer);
+
+  const prisonButtonLedMat = new THREE.MeshBasicMaterial({ color: 0xc93030 });
+  const btnLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.1), prisonButtonLedMat);
+  btnLed.position.set(8.77, f2 + 1.35, -1.35);
+  floor2Group.add(btnLed);
+
+  const prisonPlanks = new THREE.Group();
+  prisonPlanks.position.set(12.2, f2 - 0.04, 0);
+  for (let pz = -2.5; pz <= 2.5; pz += 0.62) {
+    addBox(prisonPlanks, 3.2, 0.08, 0.52, 0, 0, pz, woodMat);
+  }
+  floor2Group.add(prisonPlanks);
+  addBox(floor2Group, 3.25, 0.1, 5.8, 12.2, f2 - 2.2, 0, new THREE.MeshBasicMaterial({ color: 0x030303 }));
+
+  const prisonSupportBeams = new THREE.Group();
+  prisonSupportBeams.visible = false;
+  addBox(prisonSupportBeams, 3.3, 0.14, 0.22, 12.2, f2 - 0.18, -1.4, metalMat);
+  addBox(prisonSupportBeams, 3.3, 0.14, 0.22, 12.2, f2 - 0.18, 1.4, metalMat);
+  floor2Group.add(prisonSupportBeams);
+
+  const vaseMat = new THREE.MeshPhongMaterial({ color: 0x7b4c39, shininess: 40 });
+  const vaseIntact = new THREE.Group();
+  vaseIntact.position.set(17.55, f2 + 0.9, 0);
+  const vaseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.44, 10), vaseMat);
+  vaseBody.position.y = 0.22;
+  vaseIntact.add(vaseBody);
+  const vaseNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10), vaseMat);
+  vaseNeck.position.y = 0.48;
+  vaseIntact.add(vaseNeck);
+  floor2Group.add(vaseIntact);
+
+  const vaseShards = new THREE.Group();
+  vaseShards.position.set(17.55, f2 + 0.91, 0);
+  vaseShards.visible = false;
+  for (let i = 0; i < 6; i++) {
+    const shard = addBox(vaseShards, 0.12, 0.03, 0.09, (i - 2.5) * 0.09, 0.015, ((i * 7) % 3 - 1) * 0.12, vaseMat);
+    shard.rotation.y = i * 0.8;
+  }
+  floor2Group.add(vaseShards);
+
+  const bathWater = new THREE.Mesh(
+    new THREE.BoxGeometry(1.26, 0.04, 2.44),
+    new THREE.MeshPhongMaterial({ color: 0x450909, shininess: 75 }),
+  );
+  bathWater.position.set(8.0, f2 + 0.14, 5.5);
+  bathWater.visible = false;
+  floor2Group.add(bathWater);
+
+  // 2F Lights (2 max inside floor2Group)
+  const hallLampLight = new THREE.PointLight(0xffcb88, 1.6, 24.0, 1.35);
+  hallLampLight.position.set(-1.0, CEILING_2F_Y - 0.35, 1.5);
+  floor2Group.add(hallLampLight);
+
+  const bathLight = new THREE.PointLight(0xd93030, 1.25, 8.0, 1.6);
+  bathLight.position.set(6.5, CEILING_2F_Y - 0.45, 5.0);
+  floor2Group.add(bathLight);
+
+  // =====================================================================
+  // 2F -> 1F WOODEN STAIRS
+  // =====================================================================
+  const b21 = new StaticBatcher();
+  b21.addBox(0.24, 7.56, 8.24, 5.2, 3.7, -6.0, wallMat);
+  b21.addBox(0.24, 7.56, 8.24, 7.6, 3.7, -6.0, wallMat);
+  b21.addBox(2.64, 0.16, 8.4, 6.4, CEILING_2F_Y + 0.08, -6.0, ceilingMat);
+  const steps21 = 18;
+  for (let i = 0; i < steps21; i++) {
+    const t = (i + 0.5) / steps21;
+    const sz = -2.0 + t * -8.0;
+    const sy = f2 + t * (FLOOR_1F_Y - f2);
+    b21.addBox(2.24, 0.22, 8.0 / steps21 + 0.06, 6.4, sy - 0.11, sz, woodMat);
+  }
+  b21.flushInto(stairs21Group);
+
+  // =====================================================================
+  // 1F BATCHED GEOMETRY
+  // =====================================================================
+  const b1f = new StaticBatcher();
+  const f1 = FLOOR_1F_Y;
+  const h1 = CEILING_1F_Y - f1;
+  const y1Mid = f1 + h1 / 2;
+
+  b1f.addBox(16.74, 0.14, 14.74, 0.25, f1 - 0.07, -5.25, floorMat);
+  b1f.addBox(8.24, 0.14, 9.74, -12.0, f1 - 0.07, -5.75, kitchenTileMat);
+  b1f.addBox(13.44, 0.14, 7.24, -1.4, f1 - 0.07, 5.5, floorMat);
+
+  b1f.addBox(13.4, 0.16, 14.74, -1.4, CEILING_1F_Y + 0.08, -5.25, ceilingMat);
+  b1f.addBox(3.6, 0.16, 2.8, 6.8, CEILING_1F_Y + 0.08, -11.3, ceilingMat);
+  b1f.addBox(8.24, 0.16, 9.74, -12.0, CEILING_1F_Y + 0.08, -5.75, ceilingMat);
+  b1f.addBox(13.44, 0.16, 7.24, -1.4, CEILING_1F_Y + 0.08, 5.5, ceilingMat);
+
+  // Living Room walls
+  b1f.addBox(16.74, h1, 0.24, 0.25, y1Mid, -12.5, wallMat);
+  b1f.addBox(0.24, h1, 1.5, 8.5, y1Mid, -12.35, wallMat);
+  b1f.addBox(1.14, h1, 0.24, 8.05, y1Mid, -9.8, wallMat);
+  b1f.addBox(0.24, h1, 6.62, -8.0, y1Mid, -9.31, wallMat);
+  b1f.addBox(0.24, h1, 7.12, -8.0, y1Mid, -1.29, wallMat);
+  b1f.addBox(0.24, h1 - 2.34, 1.32, -8.0, f1 + 2.34 + (h1 - 2.34) / 2, -5.5, wallMat);
+  b1f.addDoorFrame(-8.0, f1, -5.5, Math.PI / 2, woodMat);
+
+  b1f.addBox(3.22, h1, 0.24, -6.51, y1Mid, 2.0, wallMat);
+  b1f.addBox(5.45, h1, 0.24, -0.875, y1Mid, 2.0, wallMat);
+  b1f.addBox(2.17, h1, 0.24, 4.235, y1Mid, 2.0, wallMat);
+  b1f.addBox(1.32, h1 - 2.34, 0.24, -4.25, f1 + 2.34 + (h1 - 2.34) / 2, 2.0, wallMat);
+  b1f.addBox(1.32, h1 - 2.34, 0.24, 2.5, f1 + 2.34 + (h1 - 2.34) / 2, 2.0, wallMat);
+  b1f.addDoorFrame(-4.25, f1, 2.0, 0, woodMat);
+  b1f.addDoorFrame(2.5, f1, 2.0, 0, woodMat);
+
+  b1f.addBox(5.2, 0.02, 5.8, -1.5, f1 + 0.01, -5.2, carpetMat);
+  b1f.addBox(2.4, 0.42, 0.95, -1.5, f1 + 0.21, -2.6, fabricMat);
+  b1f.addBox(2.4, 0.58, 0.22, -1.5, f1 + 0.65, -2.2, fabricMat);
+  b1f.addBox(0.24, 0.48, 0.95, -2.6, f1 + 0.5, -2.6, fabricMat);
+  b1f.addBox(0.24, 0.48, 0.95, -0.4, f1 + 0.5, -2.6, fabricMat);
+  b1f.addBox(1.3, 0.62, 0.72, -1.5, f1 + 0.31, -7.65, woodMat);
+  b1f.addBox(0.96, 0.76, 0.68, -1.5, f1 + 1.0, -7.65, prisonStoneMat);
+  b1f.addBox(0.02, 0.45, 0.02, -1.62, f1 + 1.56, -7.65, metalMat, 0, 0, 0.4);
+  b1f.addBox(0.02, 0.45, 0.02, -1.38, f1 + 1.56, -7.65, metalMat, 0, 0, -0.4);
+
+  // Kitchen
+  b1f.addBox(0.24, h1, 9.74, -16.0, y1Mid, -5.75, wallMat);
+  b1f.addBox(8.24, h1, 0.24, -12.0, y1Mid, -10.5, wallMat);
+  b1f.addBox(8.24, h1, 0.24, -12.0, y1Mid, -1.0, wallMat);
+  b1f.addBox(0.95, 0.9, 7.2, -15.35, f1 + 0.45, -5.75, woodMat);
+  b1f.addBox(0.88, 0.95, 1.35, -15.35, f1 + 0.48, -8.2, prisonStoneMat);
+  b1f.addBox(1.65, 0.08, 1.45, -12.0, f1 + 0.78, -5.6, woodMat);
+  for (const [tx, tz] of [[-0.68, -0.58], [0.68, -0.58], [-0.68, 0.58], [0.68, 0.58]]) {
+    b1f.addBox(0.08, 0.76, 0.08, -12.0 + tx, f1 + 0.38, -5.6 + tz, woodMat);
+  }
+  b1f.addBox(0.06, 0.03, 0.14, -11.75, f1 + 0.84, -5.25, woodMat);
+  b1f.addBox(0.04, 0.02, 0.24, -11.75, f1 + 0.84, -5.45, metalMat);
+
+  // Granny Bedroom + Empty Room
+  b1f.addBox(0.24, h1, 7.24, -8.0, y1Mid, 5.5, wallMat);
+  b1f.addBox(0.24, h1, 7.24, -0.35, y1Mid, 5.5, wallMat);
+  b1f.addBox(13.44, h1, 0.24, -1.4, y1Mid, 9.0, wallMat);
+  b1f.addBox(0.24, h1, 7.24, 5.2, y1Mid, 5.5, wallMat);
+  b1f.addBox(0.08, 1.05, 0.85, -7.84, f1 + 1.85, 5.5, woodMat);
+  b1f.addBox(0.14, 0.22, 0.08, 1.48, f1 + 1.35, 2.15, porcelainMat);
+  b1f.addBox(0.04, 0.08, 0.05, 1.48, f1 + 1.35, 2.2, metalMat);
+
+  b1f.flushInto(floor1Group);
+
+  // Animatable Kitchen Sink Group for Ending 2
+  const kitchenSinkGroup = new THREE.Group();
+  kitchenSinkGroup.position.set(-15.3, f1, -3.2);
+  addBox(kitchenSinkGroup, 0.72, 0.12, 1.15, 0, 0.94, 0, metalMat);
+  addBox(kitchenSinkGroup, 0.06, 0.26, 0.06, -0.35, 1.08, 0, metalMat);
+  addBox(kitchenSinkGroup, 0.18, 0.05, 0.05, -0.26, 1.2, 0, metalMat);
+  floor1Group.add(kitchenSinkGroup);
+
+  // 1F Dynamic / Special Materials
+  const tvScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.74, 0.56),
+    new THREE.MeshBasicMaterial({ map: tvStatic.texture }),
+  );
+  tvScreen.position.set(-1.5, f1 + 1.02, -7.3);
+  floor1Group.add(tvScreen);
+
+  addBox(floor1Group, 0.1, 0.35, 0.85, -14.9, f1 + 0.45, -8.2, new THREE.MeshBasicMaterial({ color: 0x993514 }));
+  const plate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.15, 0.025, 12),
+    porcelainMat,
+  );
+  plate.position.set(-12.2, f1 + 0.84, -5.85);
+  floor1Group.add(plate);
+
+  // Granny Bedroom Bed with dynamic emissive electric blanket
+  const bGrannyBed = new StaticBatcher();
+  const blanketMat = new THREE.MeshPhongMaterial({ color: 0x5c2e22, shininess: 6 });
+  bGrannyBed.addBed(-6.25, f1, 6.6, 0, 1.08, woodMat, fabricMat, blanketMat, pillowMat);
+  bGrannyBed.flushInto(floor1Group);
+
+  const portraitMat = new THREE.MeshBasicMaterial({ map: textures.portraitFallback });
+  const portraitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.88), portraitMat);
+  portraitPlane.rotation.y = Math.PI / 2;
+  portraitPlane.position.set(-7.79, f1 + 1.85, 5.5);
+  floor1Group.add(portraitPlane);
+  void loadCustomTextureOrFallback('granny_face', () => textures.portraitFallback).then((tex) => {
+    portraitMat.map = tex;
+    portraitMat.needsUpdate = true;
+  });
+
+  const emptyBulbMat = new THREE.MeshBasicMaterial({ color: 0x22201d });
+  const emptyBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), emptyBulbMat);
+  emptyBulb.position.set(2.5, CEILING_1F_Y - 0.15, 5.5);
+  floor1Group.add(emptyBulb);
+
+  const spiderRig = new THREE.Group();
+  spiderRig.position.set(2.5, CEILING_1F_Y - 0.35, 5.2);
+  const spiderMat = new THREE.MeshPhongMaterial({ color: 0x110e0e, shininess: 18 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe62929 });
+  const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), spiderMat);
+  abdomen.position.set(0, 0.05, -0.25);
+  spiderRig.add(abdomen);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), spiderMat);
+  head.position.set(0, 0, 0.18);
+  spiderRig.add(head);
+  for (const ex of [-0.07, 0.07]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
+    eye.position.set(ex, 0.03, 0.35);
+    spiderRig.add(eye);
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const leg = addBox(spiderRig, 0.58, 0.045, 0.045, side * 0.38, -0.05, -0.2 + i * 0.14, spiderMat);
+      leg.rotation.z = side * -0.45;
+      leg.rotation.y = side * (i - 1.5) * 0.28;
+    }
+  }
+  floor1Group.add(spiderRig);
+
+  // 1F Lights
+  const livingLight = new THREE.PointLight(0xffcb8c, 1.3, 15.0, 1.4);
+  livingLight.position.set(-3.0, CEILING_1F_Y - 0.45, -5.2);
+  floor1Group.add(livingLight);
+
+  const kitchenLight = new THREE.PointLight(0xffd49e, 1.45, 11.5, 1.3);
+  kitchenLight.position.set(-12.2, CEILING_1F_Y - 0.35, -4.5);
+  floor1Group.add(kitchenLight);
+
+  const blanketHeatLight = new THREE.PointLight(0xff7728, 0.7, 7.5, 1.6);
+  blanketHeatLight.position.set(-4.6, CEILING_1F_Y - 0.5, 5.5);
+  floor1Group.add(blanketHeatLight);
+
+  const emptyRoomLight = new THREE.PointLight(0xfff1cc, 0, 8.5, 1.5);
+  emptyRoomLight.position.set(2.5, CEILING_1F_Y - 0.35, 5.5);
+  floor1Group.add(emptyRoomLight);
+
+  // =====================================================================
+  // 1F -> B1 BASEMENT STAIRS
+  // =====================================================================
+  const b1B = new StaticBatcher();
+  b1B.addBox(10.24, 7.6, 0.24, 13.5, -0.2, -12.2, concreteWallMat);
+  b1B.addBox(8.0, 7.6, 0.24, 12.5, -0.2, -9.8, concreteWallMat);
+  b1B.addBox(10.4, 0.16, 2.64, 13.5, CEILING_1F_Y + 0.08, -11.0, concreteWallMat);
+  const steps1B = 18;
+  for (let i = 0; i < steps1B; i++) {
+    const t = (i + 0.5) / steps1B;
+    const sx = 8.5 + t * 8.0;
+    const sy = f1 + t * (FLOOR_B1_Y - f1);
+    b1B.addBox(8.0 / steps1B + 0.06, 0.22, 2.16, sx, sy - 0.11, -11.0, concreteWallMat);
+  }
+  b1B.flushInto(stairs1BGroup);
+
+  // =====================================================================
+  // B1 BASEMENT BATCHED GEOMETRY
+  // =====================================================================
+  const bb1 = new StaticBatcher();
+  const b1 = FLOOR_B1_Y;
+  const hb1 = CEILING_B1_Y - b1;
+  const yb1Mid = b1 + hb1 / 2;
+
+  bb1.addBox(26.8, 0.14, 14.2, 5.25, b1 - 0.07, -2.9, concreteFloorMat);
+  bb1.addBox(2.2, 0.14, 2.6, 17.5, b1 - 0.07, -11.0, concreteFloorMat);
+  bb1.addBox(10.24, 0.14, 10.24, -2.0, b1 - 0.07, 9.0, concreteFloorMat);
+  bb1.addBox(10.24, 0.14, 9.24, 10.0, b1 - 0.07, 8.5, concreteFloorMat);
+
+  bb1.addBox(26.8, 0.16, 14.2, 5.25, CEILING_B1_Y + 0.08, -2.9, concreteWallMat);
+  bb1.addBox(2.2, 0.16, 2.6, 17.5, CEILING_B1_Y + 0.08, -11.0, concreteWallMat);
+  bb1.addBox(10.24, 0.16, 10.24, -2.0, CEILING_B1_Y + 0.08, 9.0, concreteWallMat);
+  bb1.addBox(10.24, 0.16, 9.24, 10.0, CEILING_B1_Y + 0.08, 8.5, concreteWallMat);
+
+  // B1 West wall split around garage shutter opening Z in [-6.5, -1.9], Y in [b1, b1+2.9]
+  bb1.addBox(0.24, hb1, 3.52, -8.0, yb1Mid, -8.26, concreteWallMat);
+  bb1.addBox(0.24, hb1, 6.12, -8.0, yb1Mid, 1.16, concreteWallMat);
+  bb1.addBox(0.24, hb1 - 2.9, 4.6, -8.0, b1 + 2.9 + (hb1 - 2.9) / 2, -4.2, concreteWallMat);
+  bb1.addBox(0.24, hb1, 16.44, 18.5, yb1Mid, -4.1, concreteWallMat);
+  bb1.addBox(16.74, hb1, 0.24, 0.25, yb1Mid, -9.8, concreteWallMat);
+
+  bb1.addBox(5.59, hb1, 0.24, -5.325, yb1Mid, 4.0, concreteWallMat);
+  bb1.addBox(10.7, hb1, 0.24, 4.0, yb1Mid, 4.0, concreteWallMat);
+  bb1.addBox(8.09, hb1, 0.24, 14.58, yb1Mid, 4.0, concreteWallMat);
+  bb1.addBox(1.32, hb1 - 2.34, 0.24, -2.0, b1 + 2.34 + (hb1 - 2.34) / 2, 4.0, concreteWallMat);
+  bb1.addBox(1.32, hb1 - 2.34, 0.24, 10.0, b1 + 2.34 + (hb1 - 2.34) / 2, 4.0, concreteWallMat);
+  bb1.addDoorFrame(-2.0, b1, 4.0, 0, woodMat);
+  bb1.addDoorFrame(10.0, b1, 4.0, 0, woodMat);
+
+  // Lockbox casing
+  bb1.addBox(0.9, 0.65, 0.22, 5.8, b1 + 1.35, -9.64, metalMat);
+
+  // Knife room & Storage room
+  bb1.addBox(0.24, hb1, 10.24, -7.0, yb1Mid, 9.0, concreteWallMat);
+  bb1.addBox(0.24, hb1, 10.24, 3.0, yb1Mid, 9.0, concreteWallMat);
+  bb1.addBox(10.24, hb1, 0.24, -2.0, yb1Mid, 14.0, concreteWallMat);
+  bb1.addBox(0.24, hb1, 9.24, 5.0, yb1Mid, 8.5, concreteWallMat);
+  bb1.addBox(0.24, hb1, 9.24, 15.0, yb1Mid, 8.5, concreteWallMat);
+  bb1.addBox(10.24, hb1, 0.24, 10.0, yb1Mid, 13.0, concreteWallMat);
+  bb1.addBox(2.1, 0.45, 1.0, 7.4, b1 + 0.23, 8.9, woodMat);
+  bb1.addBox(1.95, 0.12, 0.9, 7.4, b1 + 0.5, 8.9, fabricMat);
+  bb1.addBox(1.3, 0.78, 1.2, 13.2, b1 + 0.39, 11.35, woodMat);
+
+  bb1.flushInto(floorB1Group);
+
+  // Animatable Escape Car Group at (-2.6, b1, -4.2)
+  const carGroup = new THREE.Group();
+  carGroup.position.set(-2.6, b1, -4.2);
+  const carBodyMat = new THREE.MeshPhongMaterial({ color: 0x4b584d, shininess: 48 });
+  const glassMat = new THREE.MeshPhongMaterial({ color: 0x222c33, shininess: 80 });
+  const tireMat = new THREE.MeshPhongMaterial({ color: 0x151515, shininess: 5 });
+  addBox(carGroup, 4.9, 0.72, 2.08, 0, 0.58, 0, carBodyMat);
+  addBox(carGroup, 2.35, 0.62, 1.88, 0.15, 1.24, 0, carBodyMat);
+  addBox(carGroup, 2.42, 0.44, 1.72, 0.15, 1.24, 0, glassMat);
+  for (const [wx, wz] of [[-1.55, -0.96], [-1.55, 0.96], [1.55, -0.96], [1.55, 0.96]]) {
+    addBox(carGroup, 0.68, 0.68, 0.24, wx, 0.34, wz, tireMat);
+  }
+  const carHeadlightMat = new THREE.MeshBasicMaterial({ color: 0x5c5848 });
+  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, -0.7, carHeadlightMat);
+  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, 0.7, carHeadlightMat);
+  // Taillights glowing red on rear for Ending 1 camera
+  const taillightMat = new THREE.MeshBasicMaterial({ color: 0xb82222 });
+  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat);
+  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat);
+  const taillightGlow = new THREE.PointLight(0xd93226, 2.4, 11.5, 1.35);
+  taillightGlow.position.set(2.8, 0.85, 0);
+  carGroup.add(taillightGlow);
+
+  const carTrunkPivot = new THREE.Group();
+  carTrunkPivot.position.set(1.32, 0.94, 0);
+  addBox(carTrunkPivot, 1.15, 0.08, 1.98, 0.58, 0.04, 0, carBodyMat);
+  carGroup.add(carTrunkPivot);
+  floorB1Group.add(carGroup);
+
+  // Outdoor Night Driveway extending West from X = -8.0 to -40.0 (Ending 1)
+  const bDrive = new StaticBatcher();
+  const roadMat = new THREE.MeshPhongMaterial({ color: 0x16171a, shininess: 10 });
+  const grassMat = new THREE.MeshPhongMaterial({ color: 0x131a12, shininess: 3 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0x8e7c4d });
+  bDrive.addBox(34.0, 0.14, 6.4, -25.0, b1 - 0.07, -4.2, roadMat);
+  bDrive.addBox(34.0, 0.12, 16.0, -25.0, b1 - 0.09, -4.2, grassMat);
+  for (let rx = -10.5; rx >= -38.0; rx -= 3.2) {
+    bDrive.addBox(1.5, 0.02, 0.18, rx, b1 + 0.01, -4.2, stripeMat);
+    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -7.6, woodMat);
+    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -0.8, woodMat);
+  }
+  bDrive.flushInto(drivewayGroup);
+  const moonLight = new THREE.PointLight(0xa0b8e0, 2.4, 46.0, 0.9);
+  moonLight.position.set(-18.0, b1 + 6.5, -4.2);
+  drivewayGroup.add(moonLight);
+
+  // B1 Dynamic / Special Meshes
+  const garageShutter = addBox(
+    floorB1Group,
+    0.1,
+    2.9,
+    4.6,
+    -7.82,
+    b1 + 1.45,
+    -4.2,
+    new THREE.MeshPhongMaterial({ map: textures.garageShutter, shininess: 30 }),
+  );
+
+  const lockboxLed1Mat = new THREE.MeshBasicMaterial({ color: 0xb82828 });
+  const lockboxLed2Mat = new THREE.MeshBasicMaterial({ color: 0xb82828 });
+  const led1 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), lockboxLed1Mat);
+  led1.position.set(5.6, b1 + 1.48, -9.52);
+  floorB1Group.add(led1);
+  const led2 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), lockboxLed2Mat);
+  led2.position.set(6.0, b1 + 1.48, -9.52);
+  floorB1Group.add(led2);
+
+  const teddyGroup = new THREE.Group();
+  teddyGroup.position.set(-2.0, b1, 12.6);
+  const furMat = new THREE.MeshPhongMaterial({ color: 0x6e4a2e, shininess: 4 });
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), furMat);
+  torso.position.y = 0.42;
+  teddyGroup.add(torso);
+  const bearHead = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 10), furMat);
+  bearHead.position.y = 0.92;
+  teddyGroup.add(bearHead);
+  for (const ex of [-0.2, 0.2]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), furMat);
+    ear.position.set(ex, 1.15, 0);
+    teddyGroup.add(ear);
+  }
+  floorB1Group.add(teddyGroup);
+
+  const b1Light = new THREE.PointLight(0xc2ccb8, 1.2, 18.0, 1.4);
+  b1Light.position.set(2.5, CEILING_B1_Y - 0.35, -3.5);
+  floorB1Group.add(b1Light);
+
+  const knifeRoomLight = new THREE.PointLight(0xd9c2a3, 1.45, 14.5, 1.25);
+  knifeRoomLight.position.set(-2.0, CEILING_B1_Y - 0.35, 9.2);
+  floorB1Group.add(knifeRoomLight);
+
+  const storageRoomLight = new THREE.PointLight(0xdcc292, 1.5, 14.5, 1.25);
+  storageRoomLight.position.set(9.8, CEILING_B1_Y - 0.35, 8.8);
+  floorB1Group.add(storageRoomLight);
+
+  // =====================================================================
+  // HINGED DOORS (Assigned to respective floor group!)
+  // =====================================================================
+  const doorVisuals = new Map<string, DoorVisual>();
+  for (const def of doors) {
+    const pivot = new THREE.Group();
+    pivot.position.set(def.hingePos.x, def.hingePos.y, def.hingePos.z);
+    const doorWood = def.id === 'prison_door' ? metalMat : woodMat;
+
+    const leaf = new THREE.Mesh(
+      def.axis === 'x'
+        ? new THREE.BoxGeometry(def.width, def.height, 0.07)
+        : new THREE.BoxGeometry(0.07, def.height, def.width),
+      doorWood,
+    );
+    if (def.axis === 'x') {
+      leaf.position.set(def.width / 2, def.height / 2, 0);
+    } else {
+      leaf.position.set(0, def.height / 2, def.width / 2);
+    }
+    pivot.add(leaf);
+
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), metalMat);
+    if (def.axis === 'x') {
+      knob.position.set(def.width - 0.15, 1.05, 0.055);
+      pivot.add(knob);
+      const knob2 = knob.clone();
+      knob2.position.z = -0.055;
+      pivot.add(knob2);
+    } else {
+      knob.position.set(0.055, 1.05, def.width - 0.15);
+      pivot.add(knob);
+      const knob2 = knob.clone();
+      knob2.position.x = -0.055;
+      pivot.add(knob2);
+    }
+
+    const parentGroup =
+      def.hingePos.y >= 2.2
+        ? floor2Group
+        : def.hingePos.y >= -2.0
+          ? floor1Group
+          : floorB1Group;
+    parentGroup.add(pivot);
+    doorVisuals.set(def.id, { def, pivot, currentAngle: 0, targetAngle: 0 });
+  }
+
+  // =====================================================================
+  // WORLD PICKUP ITEM MESHES
+  // =====================================================================
+  const itemMeshes = new Map<ItemId, THREE.Group>();
+  for (const item of items) {
+    const mesh = createPickupMesh(item.id);
+    mesh.position.set(item.x, item.y, item.z);
+    mesh.visible = item.visible && !item.pickedUp;
+    root.add(mesh);
+    itemMeshes.set(item.id, mesh);
+  }
+
+  const trapsGroup = new THREE.Group();
+  root.add(trapsGroup);
+
+  let cutsceneMode: 'NONE' | 'ENDING_1' | 'ENDING_2' = 'NONE';
+
+  const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
+    cutsceneMode = mode;
+    if (mode === 'ENDING_1') {
+      floor2Group.visible = false;
+      floor1Group.visible = false;
+      floorB1Group.visible = true;
+      stairs21Group.visible = false;
+      stairs1BGroup.visible = false;
+      drivewayGroup.visible = true;
+    } else if (mode === 'ENDING_2') {
+      floor2Group.visible = false;
+      floor1Group.visible = true;
+      floorB1Group.visible = false;
+      stairs21Group.visible = false;
+      stairs1BGroup.visible = false;
+      drivewayGroup.visible = false;
+    } else {
+      drivewayGroup.visible = false;
+    }
+  };
+
+  const updateVisibilityForPlayer = (
+    playerX: number,
+    playerY: number,
+    playerZ: number,
+  ) => {
+    if (cutsceneMode !== 'NONE') return;
+    floor2Group.visible = playerY >= 1.6;
+    floor1Group.visible =
+      (playerY >= -2.6 && playerY <= 3.92) ||
+      (playerY > 3.92 && playerX > 3.5 && playerZ < 0.0);
+    floorB1Group.visible = playerY <= 0.35;
+    stairs21Group.visible = playerY >= -0.8;
+    stairs1BGroup.visible = playerY <= 1.2;
+    drivewayGroup.visible = false;
+  };
+  updateVisibilityForPlayer(0, FLOOR_2F_Y, 5.5);
+
+  return {
+    textures,
+    tvStatic,
+    doorVisuals,
+    itemMeshes,
+    trapsGroup,
+    hallLampLight,
+    bathLight,
+    emptyRoomLight,
+    emptyBulbMat,
+    blanketHeatLight,
+    blanketMat,
+    dresserDrawer,
+    prisonButtonLedMat,
+    prisonSupportBeams,
+    prisonPlanks,
+    vaseIntact,
+    vaseShards,
+    bathWater,
+    spiderRig,
+    teddyGroup,
+    lockboxLed1Mat,
+    lockboxLed2Mat,
+    carGroup,
+    drivewayGroup,
+    kitchenSinkGroup,
+    carTrunkPivot,
+    carHeadlightMat,
+    garageShutter,
+    updateVisibilityForPlayer,
+    setCutsceneFloorMode,
+    dispose: () => {
+      root.removeFromParent();
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => m.dispose());
+          } else {
+            obj.material.dispose();
+          }
+        }
+      });
+      Object.values(textures).forEach((t) => t.dispose());
+      tvStatic.texture.dispose();
+    },
+  };
+}

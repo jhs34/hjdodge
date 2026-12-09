@@ -1,0 +1,25 @@
+{
+  "name": "hjdodge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "형진할매 피하기 - Granny 스타일 1인칭 3D 스텔스 호러 웹 게임",
+  "scripts": {
+    "scan-assets": "node scripts/scan-custom-assets.mjs",
+    "predev": "npm run scan-assets",
+    "prebuild": "npm run scan-assets",
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8"
+  }
+}

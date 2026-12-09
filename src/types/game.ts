@@ -1,0 +1,172 @@
+export type FloorId = '2F' | '1F' | 'B1';
+
+export type RoomId =
+  | 'start_room'
+  | 'hallway_2f'
+  | 'master_bedroom'
+  | 'prison'
+  | 'bathroom_2f'
+  | 'living_room'
+  | 'kitchen'
+  | 'granny_bedroom'
+  | 'empty_room'
+  | 'basement_hall'
+  | 'knife_room'
+  | 'storage_room';
+
+export type ItemId = 'key1' | 'key2' | 'needle' | 'water_jug' | 'car_key';
+
+export const ITEM_LABELS: Record<ItemId, string> = {
+  key1: '열쇠 1',
+  key2: '열쇠 2',
+  needle: '바늘',
+  water_jug: '물통',
+  car_key: '차키',
+};
+
+export type GamePhase =
+  | 'TITLE'
+  | 'DAY_INTRO'
+  | 'PLAYING'
+  | 'HIDING'
+  | 'DYING'
+  | 'GAME_OVER'
+  | 'ENDING_1'
+  | 'ENDING_2';
+
+export type HidingType = 'bed' | 'locker' | 'bathtub';
+
+export type NoiseLevel = 'quiet' | 'medium' | 'loud';
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface WallBox {
+  id?: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  minY: number;
+  maxY: number;
+  solid: boolean;
+}
+
+export interface RampZone {
+  id: string;
+  axis: 'x' | 'z';
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  startPos: number;
+  endPos: number;
+  startY: number;
+  endY: number;
+  creaky?: boolean;
+}
+
+export interface HidingSpot {
+  id: string;
+  type: HidingType;
+  label: string;
+  floorY: number;
+  interactPos: Vec3;
+  hideCameraPos: Vec3;
+  hideLookTarget: Vec3;
+  exitPos: Vec3;
+}
+
+export interface DoorDef {
+  id: string;
+  label: string;
+  hingePos: Vec3;
+  width: number;
+  height: number;
+  axis: 'x' | 'z';
+  openDir: 1 | -1;
+  isOpen: boolean;
+  wallId: string;
+}
+
+export type InteractableKind =
+  | 'door'
+  | 'hide'
+  | 'note'
+  | 'dresser'
+  | 'prison_button'
+  | 'vase'
+  | 'bathtub'
+  | 'kitchen_knife'
+  | 'kitchen_sink'
+  | 'electric_blanket'
+  | 'light_switch'
+  | 'crt_tv'
+  | 'teddy_bear'
+  | 'lockbox'
+  | 'car_ignition'
+  | 'car_trunk'
+  | 'pickup';
+
+export interface InteractableTarget {
+  id: string;
+  kind: InteractableKind;
+  label: string;
+  worldPos: Vec3;
+  radius?: number;
+  doorId?: string;
+  hidingSpotId?: string;
+  itemId?: ItemId;
+  active?: boolean;
+}
+
+export interface WorldItem {
+  id: ItemId;
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  visible: boolean;
+  pickedUp: boolean;
+}
+
+export interface PlacedTrap {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  triggered: boolean;
+}
+
+export interface CustomAssetManifest {
+  generatedAt?: string;
+  images: Record<string, string>;
+  audio: Record<string, string>;
+}
+
+export interface HudSnapshot {
+  day: number;
+  floorLabel: string;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  sprinting: boolean;
+  sprintSelected: boolean;
+  exhausted: boolean;
+  noiseLevel: NoiseLevel;
+  heldItem: ItemId | null;
+  heldItemLabel: string | null;
+  trapsRemaining: number;
+  maxTraps: number;
+  heatTimerSec: number;
+  grannyTrapSec: number;
+  grannyStunSec: number;
+  grannyDanger: number;
+  canFireNeedle: boolean;
+  inBloodyBathroom: boolean;
+  hidingMode: HidingType | 'none';
+  interactLabel: string | null;
+}

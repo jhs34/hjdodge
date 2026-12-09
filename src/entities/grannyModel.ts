@@ -1,0 +1,236 @@
+import * as THREE from 'three';
+import { loadCustomTextureOrFallback } from '../assets/customAssets';
+import { createGrannyFaceFallbackTexture } from '../assets/proceduralTextures';
+import type { Vec3 } from '../types/game';
+import type { GrannyState } from './grannyAI';
+
+export class GrannyVisual {
+  public readonly root = new THREE.Group();
+  private readonly bodyPivot = new THREE.Group();
+  private readonly headGroup = new THREE.Group();
+  private readonly leftArm = new THREE.Group();
+  private readonly rightArm = new THREE.Group();
+  private readonly leftLeg = new THREE.Group();
+  private readonly rightLeg = new THREE.Group();
+  private readonly statusRingMat: THREE.MeshBasicMaterial;
+  private readonly statusRing: THREE.Mesh;
+
+  private walkPhase = 0;
+
+  constructor(scene: THREE.Scene) {
+    const dressMat = new THREE.MeshPhongMaterial({
+      color: 0x3b2c26,
+      shininess: 6,
+    });
+    const shawlMat = new THREE.MeshPhongMaterial({
+      color: 0x261c1a,
+      shininess: 4,
+    });
+    const skinMat = new THREE.MeshPhongMaterial({
+      color: 0xa69b86,
+      shininess: 10,
+    });
+    const hairMat = new THREE.MeshPhongMaterial({
+      color: 0x7d7a74,
+      shininess: 8,
+    });
+    const batMat = new THREE.MeshPhongMaterial({
+      color: 0x4b2f1c,
+      shininess: 18,
+    });
+
+    this.root.add(this.bodyPivot);
+
+    // Legs (pivoted at hips y = 0.65)
+    for (const [leg, lx] of [
+      [this.leftLeg, -0.13],
+      [this.rightLeg, 0.13],
+    ] as const) {
+      leg.position.set(lx, 0.65, 0);
+      const shin = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.62, 0.15),
+        shawlMat,
+      );
+      shin.position.y = -0.32;
+      leg.add(shin);
+      this.bodyPivot.add(leg);
+    }
+
+    // Long tattered skirt + hunched torso
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.34, 0.72, 10),
+      dressMat,
+    );
+    skirt.position.y = 0.62;
+    this.bodyPivot.add(skirt);
+
+    const torso = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.56, 0.28),
+      shawlMat,
+    );
+    torso.position.set(0, 1.15, 0.04);
+    torso.rotation.x = 0.14; // Hunched posture
+    this.bodyPivot.add(torso);
+
+    // Left arm
+    this.leftArm.position.set(-0.29, 1.36, 0.04);
+    const lArmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.56, 0.11),
+      skinMat,
+    );
+    lArmMesh.position.y = -0.26;
+    this.leftArm.add(lArmMesh);
+    this.bodyPivot.add(this.leftArm);
+
+    // Right arm holding Granny's wooden bat (+Z forward)
+    this.rightArm.position.set(0.29, 1.36, 0.04);
+    const rArmMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.56, 0.11),
+      skinMat,
+    );
+    rArmMesh.position.y = -0.26;
+    this.rightArm.add(rArmMesh);
+    const bat = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.022, 0.68, 8),
+      batMat,
+    );
+    bat.rotation.x = Math.PI / 2.2;
+    bat.position.set(0, -0.5, 0.26);
+    this.rightArm.add(bat);
+    this.bodyPivot.add(this.rightArm);
+
+    // Head + Custom photo face plane facing +Z
+    this.headGroup.position.set(0, 1.58, 0.1);
+    const headBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.36, 0.32),
+      skinMat,
+    );
+    this.headGroup.add(headBox);
+
+    const bun = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 8, 8),
+      hairMat,
+    );
+    bun.position.set(0, 0.08, -0.18);
+    this.headGroup.add(bun);
+
+    const hairCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.11, 0.34),
+      hairMat,
+    );
+    hairCap.position.set(0, 0.16, -0.01);
+    this.headGroup.add(hairCap);
+
+    const fallbackTex = createGrannyFaceFallbackTexture();
+    const faceMat = new THREE.MeshBasicMaterial({ map: fallbackTex });
+    const facePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.3, 0.34),
+      faceMat,
+    );
+    facePlane.position.set(0, 0, 0.164);
+    this.headGroup.add(facePlane);
+
+    void loadCustomTextureOrFallback('granny_face', () => fallbackTex).then(
+      (tex) => {
+        faceMat.map = tex;
+        faceMat.needsUpdate = true;
+      },
+    );
+
+    this.bodyPivot.add(this.headGroup);
+
+    // Subtle ground aura ring only visible when trapped/stunned
+    this.statusRingMat = new THREE.MeshBasicMaterial({
+      color: 0xd9a13b,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+    });
+    this.statusRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.56, 20),
+      this.statusRingMat,
+    );
+    this.statusRing.rotation.x = -Math.PI / 2;
+    this.statusRing.position.y = 0.03;
+    this.statusRing.visible = false;
+    this.root.add(this.statusRing);
+
+    scene.add(this.root);
+  }
+
+  public update(
+    dt: number,
+    pos: Vec3,
+    yaw: number,
+    state: GrannyState,
+    moveSpeed: number,
+  ): void {
+    this.root.position.set(pos.x, pos.y, pos.z);
+    this.root.rotation.y = yaw;
+
+    if (state === 'STUNNED') {
+      // Collapsed forward onto floor for 30s
+      this.bodyPivot.rotation.x = Math.PI / 2.1;
+      this.bodyPivot.position.set(0, 0.24, -0.4);
+      this.statusRing.visible = true;
+      this.statusRingMat.color.setHex(0x47b5d1);
+      return;
+    }
+
+    this.bodyPivot.position.set(0, 0, 0);
+
+    if (state === 'TRAPPED') {
+      this.walkPhase += dt * 16;
+      this.bodyPivot.rotation.x = 0.08;
+      this.bodyPivot.rotation.z = Math.sin(this.walkPhase) * 0.08;
+      this.leftArm.rotation.x = -0.8 + Math.sin(this.walkPhase) * 0.25;
+      this.rightArm.rotation.x = -0.9 - Math.sin(this.walkPhase) * 0.25;
+      this.statusRing.visible = true;
+      this.statusRingMat.color.setHex(0xc93a3a);
+      return;
+    }
+
+    this.statusRing.visible = false;
+    this.bodyPivot.rotation.x = 0;
+    this.bodyPivot.rotation.z = 0;
+
+    if (state === 'HEAT_BLOCKED') {
+      this.walkPhase += dt * 10;
+      this.rightArm.rotation.x = -1.2 + Math.sin(this.walkPhase) * 0.35;
+      this.leftArm.rotation.x = -0.9;
+      return;
+    }
+
+    if (state === 'DORMANT') {
+      this.leftLeg.rotation.x = 0;
+      this.rightLeg.rotation.x = 0;
+      this.leftArm.rotation.x = 0;
+      this.rightArm.rotation.x = -0.2;
+      return;
+    }
+
+    // Walking / Chasing gait
+    this.walkPhase += dt * moveSpeed * 4.2;
+    const swing = Math.sin(this.walkPhase) * 0.55;
+    this.leftLeg.rotation.x = swing;
+    this.rightLeg.rotation.x = -swing;
+    this.leftArm.rotation.x = -swing * 0.65;
+    this.rightArm.rotation.x =
+      state === 'CHASE' ? -1.05 + Math.sin(this.walkPhase * 1.3) * 0.28 : -0.35 + swing * 0.4;
+    this.bodyPivot.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.045;
+  }
+
+  public dispose(): void {
+    this.root.removeFromParent();
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+  }
+}

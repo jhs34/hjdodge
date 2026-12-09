@@ -1,0 +1,818 @@
+import * as THREE from 'three';
+
+export interface HouseTextureSet {
+  woodFloor: THREE.CanvasTexture;
+  wallpaper: THREE.CanvasTexture;
+  ceiling: THREE.CanvasTexture;
+  walnutWood: THREE.CanvasTexture;
+  fabric: THREE.CanvasTexture;
+  rustedMetal: THREE.CanvasTexture;
+  windowGlass: THREE.CanvasTexture;
+  paperNote: THREE.CanvasTexture;
+  bloodTile: THREE.CanvasTexture;
+  concreteFloor: THREE.CanvasTexture;
+  concreteWall: THREE.CanvasTexture;
+  kitchenTile: THREE.CanvasTexture;
+  carpet: THREE.CanvasTexture;
+  prisonStone: THREE.CanvasTexture;
+  garageShutter: THREE.CanvasTexture;
+  portraitFallback: THREE.CanvasTexture;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeCanvas(
+  width: number,
+  height: number,
+): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('2D canvas context unavailable');
+  }
+  return [canvas, ctx];
+}
+
+function configureTexture(
+  canvas: HTMLCanvasElement,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWoodFloorTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(101);
+
+  ctx.fillStyle = '#2c2017';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankCount = 8;
+  const plankH = 512 / plankCount;
+
+  for (let i = 0; i < plankCount; i++) {
+    const y = i * plankH;
+    const toneOffset = Math.floor((rand() - 0.5) * 18);
+    ctx.fillStyle = `rgb(${54 + toneOffset}, ${38 + Math.floor(toneOffset * 0.7)}, ${26 + Math.floor(toneOffset * 0.5)})`;
+    ctx.fillRect(0, y + 1, 512, plankH - 2);
+
+    for (let g = 0; g < 26; g++) {
+      const gy = y + 2 + rand() * (plankH - 4);
+      ctx.strokeStyle =
+        rand() > 0.5 ? 'rgba(20, 13, 8, 0.35)' : 'rgba(90, 65, 44, 0.2)';
+      ctx.lineWidth = 1 + rand() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.bezierCurveTo(
+        170,
+        gy + (rand() - 0.5) * 5,
+        340,
+        gy + (rand() - 0.5) * 5,
+        512,
+        gy,
+      );
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#140d09';
+    ctx.fillRect(0, y, 512, 2);
+    const jointX = Math.floor(((i * 193 + 80) % 440) + 32);
+    ctx.fillRect(jointX, y, 2, plankH);
+
+    ctx.fillStyle = '#1b1410';
+    ctx.fillRect(jointX - 6, y + 10, 3, 3);
+    ctx.fillRect(jointX - 6, y + plankH - 13, 3, 3);
+  }
+
+  for (let s = 0; s < 900; s++) {
+    ctx.fillStyle = `rgba(12, 9, 7, ${0.08 + rand() * 0.14})`;
+    ctx.fillRect(rand() * 512, rand() * 512, 1 + rand() * 3, 1 + rand() * 3);
+  }
+
+  return configureTexture(canvas, 3, 3);
+}
+
+function createWallpaperTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(202);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#2b251f');
+  grad.addColorStop(0.2, '#4a4134');
+  grad.addColorStop(0.78, '#41382c');
+  grad.addColorStop(1, '#221c16');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let x = 0; x < 512; x += 32) {
+    ctx.fillStyle =
+      x % 64 === 0 ? 'rgba(28, 22, 17, 0.25)' : 'rgba(95, 82, 65, 0.1)';
+    ctx.fillRect(x, 0, 14, 512);
+  }
+
+  for (let i = 0; i < 18; i++) {
+    const cx = rand() * 512;
+    const cy = 60 + rand() * 420;
+    const r = 18 + rand() * 44;
+    const stain = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    stain.addColorStop(0, 'rgba(22, 16, 12, 0.36)');
+    stain.addColorStop(1, 'rgba(22, 16, 12, 0)');
+    ctx.fillStyle = stain;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (let s = 0; s < 1000; s++) {
+    ctx.fillStyle = `rgba(18, 14, 11, ${0.06 + rand() * 0.1})`;
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+
+  return configureTexture(canvas, 2, 1);
+}
+
+function createCeilingTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(303);
+
+  ctx.fillStyle = '#2d2823';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 45; i++) {
+    ctx.fillStyle = `rgba(18, 15, 12, ${0.12 + rand() * 0.2})`;
+    ctx.beginPath();
+    ctx.arc(rand() * 512, rand() * 512, 12 + rand() * 38, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(14, 11, 9, 0.55)';
+  ctx.lineWidth = 1.4;
+  for (let c = 0; c < 6; c++) {
+    let x = rand() * 512;
+    let y = rand() * 512;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let step = 0; step < 8; step++) {
+      x += (rand() - 0.5) * 60;
+      y += (rand() - 0.5) * 60;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  return configureTexture(canvas, 2, 2);
+}
+
+function createWalnutWoodTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(404);
+
+  ctx.fillStyle = '#3b2619';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let y = 0; y < 256; y += 3) {
+    ctx.fillStyle =
+      rand() > 0.5 ? 'rgba(22, 13, 8, 0.28)' : 'rgba(84, 55, 36, 0.16)';
+    ctx.fillRect(0, y, 256, 2);
+  }
+  return configureTexture(canvas, 1, 1);
+}
+
+function createFabricTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(505);
+
+  ctx.fillStyle = '#4e3531';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 256; i += 4) {
+    ctx.fillStyle = 'rgba(24, 14, 13, 0.2)';
+    ctx.fillRect(i, 0, 1, 256);
+    ctx.fillRect(0, i, 256, 1);
+  }
+  for (let i = 0; i < 400; i++) {
+    ctx.fillStyle = `rgba(18, 11, 10, ${0.12 + rand() * 0.18})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+
+  return configureTexture(canvas, 2, 2);
+}
+
+function createRustedMetalTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  const rand = mulberry32(606);
+
+  ctx.fillStyle = '#4a4c4e';
+  ctx.fillRect(0, 0, 128, 128);
+
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle =
+      rand() > 0.4 ? 'rgba(110, 52, 24, 0.35)' : 'rgba(25, 25, 27, 0.35)';
+    ctx.fillRect(rand() * 128, rand() * 128, 2 + rand() * 6, 2 + rand() * 6);
+  }
+  return configureTexture(canvas, 1, 1);
+}
+
+function createWindowGlassTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#1e2c3f');
+  grad.addColorStop(0.65, '#131d2b');
+  grad.addColorStop(1, '#090e15');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const moon = ctx.createRadialGradient(175, 68, 6, 175, 68, 72);
+  moon.addColorStop(0, 'rgba(195, 218, 245, 0.72)');
+  moon.addColorStop(1, 'rgba(195, 218, 245, 0)');
+  ctx.fillStyle = moon;
+  ctx.fillRect(0, 0, 256, 256);
+
+  return configureTexture(canvas, 1, 1);
+}
+
+function createPaperNoteTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#cbb998';
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.fillStyle = '#3b2b20';
+  for (let y = 22; y <= 98; y += 14) {
+    ctx.fillRect(16, y, 68 + ((y * 13) % 28), 3);
+  }
+  return configureTexture(canvas, 1, 1);
+}
+
+function createBloodTileTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(707);
+
+  ctx.fillStyle = '#5c5a55';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const step = 64;
+  for (let y = 0; y < 512; y += step) {
+    for (let x = 0; x < 512; x += step) {
+      const shade = Math.floor(78 + (rand() - 0.5) * 18);
+      ctx.fillStyle = `rgb(${shade}, ${shade - 3}, ${shade - 8})`;
+      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+    }
+  }
+
+  // Grout grime
+  ctx.strokeStyle = '#1f1b19';
+  ctx.lineWidth = 3;
+  for (let p = 0; p <= 512; p += step) {
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(512, p);
+    ctx.stroke();
+  }
+
+  // Dried crimson blood smears, splatters, and vertical drips
+  for (let i = 0; i < 22; i++) {
+    const bx = 30 + rand() * 452;
+    const by = 40 + rand() * 410;
+    const br = 12 + rand() * 38;
+    const g = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+    g.addColorStop(0, 'rgba(92, 11, 11, 0.85)');
+    g.addColorStop(0.6, 'rgba(64, 8, 8, 0.55)');
+    g.addColorStop(1, 'rgba(64, 8, 8, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vertical drip streaks
+    ctx.fillStyle = 'rgba(78, 9, 9, 0.72)';
+    const drips = 1 + Math.floor(rand() * 3);
+    for (let d = 0; d < drips; d++) {
+      const dx = bx + (rand() - 0.5) * br;
+      const len = 18 + rand() * 90;
+      ctx.fillRect(dx, by, 2 + rand() * 3, Math.min(len, 510 - by));
+    }
+  }
+
+  return configureTexture(canvas, 2, 2);
+}
+
+function createConcreteTexture(
+  seed: number,
+  baseTone: number,
+  repeat: number,
+): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(seed);
+
+  ctx.fillStyle = `rgb(${baseTone}, ${baseTone - 2}, ${baseTone - 5})`;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 65; i++) {
+    const cx = rand() * 512;
+    const cy = rand() * 512;
+    const r = 16 + rand() * 55;
+    const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    const dark = rand() > 0.45 ? 18 : 65;
+    g.addColorStop(0, `rgba(${dark}, ${dark}, ${dark}, 0.22)`);
+    g.addColorStop(1, `rgba(${dark}, ${dark}, ${dark}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(12, 11, 10, 0.48)';
+  ctx.lineWidth = 1.5;
+  for (let c = 0; c < 7; c++) {
+    let x = rand() * 512;
+    let y = rand() * 512;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 10; s++) {
+      x += (rand() - 0.5) * 48;
+      y += (rand() - 0.5) * 48;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  for (let s = 0; s < 1600; s++) {
+    ctx.fillStyle = `rgba(10, 10, 10, ${0.07 + rand() * 0.14})`;
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+
+  return configureTexture(canvas, repeat, repeat);
+}
+
+function createKitchenTileTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(808);
+  const cell = 32;
+
+  for (let y = 0; y < 256; y += cell) {
+    for (let x = 0; x < 256; x += cell) {
+      const even = ((x + y) / cell) % 2 === 0;
+      const base = even ? 78 : 42;
+      const jitter = Math.floor((rand() - 0.5) * 10);
+      ctx.fillStyle = `rgb(${base + jitter}, ${base - 4 + jitter}, ${base - 10 + jitter})`;
+      ctx.fillRect(x, y, cell, cell);
+    }
+  }
+  for (let s = 0; s < 350; s++) {
+    ctx.fillStyle = `rgba(16, 12, 9, ${0.08 + rand() * 0.16})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+  return configureTexture(canvas, 3, 3);
+}
+
+function createCarpetTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(909);
+  ctx.fillStyle = '#471e1c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = '#7b5b32';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 228, 228);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(28, 28, 200, 200);
+
+  for (let i = 0; i < 600; i++) {
+    ctx.fillStyle = `rgba(15, 8, 8, ${0.12 + rand() * 0.2})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+  return configureTexture(canvas, 1, 1);
+}
+
+function createPrisonStoneTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = mulberry32(1010);
+
+  ctx.fillStyle = '#252627';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const rows = 8;
+  const rowH = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * 64;
+    for (let x = -64; x < 512; x += 128) {
+      const tone = Math.floor(42 + (rand() - 0.5) * 14);
+      ctx.fillStyle = `rgb(${tone}, ${tone + 1}, ${tone + 3})`;
+      ctx.fillRect(x + offset + 3, r * rowH + 3, 122, rowH - 6);
+    }
+  }
+  for (let s = 0; s < 1000; s++) {
+    ctx.fillStyle = `rgba(10, 10, 12, ${0.1 + rand() * 0.16})`;
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+  return configureTexture(canvas, 2, 1);
+}
+
+function createGarageShutterTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(1111);
+  ctx.fillStyle = '#383b3e';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillStyle = 'rgba(20, 22, 24, 0.55)';
+    ctx.fillRect(0, y, 256, 4);
+    ctx.fillStyle = 'rgba(92, 96, 100, 0.25)';
+    ctx.fillRect(0, y + 4, 256, 3);
+  }
+  for (let s = 0; s < 250; s++) {
+    ctx.fillStyle = `rgba(88, 42, 20, ${0.1 + rand() * 0.22})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 3 + rand() * 6, 3);
+  }
+  return configureTexture(canvas, 1, 1);
+}
+
+function createPortraitFallbackTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const grad = ctx.createRadialGradient(128, 110, 10, 128, 128, 145);
+  grad.addColorStop(0, '#3a2c24');
+  grad.addColorStop(1, '#120d0b');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Eerie silhouette
+  ctx.fillStyle = '#090706';
+  ctx.beginPath();
+  ctx.ellipse(128, 96, 42, 52, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(128, 215, 76, 68, 0, Math.PI, 0, false);
+  ctx.fill();
+
+  // Faint hollow eyes
+  ctx.fillStyle = '#c8b28e';
+  ctx.beginPath();
+  ctx.arc(112, 92, 4, 0, Math.PI * 2);
+  ctx.arc(144, 92, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export class AnimatedTvStatic {
+  public readonly canvas: HTMLCanvasElement;
+  public readonly texture: THREE.CanvasTexture;
+  private readonly ctx: CanvasRenderingContext2D;
+  private photoImage: HTMLImageElement | null = null;
+  private active = false;
+  private timer = 0;
+
+  constructor() {
+    [this.canvas, this.ctx] = makeCanvas(128, 96);
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.drawOff();
+  }
+
+  public setStaticPhoto(img: HTMLImageElement): void {
+    this.photoImage = img;
+  }
+
+  public setActive(on: boolean): void {
+    this.active = on;
+    if (!on) {
+      this.drawOff();
+    }
+  }
+
+  private drawOff(): void {
+    this.ctx.fillStyle = '#0c0e0e';
+    this.ctx.fillRect(0, 0, 128, 96);
+    this.texture.needsUpdate = true;
+  }
+
+  public update(dt: number): void {
+    if (!this.active) return;
+    this.timer += dt;
+    if (this.timer < 0.06) return;
+    this.timer = 0;
+
+    const imgData = this.ctx.createImageData(128, 96);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const v = Math.floor(Math.random() * 215);
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = Math.min(255, v + 12);
+      data[i + 3] = 255;
+    }
+    this.ctx.putImageData(imgData, 0, 0);
+
+    // Occasional VHS horizontal tear bar
+    this.ctx.fillStyle = 'rgba(220, 235, 240, 0.45)';
+    this.ctx.fillRect(0, Math.floor(Math.random() * 90), 128, 5);
+
+    // Ghostly photo flash if user added tv_static_photo.*
+    if (this.photoImage && Math.random() > 0.78) {
+      this.ctx.save();
+      this.ctx.globalAlpha = 0.55;
+      this.ctx.drawImage(this.photoImage, 16, 4, 96, 88);
+      this.ctx.restore();
+    }
+
+    this.texture.needsUpdate = true;
+  }
+}
+
+function drawGrannyFaceOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  jumpscare: boolean,
+): void {
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 8, w * 0.5, h * 0.5, w * 0.6);
+  grad.addColorStop(0, jumpscare ? '#c9bfa8' : '#b7ad98');
+  grad.addColorStop(0.7, jumpscare ? '#6e5e50' : '#736558');
+  grad.addColorStop(1, '#1a1412');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Deep wrinkles & sunken cheeks
+  ctx.strokeStyle = 'rgba(30, 18, 15, 0.55)';
+  ctx.lineWidth = jumpscare ? 3 : 2;
+  for (let i = 0; i < 6; i++) {
+    const y = h * (0.24 + i * 0.045);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.25, y);
+    ctx.quadraticCurveTo(w * 0.5, y + (i % 2 === 0 ? 5 : -3), w * 0.75, y);
+    ctx.stroke();
+  }
+
+  // Hollow eye sockets + piercing pale/red pupils
+  for (const ex of [w * 0.34, w * 0.66]) {
+    ctx.fillStyle = '#0e0909';
+    ctx.beginPath();
+    ctx.ellipse(ex, h * 0.42, w * 0.11, h * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = jumpscare ? '#e32626' : '#f0eadb';
+    ctx.beginPath();
+    ctx.arc(ex, h * 0.42, jumpscare ? w * 0.042 : w * 0.032, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#050505';
+    ctx.beginPath();
+    ctx.arc(ex, h * 0.42, w * 0.015, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Gaunt nose shadow
+  ctx.fillStyle = 'rgba(25, 16, 14, 0.65)';
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, h * 0.44);
+  ctx.lineTo(w * 0.45, h * 0.6);
+  ctx.lineTo(w * 0.55, h * 0.6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Jagged open horror mouth
+  ctx.fillStyle = '#120707';
+  ctx.beginPath();
+  ctx.ellipse(
+    w * 0.5,
+    h * 0.76,
+    w * (jumpscare ? 0.24 : 0.16),
+    h * (jumpscare ? 0.14 : 0.075),
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fill();
+
+  ctx.fillStyle = '#d4cab4';
+  const teeth = 6;
+  for (let t = 0; t < teeth; t++) {
+    const tx = w * (0.37 + t * 0.048);
+    ctx.fillRect(tx, h * 0.69, w * 0.028, h * 0.045);
+    ctx.fillRect(tx + 2, h * 0.8, w * 0.024, h * 0.04);
+  }
+}
+
+export function createGrannyFaceFallbackTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  drawGrannyFaceOnCanvas(ctx, 256, 256, false);
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createGrannyJumpscareDataUrl(): string {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  drawGrannyFaceOnCanvas(ctx, 512, 512, true);
+  return canvas.toDataURL('image/png');
+}
+
+export function createTeacherParkFallbackTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#d3b89c';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle hair border at top
+  ctx.fillStyle = '#292421';
+  ctx.fillRect(0, 0, 256, 46);
+
+  // Round glasses
+  ctx.strokeStyle = '#1f1d1b';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(82, 118, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(174, 118, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(112, 118);
+  ctx.lineTo(144, 118);
+  ctx.stroke();
+
+  // Closed peaceful sleeping eyes
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(82, 120, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(174, 120, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+
+  // Nose & gentle sleeping mouth + mustache shadow
+  ctx.fillStyle = '#b49272';
+  ctx.fillRect(120, 128, 16, 28);
+  ctx.fillStyle = '#2f2925';
+  ctx.fillRect(98, 170, 60, 8);
+  ctx.fillStyle = '#5c3b36';
+  ctx.beginPath();
+  ctx.ellipse(128, 194, 12, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createZzzSpriteTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 128);
+  ctx.clearRect(0, 0, 256, 128);
+  ctx.font = 'bold 54px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d7e2ec';
+  ctx.strokeStyle = '#12151a';
+  ctx.lineWidth = 6;
+  ctx.strokeText('Zzz...', 128, 82);
+  ctx.fillText('Zzz...', 128, 82);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createEnding1FallbackDataUrl(): string {
+  const [canvas, ctx] = makeCanvas(640, 360);
+  const grad = ctx.createLinearGradient(0, 0, 0, 360);
+  grad.addColorStop(0, '#090b10');
+  grad.addColorStop(0.6, '#14171f');
+  grad.addColorStop(1, '#1c1816');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 640, 360);
+
+  // Moonlight & dark asphalt road
+  ctx.fillStyle = '#c8d6e6';
+  ctx.beginPath();
+  ctx.arc(520, 72, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#141313';
+  ctx.beginPath();
+  ctx.moveTo(220, 175);
+  ctx.lineTo(420, 175);
+  ctx.lineTo(640, 360);
+  ctx.lineTo(0, 360);
+  ctx.closePath();
+  ctx.fill();
+
+  // Road center dashes
+  ctx.fillStyle = '#8b794a';
+  ctx.fillRect(316, 195, 8, 22);
+  ctx.fillRect(314, 240, 12, 34);
+  ctx.fillRect(311, 298, 18, 50);
+
+  // Speeding car silhouette + bright red taillights
+  ctx.fillStyle = '#2d3730';
+  ctx.fillRect(235, 165, 170, 56);
+  ctx.fillRect(262, 134, 116, 36);
+  ctx.fillStyle = '#e62c2c';
+  ctx.fillRect(245, 182, 24, 12);
+  ctx.fillRect(371, 182, 24, 12);
+
+  // Granny sprinting furiously behind on the road!
+  ctx.fillStyle = '#181110';
+  ctx.fillRect(298, 244, 44, 72);
+  ctx.fillStyle = '#cfc3ad';
+  ctx.beginPath();
+  ctx.arc(320, 228, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d92828';
+  ctx.fillRect(311, 222, 5, 5);
+  ctx.fillRect(324, 222, 5, 5);
+  // Bat raised
+  ctx.strokeStyle = '#4e311d';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(342, 262);
+  ctx.lineTo(372, 222);
+  ctx.stroke();
+
+  return canvas.toDataURL('image/png');
+}
+
+export function createEnding2FallbackDataUrl(): string {
+  const [canvas, ctx] = makeCanvas(640, 360);
+  ctx.fillStyle = '#171310';
+  ctx.fillRect(0, 0, 640, 360);
+
+  // Checkered kitchen floor & broken metal sink
+  ctx.fillStyle = '#2c251f';
+  ctx.fillRect(0, 250, 640, 110);
+  ctx.fillStyle = '#5c6066';
+  ctx.fillRect(90, 180, 190, 115);
+  ctx.fillStyle = '#3d4146';
+  ctx.fillRect(104, 192, 162, 42);
+  // Dent & water puddle
+  ctx.strokeStyle = '#9ea6b0';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(130, 190);
+  ctx.lineTo(155, 222);
+  ctx.lineTo(205, 208);
+  ctx.stroke();
+
+  // Granny clutching her injured crimson hand
+  ctx.fillStyle = '#2a1f1c';
+  ctx.fillRect(350, 140, 96, 175);
+  ctx.fillStyle = '#cfc3ad';
+  ctx.beginPath();
+  ctx.arc(398, 108, 38, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#110a0a';
+  ctx.beginPath();
+  ctx.arc(384, 102, 5, 0, Math.PI * 2);
+  ctx.arc(412, 102, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(398, 128, 14, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Hurt hand & blood splash
+  ctx.fillStyle = '#c92626';
+  ctx.beginPath();
+  ctx.arc(335, 210, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d9b594';
+  ctx.fillRect(324, 196, 22, 28);
+
+  return canvas.toDataURL('image/png');
+}
+
+export function createHouseTextures(): HouseTextureSet {
+  return {
+    woodFloor: createWoodFloorTexture(),
+    wallpaper: createWallpaperTexture(),
+    ceiling: createCeilingTexture(),
+    walnutWood: createWalnutWoodTexture(),
+    fabric: createFabricTexture(),
+    rustedMetal: createRustedMetalTexture(),
+    windowGlass: createWindowGlassTexture(),
+    paperNote: createPaperNoteTexture(),
+    bloodTile: createBloodTileTexture(),
+    concreteFloor: createConcreteTexture(1201, 44, 4),
+    concreteWall: createConcreteTexture(1202, 54, 2),
+    kitchenTile: createKitchenTileTexture(),
+    carpet: createCarpetTexture(),
+    prisonStone: createPrisonStoneTexture(),
+    garageShutter: createGarageShutterTexture(),
+    portraitFallback: createPortraitFallbackTexture(),
+  };
+}

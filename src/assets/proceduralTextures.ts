@@ -796,6 +796,196 @@ export function createEnding2FallbackDataUrl(): string {
   return canvas.toDataURL('image/png');
 }
 
+export function createClueMirrorTexture(digit: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const g = ctx.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, '#5a6168');
+  g.addColorStop(0.5, '#3b4248');
+  g.addColorStop(1, '#262b30');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Diagonal reflection sheen + grime
+  ctx.fillStyle = 'rgba(220, 230, 240, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(25, 0);
+  ctx.lineTo(110, 0);
+  ctx.lineTo(256, 175);
+  ctx.lineTo(256, 235);
+  ctx.closePath();
+  ctx.fill();
+
+  // Eerie condensation & digit written in bottom-right mirror corner
+  ctx.fillStyle = 'rgba(235, 225, 210, 0.88)';
+  ctx.font = 'bold 74px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(digit), 184, 184);
+
+  // Subtle tiny mirror frame scratch
+  ctx.strokeStyle = 'rgba(200, 175, 140, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, 220, 220);
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createBlankMirrorTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const g = ctx.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, '#50575d');
+  g.addColorStop(1, '#272c30');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.fillStyle = 'rgba(220, 230, 240, 0.12)';
+  ctx.fillRect(36, 0, 42, 256);
+  ctx.strokeStyle = 'rgba(120, 24, 24, 0.38)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, 228, 228);
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createClueFaucetTexture(digit: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#333b40';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Foggy steam blotch + blood-tinted faucet drip droplet + digit
+  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 118);
+  grad.addColorStop(0, 'rgba(180, 195, 205, 0.28)');
+  grad.addColorStop(1, 'rgba(25, 28, 32, 0.1)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Faucet icon top-left
+  ctx.fillStyle = '#9aa6b0';
+  ctx.fillRect(42, 46, 48, 12);
+  ctx.fillRect(78, 46, 12, 28);
+  ctx.fillStyle = '#b82e2e';
+  ctx.beginPath();
+  ctx.arc(84, 90, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Digit in bloody smear
+  ctx.fillStyle = '#d94848';
+  ctx.font = 'bold 84px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(digit), 152, 154);
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createClueSpiderWallTexture(digit: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#241e1a';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Faint spider chalk/scratch silhouette
+  ctx.strokeStyle = 'rgba(218, 204, 180, 0.72)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(76, 86, 16, 0, Math.PI * 2);
+  ctx.stroke();
+  for (const dir of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(76 + dir * 12, 78 + i * 5);
+      ctx.lineTo(76 + dir * 34, 62 + i * 16);
+      ctx.stroke();
+    }
+  }
+
+  // Third digit scratched prominently next to spider
+  ctx.fillStyle = '#e8dcc6';
+  ctx.font = 'bold 90px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(digit), 166, 148);
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createKeypadOrderSketchTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(384, 160);
+  ctx.fillStyle = '#b9a788';
+  ctx.fillRect(0, 0, 384, 160);
+  ctx.strokeStyle = '#332419';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 368, 144);
+
+  // 1) Mirror icon
+  ctx.strokeRect(32, 34, 64, 88);
+  ctx.beginPath();
+  ctx.moveTo(46, 48);
+  ctx.lineTo(82, 108);
+  ctx.stroke();
+
+  // Arrow 1->2
+  ctx.beginPath();
+  ctx.moveTo(114, 80);
+  ctx.lineTo(140, 80);
+  ctx.lineTo(132, 72);
+  ctx.moveTo(140, 80);
+  ctx.lineTo(132, 88);
+  ctx.stroke();
+
+  // 2) Faucet + drop icon
+  ctx.fillStyle = '#332419';
+  ctx.fillRect(158, 52, 46, 12);
+  ctx.fillRect(192, 52, 12, 26);
+  ctx.fillStyle = '#8c2020';
+  ctx.beginPath();
+  ctx.arc(198, 96, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Arrow 2->3
+  ctx.beginPath();
+  ctx.moveTo(228, 80);
+  ctx.lineTo(254, 80);
+  ctx.lineTo(246, 72);
+  ctx.moveTo(254, 80);
+  ctx.lineTo(246, 88);
+  ctx.stroke();
+
+  // 3) Spider icon
+  ctx.fillStyle = '#241812';
+  ctx.beginPath();
+  ctx.arc(312, 80, 14, 0, Math.PI * 2);
+  ctx.fill();
+  for (const d of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(312 + d * 10, 72 + i * 5);
+      ctx.lineTo(312 + d * 32, 58 + i * 15);
+      ctx.stroke();
+    }
+  }
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createSubtleHintTexture(lines: string[]): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 192);
+  ctx.fillStyle = '#2b221b';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = 'rgba(205, 185, 152, 0.25)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, 236, 172);
+
+  ctx.fillStyle = 'rgba(218, 198, 165, 0.78)';
+  ctx.font = 'bold 26px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, idx) => {
+    const y = 96 + (idx - (lines.length - 1) / 2) * 38;
+    ctx.fillText(line, 128, y);
+  });
+
+  return configureTexture(canvas, 1, 1);
+}
+
 export function createHouseTextures(): HouseTextureSet {
   return {
     woodFloor: createWoodFloorTexture(),

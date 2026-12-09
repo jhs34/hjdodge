@@ -32,9 +32,9 @@ export class KnifeGauntlet {
     });
 
     const configs: Array<[number, number, number]> = [
-      [6.5, 2.05, 0.0],
-      [8.8, 2.35, 2.1],
-      [11.0, 2.2, 4.2],
+      [8.4, 2.05, 0.0],
+      [11.4, 2.35, 2.1],
+      [14.4, 2.2, 4.2],
     ];
 
     for (const [z, speed, phase] of configs) {
@@ -62,7 +62,7 @@ export class KnifeGauntlet {
       grp.add(tip);
 
       const y = FLOOR_B1_Y + 1.15;
-      grp.position.set(-2.0, y, z);
+      grp.position.set(-2.75, y, z);
       this.root.add(grp);
 
       this.blades.push({
@@ -70,7 +70,7 @@ export class KnifeGauntlet {
         y,
         speed,
         phase,
-        x: -2.0,
+        x: -2.75,
         dir: 1,
         mesh: grp,
       });
@@ -106,14 +106,14 @@ export class KnifeGauntlet {
     let whooshed = false;
     const inKnifeRoom =
       playerPos.y < -2.0 &&
-      playerPos.x >= -7.0 &&
-      playerPos.x <= 3.0 &&
-      playerPos.z >= 4.2 &&
-      playerPos.z <= 13.8;
+      playerPos.x >= -9.5 &&
+      playerPos.x <= 4.0 &&
+      playerPos.z >= 5.5 &&
+      playerPos.z <= 18.5;
 
     for (const blade of this.blades) {
       const arg = this.elapsed * blade.speed + blade.phase;
-      blade.x = -2.0 + Math.sin(arg) * 4.35;
+      blade.x = -2.75 + Math.sin(arg) * 5.6;
       blade.dir = Math.cos(arg) >= 0 ? 1 : -1;
 
       blade.mesh.position.x = blade.x;
@@ -125,7 +125,7 @@ export class KnifeGauntlet {
       const dz = Math.abs(playerPos.z - blade.z);
       const dx = Math.abs(playerPos.x - blade.x);
 
-      if (dz < 1.1 && dx < 1.3 && this.whooshCooldownSec <= 0) {
+      if (dz < 1.15 && dx < 1.4 && this.whooshCooldownSec <= 0) {
         whooshed = true;
         this.whooshCooldownSec = 0.75;
       }

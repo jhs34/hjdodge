@@ -3,7 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadCustomTextureOrFallback } from '../assets/customAssets';
 import {
   AnimatedTvStatic,
+  createBlankMirrorTexture,
+  createClueFaucetTexture,
+  createClueMirrorTexture,
+  createClueSpiderWallTexture,
   createHouseTextures,
+  createKeypadOrderSketchTexture,
+  createSubtleHintTexture,
   type HouseTextureSet,
 } from '../assets/proceduralTextures';
 import type { DoorDef, ItemId, WorldItem } from '../types/game';
@@ -42,6 +48,7 @@ export interface BuiltHouseScene {
   vaseIntact: THREE.Group;
   vaseShards: THREE.Group;
   bathWater: THREE.Mesh;
+  tubBloodMarks: THREE.Group;
   spiderRig: THREE.Group;
   teddyGroup: THREE.Group;
   lockboxLed1Mat: THREE.MeshBasicMaterial;
@@ -52,6 +59,11 @@ export interface BuiltHouseScene {
   carTrunkPivot: THREE.Group;
   carHeadlightMat: THREE.MeshBasicMaterial;
   garageShutter: THREE.Mesh;
+  applyRunClues: (
+    password: [number, number, number],
+    clueSinkIndex: number,
+    safeTubIndex: 0 | 1,
+  ) => void;
   updateVisibilityForPlayer: (playerX: number, playerY: number, playerZ: number) => void;
   setCutsceneFloorMode: (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => void;
   dispose: () => void;
@@ -142,6 +154,10 @@ class StaticBatcher {
     }
   }
 
+  /**
+   * Builds a hollow 3D locker with a slightly ajar door and vertical center eye-level slit,
+   * so the player sitting inside can look through the real 3D door gap without any overlay bars!
+   */
   public addLocker(
     x: number,
     y: number,
@@ -150,28 +166,61 @@ class StaticBatcher {
     woodMat: THREE.Material,
     metalMat: THREE.Material,
   ): void {
-    const parts: Array<[number, number, number, number, number, number, THREE.Material]> = [
-      [0.08, 2.15, 1.22, 0.36, 1.075, 0, woodMat],
-      [0.82, 0.08, 1.24, 0, 2.11, 0, woodMat],
-      [0.82, 0.08, 1.24, 0, 0.04, 0, woodMat],
-      [0.8, 2.06, 0.08, 0, 1.075, -0.57, woodMat],
-      [0.8, 2.06, 0.08, 0, 1.075, 0.57, woodMat],
-      [0.05, 1.98, 0.5, -0.37, 1.075, -0.28, woodMat],
-      [0.05, 1.98, 0.5, -0.37, 1.075, 0.28, woodMat],
-      [0.04, 0.18, 0.03, -0.41, 1.05, -0.08, metalMat],
-      [0.04, 0.18, 0.03, -0.41, 1.05, 0.08, metalMat],
+    const parts: Array<[number, number, number, number, number, number, THREE.Material, number]> = [
+      // Solid back, top, bottom, and left/right sides (local -X is front!)
+      [0.08, 2.15, 1.22, 0.36, 1.075, 0, woodMat, 0],
+      [0.82, 0.08, 1.24, 0, 2.11, 0, woodMat, 0],
+      [0.82, 0.08, 1.24, 0, 0.04, 0, woodMat, 0],
+      [0.8, 2.06, 0.08, 0, 1.075, -0.57, woodMat, 0],
+      [0.8, 2.06, 0.08, 0, 1.075, 0.57, woodMat, 0],
+      // Left door leaf (leaves vertical crack along Z in [-0.07, +0.07])
+      [0.045, 1.98, 0.46, -0.37, 1.075, -0.3, woodMat, 0],
+      // Right door leaf slightly ajar outward (-0.22 rad) for natural Granny locker peek gap
+      [0.045, 1.98, 0.46, -0.41, 1.075, 0.29, woodMat, -0.22],
+      // Metal handles on door leaves
+      [0.04, 0.18, 0.03, -0.405, 1.05, -0.1, metalMat, 0],
+      [0.04, 0.18, 0.03, -0.445, 1.05, 0.1, metalMat, -0.22],
     ];
-    for (let i = 0; i < 4; i++) {
-      parts.push([0.06, 0.04, 0.28, -0.38, 1.48 + i * 0.1, -0.28, metalMat]);
-      parts.push([0.06, 0.04, 0.28, -0.38, 1.48 + i * 0.1, 0.28, metalMat]);
+    // Horizontal door louver ribs below & above eye height (leaving y=1.35..1.72 clear!)
+    for (let i = 0; i < 3; i++) {
+      parts.push([0.055, 0.035, 0.28, -0.38, 1.78 + i * 0.09, -0.3, metalMat, 0]);
+      parts.push([0.055, 0.035, 0.28, -0.42, 1.78 + i * 0.09, 0.29, metalMat, -0.22]);
     }
+
     const cos = Math.cos(rotY);
     const sin = Math.sin(rotY);
-    for (const [w, h, d, lx, ly, lz, mat] of parts) {
+    for (const [w, h, d, lx, ly, lz, mat, localRotY] of parts) {
       const wx = x + lx * cos + lz * sin;
       const wz = z - lx * sin + lz * cos;
-      this.addBox(w, h, d, wx, y + ly, wz, mat, 0, rotY, 0);
+      this.addBox(w, h, d, wx, y + ly, wz, mat, 0, rotY + localRotY, 0);
     }
+  }
+
+  public addBathroomSink(
+    x: number,
+    y: number,
+    z: number,
+    porcelainMat: THREE.Material,
+    metalMat: THREE.Material,
+  ): void {
+    this.addBox(0.55, 0.82, 0.9, x, y + 0.41, z, porcelainMat);
+    this.addBox(0.45, 0.12, 0.72, x + 0.04, y + 0.84, z, porcelainMat);
+    this.addBox(0.1, 0.22, 0.1, x - 0.16, y + 0.96, z, metalMat);
+  }
+
+  public addBathtub(
+    x: number,
+    y: number,
+    z: number,
+    porcelainMat: THREE.Material,
+    metalMat: THREE.Material,
+  ): void {
+    this.addBox(1.5, 0.12, 2.65, x, y + 0.06, z, porcelainMat);
+    this.addBox(0.12, 0.68, 2.65, x - 0.69, y + 0.35, z, porcelainMat);
+    this.addBox(0.12, 0.68, 2.65, x + 0.69, y + 0.35, z, porcelainMat);
+    this.addBox(1.5, 0.68, 0.12, x, y + 0.35, z - 1.26, porcelainMat);
+    this.addBox(1.5, 0.68, 0.12, x, y + 0.35, z + 1.26, porcelainMat);
+    this.addBox(0.12, 0.18, 0.18, x - 0.5, y + 0.74, z - 1.08, metalMat);
   }
 
   public flushInto(target: THREE.Group): void {
@@ -251,7 +300,7 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     const mat = new THREE.MeshPhongMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.35,
       shininess: 65,
     });
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.018, 6, 12), mat);
@@ -268,7 +317,7 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     const mat = new THREE.MeshPhongMaterial({
       color: 0xd0e2ea,
       emissive: 0x3b6e82,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.45,
       shininess: 80,
     });
     const body = new THREE.Mesh(
@@ -287,7 +336,7 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
   const jugMat = new THREE.MeshPhongMaterial({
     color: 0x3c7fb5,
     emissive: 0x163854,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: 0.35,
     shininess: 40,
   });
   addBox(grp, 0.24, 0.34, 0.18, 0, 0.17, 0, jugMat);
@@ -326,7 +375,6 @@ export function buildFullHouseScene(
     drivewayGroup,
   );
 
-  // Fast, rich MeshPhongMaterial (smooth SpotLight cones + 3-4x faster shader than PBR!)
   const floorMat = new THREE.MeshPhongMaterial({ map: textures.woodFloor, shininess: 14 });
   const wallMat = new THREE.MeshPhongMaterial({ map: textures.wallpaper, shininess: 6 });
   const ceilingMat = new THREE.MeshPhongMaterial({ map: textures.ceiling, shininess: 4 });
@@ -342,151 +390,204 @@ export function buildFullHouseScene(
   const blanketDefaultMat = new THREE.MeshPhongMaterial({ color: 0x3b2824, shininess: 4 });
   const blanketMasterMat = new THREE.MeshPhongMaterial({ color: 0x48222a, shininess: 4 });
   const pillowMat = new THREE.MeshPhongMaterial({ color: 0x9b8e7b, shininess: 5 });
-  const porcelainMat = new THREE.MeshPhongMaterial({ color: 0x9b978f, shininess: 40 });
+  const porcelainMat = new THREE.MeshPhongMaterial({ color: 0xb0aca4, shininess: 45 });
 
-  // Light #1: Global ambient fill (always on)
-  root.add(new THREE.HemisphereLight(0x746a5e, 0x1d1814, 0.95));
+  // Brighter horror ambience so every corner & clue stays crisp when searched
+  root.add(new THREE.HemisphereLight(0xe6d9c5, 0x5c4f42, 1.45));
+
+  const dynamicClueTextures: THREE.Texture[] = [];
 
   // =====================================================================
-  // 2F BATCHED GEOMETRY
+  // 2F EXPANDED BATCHED GEOMETRY
   // =====================================================================
   const b2 = new StaticBatcher();
   const f2 = FLOOR_2F_Y;
   const h2 = CEILING_2F_Y - f2;
   const y2Mid = f2 + h2 / 2;
 
-  b2.addBox(6.24, 0.14, 6.24, 0, f2 - 0.07, 5.0, floorMat);
-  b2.addBox(18.24, 0.14, 4.24, 0, f2 - 0.07, 0, floorMat);
-  b2.addBox(7.24, 0.14, 7.24, -12.5, f2 - 0.07, 0, floorMat);
-  b2.addBox(5.24, 0.14, 6.24, 6.5, f2 - 0.07, 5.0, bloodTileMat);
-  b2.addBox(1.7, 0.14, 6.24, 9.8, f2 - 0.07, 0, prisonStoneMat);
-  b2.addBox(5.4, 0.14, 6.24, 16.4, f2 - 0.07, 0, prisonStoneMat);
-  b2.addBox(36, 0.16, 17, 1.5, CEILING_2F_Y + 0.08, 0.5, ceilingMat);
+  // Floors & Ceiling
+  b2.addBox(8.64, 0.14, 7.84, 0, f2 - 0.07, 6.6, floorMat); // Start room
+  b2.addBox(24.24, 0.14, 5.84, 0, f2 - 0.07, 0, floorMat); // Main hall
+  b2.addBox(14.74, 0.14, 2.84, -4.75, f2 - 0.07, -4.1, floorMat); // Back loop passage
+  b2.addBox(9.24, 0.14, 10.64, -16.5, f2 - 0.07, -0.2, floorMat); // Master bedroom
+  b2.addBox(7.64, 0.14, 9.04, 8.3, f2 - 0.07, 7.2, bloodTileMat); // Bathroom
+  b2.addBox(2.3, 0.14, 8.64, 13.05, f2 - 0.07, 0, prisonStoneMat); // Prison pre-bridge
+  b2.addBox(6.8, 0.14, 8.64, 21.7, f2 - 0.07, 0, prisonStoneMat); // Prison far pedestal
+  b2.addBox(48, 0.16, 24, 1.5, CEILING_2F_Y + 0.08, 0.5, ceilingMat);
 
   // Start room
-  b2.addBox(6.24, h2, 0.24, 0, y2Mid, 8.0, wallMat);
-  b2.addBox(0.24, h2, 6.12, -3.0, y2Mid, 5.0, wallMat);
-  b2.addBox(0.24, h2, 6.12, 3.0, y2Mid, 5.0, wallMat);
-  b2.addBox(2.47, h2, 0.24, -1.885, y2Mid, 2.0, wallMat);
-  b2.addBox(2.47, h2, 0.24, 1.885, y2Mid, 2.0, wallMat);
-  b2.addBox(1.32, h2 - 2.34, 0.24, 0, f2 + 2.34 + (h2 - 2.34) / 2, 2.0, wallMat);
-  b2.addDoorFrame(0, f2, 2.0, 0, woodMat);
-  b2.addBox(1.44, 0.14, 0.05, 0.75, f2 + 1.98, 7.77, woodMat, 0, 0, 0.07);
-  b2.addBox(1.44, 0.14, 0.05, 0.75, f2 + 1.52, 7.77, woodMat, 0, 0, -0.05);
+  b2.addBox(8.64, h2, 0.24, 0, y2Mid, 10.4, wallMat);
+  b2.addBox(0.24, h2, 7.72, -4.2, y2Mid, 6.6, wallMat);
+  b2.addBox(0.24, h2, 7.72, 4.2, y2Mid, 6.6, wallMat);
+  b2.addBox(3.67, h2, 0.24, -2.485, y2Mid, 2.8, wallMat);
+  b2.addBox(3.67, h2, 0.24, 2.485, y2Mid, 2.8, wallMat);
+  b2.addBox(1.32, h2 - 2.34, 0.24, 0, f2 + 2.34 + (h2 - 2.34) / 2, 2.8, wallMat);
+  b2.addDoorFrame(0, f2, 2.8, 0, woodMat);
+  b2.addBox(1.5, 0.14, 0.05, 1.1, f2 + 2.02, 10.17, woodMat, 0, 0, 0.07);
+  b2.addBox(1.5, 0.14, 0.05, 1.1, f2 + 1.55, 10.17, woodMat, 0, 0, -0.05);
 
-  b2.addBed(-2.1, f2, 5.9, 0, 1.0, woodMat, fabricMat, blanketDefaultMat, pillowMat);
-  b2.addLocker(2.44, f2, 5.65, 0, woodMat, metalMat);
+  b2.addBed(-3.1, f2, 7.6, 0, 1.0, woodMat, fabricMat, blanketDefaultMat, pillowMat);
+  b2.addLocker(3.55, f2, 7.2, 0, woodMat, metalMat);
 
-  // Start room desk + lamp base
-  b2.addBox(0.86, 0.07, 1.38, -2.2, f2 + 0.78, 3.18, woodMat);
-  for (const [lx, lz] of [[-0.36, -0.62], [0.36, -0.62], [-0.36, 0.62], [0.36, 0.62]]) {
-    b2.addBox(0.07, 0.76, 0.07, -2.2 + lx, f2 + 0.38, 3.18 + lz, woodMat);
+  // Start room desk
+  b2.addBox(0.92, 0.07, 1.46, -3.2, f2 + 0.78, 4.3, woodMat);
+  for (const [lx, lz] of [[-0.38, -0.64], [0.38, -0.64], [-0.38, 0.64], [0.38, 0.64]]) {
+    b2.addBox(0.07, 0.76, 0.07, -3.2 + lx, f2 + 0.38, 4.3 + lz, woodMat);
   }
-  b2.addBox(0.18, 0.04, 0.18, -2.35, f2 + 0.84, 2.74, metalMat);
-  b2.addBox(0.04, 0.32, 0.04, -2.35, f2 + 1.0, 2.74, metalMat);
+  b2.addBox(0.18, 0.04, 0.18, -3.35, f2 + 0.84, 3.8, metalMat);
+  b2.addBox(0.04, 0.32, 0.04, -3.35, f2 + 1.0, 3.8, metalMat);
 
-  // 2F Hallway
-  b2.addBox(14.32, h2, 0.24, -1.96, y2Mid, -2.0, wallMat);
-  b2.addBox(1.64, h2, 0.24, 8.36, y2Mid, -2.0, wallMat);
-  b2.addBox(6.12, h2, 0.24, -6.06, y2Mid, 2.0, wallMat);
-  b2.addBox(2.75, h2, 0.24, 4.375, y2Mid, 2.0, wallMat);
-  b2.addBox(2.07, h2, 0.24, 8.085, y2Mid, 2.0, wallMat);
-  b2.addBox(1.32, h2 - 2.34, 0.24, 6.4, f2 + 2.34 + (h2 - 2.34) / 2, 2.0, wallMat);
-  b2.addDoorFrame(6.4, f2, 2.0, 0, woodMat);
+  // 2F Hallway + Back Loop
+  b2.addBox(11.62, h2, 0.24, -6.31, y2Mid, -2.8, wallMat);
+  b2.addBox(2.62, h2 - 2.4, 0.24, 0.8, f2 + 2.4 + (h2 - 2.4) / 2, -2.8, wallMat); // Open Archway header
+  b2.addDoorFrame(0.8, f2, -2.8, 0, woodMat);
+  b2.addBox(4.92, h2, 0.24, 4.55, y2Mid, -2.8, wallMat);
+  b2.addBox(2.32, h2, 0.24, 10.96, y2Mid, -2.8, wallMat);
 
-  b2.addBox(0.24, h2, 2.97, -9.0, y2Mid, -2.135, wallMat);
-  b2.addBox(0.24, h2, 2.97, -9.0, y2Mid, 2.135, wallMat);
-  b2.addBox(0.24, h2 - 2.34, 1.32, -9.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, wallMat);
-  b2.addDoorFrame(-9.0, f2, 0, Math.PI / 2, woodMat);
+  // Back Loop North & East
+  b2.addBox(14.74, h2, 0.24, -4.75, y2Mid, -5.4, wallMat);
+  b2.addBox(0.24, h2, 2.84, 2.5, y2Mid, -4.1, wallMat);
 
-  b2.addBox(0.24, h2, 2.47, 9.0, y2Mid, -1.885, wallMat);
-  b2.addBox(0.24, h2, 2.47, 9.0, y2Mid, 1.885, wallMat);
-  b2.addBox(0.24, h2 - 2.34, 1.32, 9.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, prisonStoneMat);
-  b2.addDoorFrame(9.0, f2, 0, -Math.PI / 2, metalMat);
-  b2.addBox(15.6, 0.015, 1.45, 0, f2 + 0.008, 0, carpetMat);
+  // 2F Hallway South segments
+  b2.addBox(7.92, h2, 0.24, -8.16, y2Mid, 2.8, wallMat);
+  b2.addBox(3.55, h2, 0.24, 5.975, y2Mid, 2.8, wallMat);
+  b2.addBox(3.07, h2, 0.24, 10.585, y2Mid, 2.8, wallMat);
+  b2.addBox(1.32, h2 - 2.34, 0.24, 8.4, f2 + 2.34 + (h2 - 2.34) / 2, 2.8, wallMat);
+  b2.addDoorFrame(8.4, f2, 2.8, 0, woodMat);
 
-  // Master Bedroom
-  b2.addBox(0.24, h2, 7.24, -16.0, y2Mid, 0, wallMat);
-  b2.addBox(7.24, h2, 0.24, -12.5, y2Mid, -3.5, wallMat);
-  b2.addBox(7.24, h2, 0.24, -12.5, y2Mid, 3.5, wallMat);
-  b2.addBed(-14.2, f2, -1.6, Math.PI / 2, 1.15, woodMat, fabricMat, blanketMasterMat, pillowMat);
-  b2.addLocker(-14.9, f2, 2.35, Math.PI, woodMat, metalMat);
-  b2.addBox(1.5, 0.9, 0.7, -11.8, f2 + 0.45, -2.9, woodMat);
-  b2.addBox(0.95, 1.1, 0.06, -11.8, f2 + 1.45, -3.18, woodMat);
-  b2.addBox(0.8, 0.92, 0.04, -11.8, f2 + 1.45, -3.15, porcelainMat);
+  // Master wall X=-12 (2 doors: Z=0 and Z=-4.1)
+  b2.addBox(0.24, h2, 4.47, -12.0, y2Mid, 2.885, wallMat);
+  b2.addBox(0.24, h2 - 2.34, 1.32, -12.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, wallMat);
+  b2.addDoorFrame(-12.0, f2, 0, Math.PI / 2, woodMat);
+  b2.addBox(0.24, h2, 2.8, -12.0, y2Mid, -2.05, wallMat);
+  b2.addBox(0.24, h2 - 2.34, 1.32, -12.0, f2 + 2.34 + (h2 - 2.34) / 2, -4.1, wallMat);
+  b2.addDoorFrame(-12.0, f2, -4.1, Math.PI / 2, woodMat);
+  b2.addBox(0.24, h2, 0.77, -12.0, y2Mid, -5.135, wallMat);
 
-  // Prison
-  b2.addBox(0.24, h2, 6.24, 19.0, y2Mid, 0, prisonStoneMat);
-  b2.addBox(10.24, h2, 0.24, 14.0, y2Mid, -3.0, prisonStoneMat);
-  b2.addBox(10.24, h2, 0.24, 14.0, y2Mid, 3.0, prisonStoneMat);
-  for (let bz = -2.4; bz <= 2.4; bz += 0.55) {
-    if (Math.abs(bz) < 0.7) continue;
-    b2.addBox(0.05, h2 - 0.3, 0.05, 9.25, f2 + (h2 - 0.3) / 2, bz, metalMat);
+  // Prison wall X=+12 (door Z=0)
+  b2.addBox(0.24, h2, 3.67, 12.0, y2Mid, -2.485, wallMat);
+  b2.addBox(0.24, h2, 3.67, 12.0, y2Mid, 2.485, wallMat);
+  b2.addBox(0.24, h2 - 2.34, 1.32, 12.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, prisonStoneMat);
+  b2.addDoorFrame(12.0, f2, 0, -Math.PI / 2, metalMat);
+  b2.addBox(21.6, 0.015, 1.7, 0, f2 + 0.008, 0, carpetMat);
+
+  // Master Bedroom outer walls + furniture (vanity body only; drawer inside attached group!)
+  b2.addBox(0.24, h2, 10.64, -21.0, y2Mid, -0.2, wallMat);
+  b2.addBox(9.24, h2, 0.24, -16.5, y2Mid, -5.4, wallMat);
+  b2.addBox(9.24, h2, 0.24, -16.5, y2Mid, 5.0, wallMat);
+  b2.addBed(-18.5, f2, -1.8, Math.PI / 2, 1.15, woodMat, fabricMat, blanketMasterMat, pillowMat);
+  b2.addLocker(-20.2, f2, 3.2, Math.PI, woodMat, metalMat);
+  // Vanity mirror outer frame on North wall (X=-15.5, Z=-5.18)
+  b2.addBox(1.1, 1.2, 0.07, -15.5, f2 + 1.54, -5.24, woodMat);
+
+  // Prison outer walls + keypad casing
+  b2.addBox(0.24, h2, 8.64, 25.0, y2Mid, 0, prisonStoneMat);
+  b2.addBox(13.24, h2, 0.24, 18.5, y2Mid, -4.2, prisonStoneMat);
+  b2.addBox(13.24, h2, 0.24, 18.5, y2Mid, 4.2, prisonStoneMat);
+  for (let bz = -3.4; bz <= 3.4; bz += 0.62) {
+    if (Math.abs(bz) < 0.72) continue;
+    b2.addBox(0.05, h2 - 0.3, 0.05, 12.4, f2 + (h2 - 0.3) / 2, bz, metalMat);
   }
-  b2.addBox(0.14, 0.26, 0.22, 8.85, f2 + 1.35, -1.35, metalMat);
-  b2.addBox(0.8, 0.9, 0.8, 17.55, f2 + 0.45, 0, prisonStoneMat);
+  b2.addBox(0.14, 0.34, 0.26, 11.84, f2 + 1.38, -1.75, metalMat);
+  b2.addBox(0.85, 0.9, 0.85, 23.2, f2 + 0.45, 0, prisonStoneMat);
 
-  // Bathroom
-  b2.addBox(0.24, h2, 6.24, 4.0, y2Mid, 5.0, bloodTileMat);
-  b2.addBox(0.24, h2, 6.24, 9.0, y2Mid, 5.0, bloodTileMat);
-  b2.addBox(5.24, h2, 0.24, 6.5, y2Mid, 8.0, bloodTileMat);
-  b2.addBox(0.65, 0.82, 1.1, 4.5, f2 + 0.41, 4.45, porcelainMat);
-  b2.addBox(0.12, 0.22, 0.12, 4.3, f2 + 0.94, 4.45, metalMat);
-  b2.addBox(1.5, 0.12, 2.7, 8.0, f2 + 0.06, 5.5, porcelainMat);
-  b2.addBox(0.12, 0.7, 2.7, 7.3, f2 + 0.36, 5.5, porcelainMat);
-  b2.addBox(0.12, 0.7, 2.7, 8.7, f2 + 0.36, 5.5, porcelainMat);
-  b2.addBox(1.5, 0.7, 0.12, 8.0, f2 + 0.36, 4.2, porcelainMat);
-  b2.addBox(1.5, 0.7, 0.12, 8.0, f2 + 0.36, 6.8, porcelainMat);
+  // Bathroom walls + 3 sinks + 2 bathtubs
+  b2.addBox(0.24, h2, 8.92, 4.6, y2Mid, 7.2, bloodTileMat);
+  b2.addBox(0.24, h2, 8.92, 12.0, y2Mid, 7.2, bloodTileMat);
+  b2.addBox(7.64, h2, 0.24, 8.3, y2Mid, 11.6, bloodTileMat);
+  for (const sz of [5.0, 7.2, 9.4]) {
+    b2.addBathroomSink(5.15, f2, sz, porcelainMat, metalMat);
+  }
+  b2.addBathtub(10.75, f2, 5.5, porcelainMat, metalMat);
+  b2.addBathtub(10.75, f2, 9.3, porcelainMat, metalMat);
 
   b2.flushInto(floor2Group);
 
-  // 2F Non-merged / Dynamic Props
+  // Master Vanity Drawer fixed cleanly inside dresserRoot at (-15.5, f2, -4.75)
+  const dresserRoot = new THREE.Group();
+  dresserRoot.position.set(-15.5, f2, -4.75);
+  addBox(dresserRoot, 1.75, 0.56, 0.88, 0, 0.28, -0.05, woodMat);
+  addBox(dresserRoot, 1.82, 0.08, 0.94, 0, 0.88, -0.04, woodMat);
+  addBox(dresserRoot, 0.45, 0.28, 0.88, -0.65, 0.7, -0.05, woodMat);
+  addBox(dresserRoot, 0.45, 0.28, 0.88, 0.65, 0.7, -0.05, woodMat);
+  floor2Group.add(dresserRoot);
+
+  const dresserDrawer = new THREE.Group();
+  dresserDrawer.position.set(0, 0, 0);
+  addBox(dresserDrawer, 0.82, 0.26, 0.64, 0, 0.7, 0.08, woodMat);
+  addBox(dresserDrawer, 0.22, 0.04, 0.06, 0, 0.7, 0.42, metalMat);
+  dresserRoot.add(dresserDrawer);
+
+  // 2F Clues & Dynamic Props
   const winPane = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.18, 1.28),
+    new THREE.PlaneGeometry(1.24, 1.32),
     new THREE.MeshBasicMaterial({ map: textures.windowGlass }),
   );
   winPane.rotation.y = Math.PI;
-  winPane.position.set(0.75, f2 + 1.75, 7.82);
+  winPane.position.set(1.1, f2 + 1.78, 10.24);
   floor2Group.add(winPane);
 
   const noteMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.34, 0.42),
+    new THREE.PlaneGeometry(0.36, 0.44),
     new THREE.MeshBasicMaterial({ map: textures.paperNote }),
   );
   noteMesh.rotation.x = -Math.PI / 2;
-  noteMesh.rotation.z = 0.18;
-  noteMesh.position.set(-2.12, f2 + 0.822, 3.1);
+  noteMesh.rotation.z = 0.16;
+  noteMesh.position.set(-3.15, f2 + 0.822, 4.3);
   floor2Group.add(noteMesh);
 
-  const dresserDrawer = new THREE.Group();
-  dresserDrawer.position.set(-11.8, f2, -2.9);
-  addBox(dresserDrawer, 0.65, 0.24, 0.5, 0, 0.72, 0.14, woodMat);
-  addBox(dresserDrawer, 0.16, 0.04, 0.06, 0, 0.72, 0.41, metalMat);
-  floor2Group.add(dresserDrawer);
+  const mirrorClueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const mirrorClueMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.92, 1.02),
+    mirrorClueMat,
+  );
+  mirrorClueMesh.position.set(-15.5, f2 + 1.54, -5.19);
+  floor2Group.add(mirrorClueMesh);
+
+  const sinkMirrorMats: THREE.MeshBasicMaterial[] = [];
+  for (const sz of [5.0, 7.2, 9.4]) {
+    const sMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sMirror = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.92), sMat);
+    sMirror.rotation.y = Math.PI / 2;
+    sMirror.position.set(4.74, f2 + 1.55, sz);
+    floor2Group.add(sMirror);
+    sinkMirrorMats.push(sMat);
+  }
+
+  // Torn sketch beside Prison Keypad: [Mirror] -> [Faucet] -> [Spider]
+  const keypadSketchTex = createKeypadOrderSketchTexture();
+  dynamicClueTextures.push(keypadSketchTex);
+  const keypadSketchPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 0.28),
+    new THREE.MeshBasicMaterial({ map: keypadSketchTex }),
+  );
+  keypadSketchPlane.rotation.y = -Math.PI / 2;
+  keypadSketchPlane.position.set(11.86, f2 + 1.72, -1.75);
+  floor2Group.add(keypadSketchPlane);
 
   const prisonButtonLedMat = new THREE.MeshBasicMaterial({ color: 0xc93030 });
-  const btnLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.1), prisonButtonLedMat);
-  btnLed.position.set(8.77, f2 + 1.35, -1.35);
+  const btnLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.12), prisonButtonLedMat);
+  btnLed.position.set(11.75, f2 + 1.38, -1.75);
   floor2Group.add(btnLed);
 
   const prisonPlanks = new THREE.Group();
-  prisonPlanks.position.set(12.2, f2 - 0.04, 0);
-  for (let pz = -2.5; pz <= 2.5; pz += 0.62) {
-    addBox(prisonPlanks, 3.2, 0.08, 0.52, 0, 0, pz, woodMat);
+  prisonPlanks.position.set(16.3, f2 - 0.04, 0);
+  for (let pz = -3.6; pz <= 3.6; pz += 0.78) {
+    addBox(prisonPlanks, 4.3, 0.08, 0.64, 0, 0, pz, woodMat);
   }
   floor2Group.add(prisonPlanks);
-  addBox(floor2Group, 3.25, 0.1, 5.8, 12.2, f2 - 2.2, 0, new THREE.MeshBasicMaterial({ color: 0x030303 }));
+  addBox(floor2Group, 4.4, 0.1, 8.1, 16.3, f2 - 2.3, 0, new THREE.MeshBasicMaterial({ color: 0x050505 }));
 
   const prisonSupportBeams = new THREE.Group();
   prisonSupportBeams.visible = false;
-  addBox(prisonSupportBeams, 3.3, 0.14, 0.22, 12.2, f2 - 0.18, -1.4, metalMat);
-  addBox(prisonSupportBeams, 3.3, 0.14, 0.22, 12.2, f2 - 0.18, 1.4, metalMat);
+  addBox(prisonSupportBeams, 4.4, 0.14, 0.24, 16.3, f2 - 0.18, -2.0, metalMat);
+  addBox(prisonSupportBeams, 4.4, 0.14, 0.24, 16.3, f2 - 0.18, 2.0, metalMat);
   floor2Group.add(prisonSupportBeams);
 
-  const vaseMat = new THREE.MeshPhongMaterial({ color: 0x7b4c39, shininess: 40 });
+  const vaseMat = new THREE.MeshPhongMaterial({ color: 0x85523d, shininess: 40 });
   const vaseIntact = new THREE.Group();
-  vaseIntact.position.set(17.55, f2 + 0.9, 0);
-  const vaseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.44, 10), vaseMat);
+  vaseIntact.position.set(23.2, f2 + 0.9, 0);
+  const vaseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.44, 10), vaseMat);
   vaseBody.position.y = 0.22;
   vaseIntact.add(vaseBody);
   const vaseNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10), vaseMat);
@@ -495,7 +596,7 @@ export function buildFullHouseScene(
   floor2Group.add(vaseIntact);
 
   const vaseShards = new THREE.Group();
-  vaseShards.position.set(17.55, f2 + 0.91, 0);
+  vaseShards.position.set(23.2, f2 + 0.91, 0);
   vaseShards.visible = false;
   for (let i = 0; i < 6; i++) {
     const shard = addBox(vaseShards, 0.12, 0.03, 0.09, (i - 2.5) * 0.09, 0.015, ((i * 7) % 3 - 1) * 0.12, vaseMat);
@@ -503,141 +604,210 @@ export function buildFullHouseScene(
   }
   floor2Group.add(vaseShards);
 
+  // Dynamic deadly bathtub water & floor blood puddle markers
   const bathWater = new THREE.Mesh(
-    new THREE.BoxGeometry(1.26, 0.04, 2.44),
-    new THREE.MeshPhongMaterial({ color: 0x450909, shininess: 75 }),
+    new THREE.BoxGeometry(1.24, 0.04, 2.38),
+    new THREE.MeshPhongMaterial({ color: 0x5c0d0d, shininess: 75 }),
   );
-  bathWater.position.set(8.0, f2 + 0.14, 5.5);
+  bathWater.position.set(10.75, f2 + 0.14, 5.5);
   bathWater.visible = false;
   floor2Group.add(bathWater);
 
-  // 2F Lights (2 max inside floor2Group)
-  const hallLampLight = new THREE.PointLight(0xffcb88, 1.6, 24.0, 1.35);
-  hallLampLight.position.set(-1.0, CEILING_2F_Y - 0.35, 1.5);
+  const tubBloodMarks = new THREE.Group();
+  tubBloodMarks.position.set(10.75, f2, 5.5);
+  const bloodMat = new THREE.MeshBasicMaterial({ color: 0x7a1212 });
+  addBox(tubBloodMarks, 0.55, 0.012, 1.35, -1.02, 0.008, 0.1, bloodMat);
+  addBox(tubBloodMarks, 0.35, 0.012, 0.45, -1.15, 0.008, -0.75, bloodMat);
+  addBox(tubBloodMarks, 0.02, 0.32, 0.48, -0.76, 0.48, 0.15, bloodMat);
+  floor2Group.add(tubBloodMarks);
+
+  // 2F Lights
+  const hallLampLight = new THREE.PointLight(0xffd9a0, 2.9, 32.0, 0.95);
+  hallLampLight.position.set(0, CEILING_2F_Y - 0.35, 0);
   floor2Group.add(hallLampLight);
 
-  const bathLight = new THREE.PointLight(0xd93030, 1.25, 8.0, 1.6);
-  bathLight.position.set(6.5, CEILING_2F_Y - 0.45, 5.0);
+  const startRoomLight = new THREE.PointLight(0xffe0b2, 2.6, 16.0, 0.95);
+  startRoomLight.position.set(0, CEILING_2F_Y - 0.35, 6.8);
+  floor2Group.add(startRoomLight);
+
+  const masterRoomLight = new THREE.PointLight(0xffd7a8, 2.8, 19.0, 0.95);
+  masterRoomLight.position.set(-16.5, CEILING_2F_Y - 0.35, 0);
+  floor2Group.add(masterRoomLight);
+
+  const prisonRoomLight = new THREE.PointLight(0xd9cfc2, 2.6, 22.0, 0.95);
+  prisonRoomLight.position.set(18.0, CEILING_2F_Y - 0.35, 0);
+  floor2Group.add(prisonRoomLight);
+
+  const bathLight = new THREE.PointLight(0xe85a5a, 2.5, 16.0, 0.95);
+  bathLight.position.set(8.2, CEILING_2F_Y - 0.35, 7.2);
   floor2Group.add(bathLight);
 
   // =====================================================================
-  // 2F -> 1F WOODEN STAIRS
+  // 2F -> 1F WOODEN STAIRS WITH OPEN WOODEN RAILINGS (X: 7.0..9.8, Z: -2.8..-11.6)
   // =====================================================================
   const b21 = new StaticBatcher();
-  b21.addBox(0.24, 7.56, 8.24, 5.2, 3.7, -6.0, wallMat);
-  b21.addBox(0.24, 7.56, 8.24, 7.6, 3.7, -6.0, wallMat);
-  b21.addBox(2.64, 0.16, 8.4, 6.4, CEILING_2F_Y + 0.08, -6.0, ceilingMat);
-  const steps21 = 18;
+  // East backing wall along exterior boundary
+  b21.addBox(0.24, 7.6, 9.0, 9.8, 3.8, -7.2, wallMat);
+  // Open staircase west side: low rim stringer + balusters + angled wooden handrail (zero vision block!)
+  const stairsDeltaZ = -8.8;
+  const stairsDeltaY = FLOOR_1F_Y - f2;
+  const slopeAngle = Math.atan2(stairsDeltaY, -stairsDeltaZ);
+  const railLen = Math.hypot(stairsDeltaZ, stairsDeltaY);
+  b21.addBox(0.14, 0.1, railLen, 7.0, 2.95, -7.2, woodMat, slopeAngle, 0, 0);
+  b21.addBox(0.16, 0.24, railLen, 7.0, 1.88, -7.2, woodMat, slopeAngle, 0, 0);
+  const steps21 = 20;
   for (let i = 0; i < steps21; i++) {
     const t = (i + 0.5) / steps21;
-    const sz = -2.0 + t * -8.0;
-    const sy = f2 + t * (FLOOR_1F_Y - f2);
-    b21.addBox(2.24, 0.22, 8.0 / steps21 + 0.06, 6.4, sy - 0.11, sz, woodMat);
+    const sz = -2.8 + t * stairsDeltaZ;
+    const sy = f2 + t * stairsDeltaY;
+    b21.addBox(2.6, 0.22, 8.8 / steps21 + 0.06, 8.4, sy - 0.11, sz, woodMat);
+    if (i % 2 === 0) {
+      b21.addBox(0.08, 0.96, 0.08, 7.0, sy + 0.48, sz, woodMat);
+    }
   }
+  b21.addBox(3.0, 0.16, 9.0, 8.4, CEILING_2F_Y + 0.08, -7.2, ceilingMat);
   b21.flushInto(stairs21Group);
 
   // =====================================================================
-  // 1F BATCHED GEOMETRY
+  // 1F EXPANDED BATCHED GEOMETRY
   // =====================================================================
   const b1f = new StaticBatcher();
   const f1 = FLOOR_1F_Y;
   const h1 = CEILING_1F_Y - f1;
   const y1Mid = f1 + h1 / 2;
 
-  b1f.addBox(16.74, 0.14, 14.74, 0.25, f1 - 0.07, -5.25, floorMat);
-  b1f.addBox(8.24, 0.14, 9.74, -12.0, f1 - 0.07, -5.75, kitchenTileMat);
-  b1f.addBox(13.44, 0.14, 7.24, -1.4, f1 - 0.07, 5.5, floorMat);
+  b1f.addBox(22.24, 0.14, 18.24, 0, f1 - 0.07, -6.2, floorMat); // Living + stair landing
+  b1f.addBox(10.74, 0.14, 14.24, -16.25, f1 - 0.07, -6.5, kitchenTileMat); // Kitchen
+  b1f.addBox(18.24, 0.14, 9.64, -2.0, f1 - 0.07, 7.5, floorMat); // Granny bedroom & empty room
 
-  b1f.addBox(13.4, 0.16, 14.74, -1.4, CEILING_1F_Y + 0.08, -5.25, ceilingMat);
-  b1f.addBox(3.6, 0.16, 2.8, 6.8, CEILING_1F_Y + 0.08, -11.3, ceilingMat);
-  b1f.addBox(8.24, 0.16, 9.74, -12.0, CEILING_1F_Y + 0.08, -5.75, ceilingMat);
-  b1f.addBox(13.44, 0.16, 7.24, -1.4, CEILING_1F_Y + 0.08, 5.5, ceilingMat);
+  b1f.addBox(18.24, 0.16, 18.24, -2.0, CEILING_1F_Y + 0.08, -6.2, ceilingMat);
+  b1f.addBox(4.4, 0.16, 4.0, 9.0, CEILING_1F_Y + 0.08, -13.4, ceilingMat);
+  b1f.addBox(10.74, 0.16, 14.24, -16.25, CEILING_1F_Y + 0.08, -6.5, ceilingMat);
+  b1f.addBox(18.24, 0.16, 9.64, -2.0, CEILING_1F_Y + 0.08, 7.5, ceilingMat);
 
-  // Living Room walls
-  b1f.addBox(16.74, h1, 0.24, 0.25, y1Mid, -12.5, wallMat);
-  b1f.addBox(0.24, h1, 1.5, 8.5, y1Mid, -12.35, wallMat);
-  b1f.addBox(1.14, h1, 0.24, 8.05, y1Mid, -9.8, wallMat);
-  b1f.addBox(0.24, h1, 6.62, -8.0, y1Mid, -9.31, wallMat);
-  b1f.addBox(0.24, h1, 7.12, -8.0, y1Mid, -1.29, wallMat);
-  b1f.addBox(0.24, h1 - 2.34, 1.32, -8.0, f1 + 2.34 + (h1 - 2.34) / 2, -5.5, wallMat);
-  b1f.addDoorFrame(-8.0, f1, -5.5, Math.PI / 2, woodMat);
+  // Living room walls (INCLUDING previously missing East wall at X = +7.0!)
+  b1f.addBox(22.24, h1, 0.24, 0, y1Mid, -15.2, wallMat);
+  b1f.addBox(0.24, h1, 14.44, 7.0, y1Mid, -4.3, wallMat); // FIXED: Living Room East wall
+  b1f.addBox(0.24, h1, 0.32, 11.0, y1Mid, -15.16, wallMat);
+  b1f.addBox(1.5, h1, 0.24, 10.4, y1Mid, -12.2, wallMat);
 
-  b1f.addBox(3.22, h1, 0.24, -6.51, y1Mid, 2.0, wallMat);
-  b1f.addBox(5.45, h1, 0.24, -0.875, y1Mid, 2.0, wallMat);
-  b1f.addBox(2.17, h1, 0.24, 4.235, y1Mid, 2.0, wallMat);
-  b1f.addBox(1.32, h1 - 2.34, 0.24, -4.25, f1 + 2.34 + (h1 - 2.34) / 2, 2.0, wallMat);
-  b1f.addBox(1.32, h1 - 2.34, 0.24, 2.5, f1 + 2.34 + (h1 - 2.34) / 2, 2.0, wallMat);
-  b1f.addDoorFrame(-4.25, f1, 2.0, 0, woodMat);
-  b1f.addDoorFrame(2.5, f1, 2.0, 0, woodMat);
+  // Living/Kitchen West wall with 2 loop doors (Z = -8.5 and Z = -2.0)
+  b1f.addBox(0.24, h1, 6.2, -11.0, y1Mid, -12.2, wallMat);
+  b1f.addBox(0.24, h1 - 2.34, 1.32, -11.0, f1 + 2.34 + (h1 - 2.34) / 2, -8.5, wallMat);
+  b1f.addDoorFrame(-11.0, f1, -8.5, Math.PI / 2, woodMat);
+  b1f.addBox(0.24, h1, 5.2, -11.0, y1Mid, -5.25, wallMat);
+  b1f.addBox(0.24, h1 - 2.34, 1.32, -11.0, f1 + 2.34 + (h1 - 2.34) / 2, -2.0, wallMat);
+  b1f.addDoorFrame(-11.0, f1, -2.0, Math.PI / 2, woodMat);
+  b1f.addBox(0.24, h1, 4.3, -11.0, y1Mid, 0.8, wallMat);
 
-  b1f.addBox(5.2, 0.02, 5.8, -1.5, f1 + 0.01, -5.2, carpetMat);
-  b1f.addBox(2.4, 0.42, 0.95, -1.5, f1 + 0.21, -2.6, fabricMat);
-  b1f.addBox(2.4, 0.58, 0.22, -1.5, f1 + 0.65, -2.2, fabricMat);
-  b1f.addBox(0.24, 0.48, 0.95, -2.6, f1 + 0.5, -2.6, fabricMat);
-  b1f.addBox(0.24, 0.48, 0.95, -0.4, f1 + 0.5, -2.6, fabricMat);
-  b1f.addBox(1.3, 0.62, 0.72, -1.5, f1 + 0.31, -7.65, woodMat);
-  b1f.addBox(0.96, 0.76, 0.68, -1.5, f1 + 1.0, -7.65, prisonStoneMat);
-  b1f.addBox(0.02, 0.45, 0.02, -1.62, f1 + 1.56, -7.65, metalMat, 0, 0, 0.4);
-  b1f.addBox(0.02, 0.45, 0.02, -1.38, f1 + 1.56, -7.65, metalMat, 0, 0, -0.4);
+  // Living Room South wall with Granny Bedroom & Empty Room doors
+  b1f.addBox(4.9, h1, 0.24, -8.68, y1Mid, 2.8, wallMat);
+  b1f.addBox(1.32, h1 - 2.34, 0.24, -5.6, f1 + 2.34 + (h1 - 2.34) / 2, 2.8, wallMat);
+  b1f.addDoorFrame(-5.6, f1, 2.8, 0, woodMat);
+  b1f.addBox(7.52, h1, 0.24, -1.2, y1Mid, 2.8, wallMat);
+  b1f.addBox(1.32, h1 - 2.34, 0.24, 3.2, f1 + 2.34 + (h1 - 2.34) / 2, 2.8, wallMat);
+  b1f.addDoorFrame(3.2, f1, 2.8, 0, woodMat);
+  b1f.addBox(3.28, h1, 0.24, 5.48, y1Mid, 2.8, wallMat);
+
+  // Carpet, Sofa & CRT TV
+  b1f.addBox(7.6, 0.02, 6.4, -2.0, f1 + 0.01, -6.2, carpetMat);
+  b1f.addBox(2.7, 0.42, 1.05, -2.0, f1 + 0.21, -3.4, fabricMat);
+  b1f.addBox(2.7, 0.58, 0.24, -2.0, f1 + 0.65, -2.95, fabricMat);
+  b1f.addBox(0.26, 0.48, 1.05, -3.22, f1 + 0.5, -3.4, fabricMat);
+  b1f.addBox(0.26, 0.48, 1.05, -0.78, f1 + 0.5, -3.4, fabricMat);
+  b1f.addBox(1.45, 0.64, 0.78, -2.0, f1 + 0.32, -9.8, woodMat);
+  b1f.addBox(1.06, 0.8, 0.72, -2.0, f1 + 1.04, -9.8, prisonStoneMat);
+  b1f.addBox(0.02, 0.45, 0.02, -2.14, f1 + 1.62, -9.8, metalMat, 0, 0, 0.4);
+  b1f.addBox(0.02, 0.45, 0.02, -1.86, f1 + 1.62, -9.8, metalMat, 0, 0, -0.4);
 
   // Kitchen
-  b1f.addBox(0.24, h1, 9.74, -16.0, y1Mid, -5.75, wallMat);
-  b1f.addBox(8.24, h1, 0.24, -12.0, y1Mid, -10.5, wallMat);
-  b1f.addBox(8.24, h1, 0.24, -12.0, y1Mid, -1.0, wallMat);
-  b1f.addBox(0.95, 0.9, 7.2, -15.35, f1 + 0.45, -5.75, woodMat);
-  b1f.addBox(0.88, 0.95, 1.35, -15.35, f1 + 0.48, -8.2, prisonStoneMat);
-  b1f.addBox(1.65, 0.08, 1.45, -12.0, f1 + 0.78, -5.6, woodMat);
-  for (const [tx, tz] of [[-0.68, -0.58], [0.68, -0.58], [-0.68, 0.58], [0.68, 0.58]]) {
-    b1f.addBox(0.08, 0.76, 0.08, -12.0 + tx, f1 + 0.38, -5.6 + tz, woodMat);
+  b1f.addBox(0.24, h1, 14.24, -21.5, y1Mid, -6.5, wallMat);
+  b1f.addBox(10.74, h1, 0.24, -16.25, y1Mid, -13.5, wallMat);
+  b1f.addBox(10.74, h1, 0.24, -16.25, y1Mid, 0.5, wallMat);
+  b1f.addBox(1.1, 0.9, 10.2, -20.7, f1 + 0.45, -6.6, woodMat);
+  b1f.addBox(1.0, 0.96, 1.5, -20.7, f1 + 0.48, -9.8, prisonStoneMat);
+  b1f.addBox(2.3, 0.08, 1.8, -15.8, f1 + 0.78, -6.5, woodMat);
+  for (const [tx, tz] of [[-0.95, -0.72], [0.95, -0.72], [-0.95, 0.72], [0.95, 0.72]]) {
+    b1f.addBox(0.08, 0.76, 0.08, -15.8 + tx, f1 + 0.38, -6.5 + tz, woodMat);
   }
-  b1f.addBox(0.06, 0.03, 0.14, -11.75, f1 + 0.84, -5.25, woodMat);
-  b1f.addBox(0.04, 0.02, 0.24, -11.75, f1 + 0.84, -5.45, metalMat);
+  b1f.addBox(0.06, 0.03, 0.14, -15.3, f1 + 0.84, -6.0, woodMat);
+  b1f.addBox(0.04, 0.02, 0.24, -15.3, f1 + 0.84, -6.2, metalMat);
 
   // Granny Bedroom + Empty Room
-  b1f.addBox(0.24, h1, 7.24, -8.0, y1Mid, 5.5, wallMat);
-  b1f.addBox(0.24, h1, 7.24, -0.35, y1Mid, 5.5, wallMat);
-  b1f.addBox(13.44, h1, 0.24, -1.4, y1Mid, 9.0, wallMat);
-  b1f.addBox(0.24, h1, 7.24, 5.2, y1Mid, 5.5, wallMat);
-  b1f.addBox(0.08, 1.05, 0.85, -7.84, f1 + 1.85, 5.5, woodMat);
-  b1f.addBox(0.14, 0.22, 0.08, 1.48, f1 + 1.35, 2.15, porcelainMat);
-  b1f.addBox(0.04, 0.08, 0.05, 1.48, f1 + 1.35, 2.2, metalMat);
+  b1f.addBox(0.24, h1, 9.64, -11.0, y1Mid, 7.5, wallMat);
+  b1f.addBox(0.24, h1, 9.64, -0.5, y1Mid, 7.5, wallMat);
+  b1f.addBox(18.24, h1, 0.24, -2.0, y1Mid, 12.2, wallMat);
+  b1f.addBox(0.24, h1, 9.64, 7.0, y1Mid, 7.5, wallMat);
+  b1f.addBox(0.08, 1.1, 0.9, -10.82, f1 + 1.85, 7.2, woodMat);
+  // Empty Room Light Switch moved deep onto East wall at (+6.88, f1+1.35, +7.2)
+  b1f.addBox(0.08, 0.24, 0.14, 6.86, f1 + 1.35, 7.2, porcelainMat);
+  b1f.addBox(0.05, 0.08, 0.05, 6.81, f1 + 1.35, 7.2, metalMat);
 
   b1f.flushInto(floor1Group);
 
-  // Animatable Kitchen Sink Group for Ending 2
+  // Kitchen Sink
   const kitchenSinkGroup = new THREE.Group();
-  kitchenSinkGroup.position.set(-15.3, f1, -3.2);
-  addBox(kitchenSinkGroup, 0.72, 0.12, 1.15, 0, 0.94, 0, metalMat);
+  kitchenSinkGroup.position.set(-20.5, f1, -3.6);
+  addBox(kitchenSinkGroup, 0.76, 0.12, 1.25, 0, 0.94, 0, metalMat);
   addBox(kitchenSinkGroup, 0.06, 0.26, 0.06, -0.35, 1.08, 0, metalMat);
   addBox(kitchenSinkGroup, 0.18, 0.05, 0.05, -0.26, 1.2, 0, metalMat);
   floor1Group.add(kitchenSinkGroup);
 
-  // 1F Dynamic / Special Materials
+  // 1F Environmental Subtle Clues (Spider Clue #3 in Empty Room + 69° hint + Sink hint)
+  const spiderClueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const spiderClueMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    spiderClueMat,
+  );
+  spiderClueMesh.rotation.y = Math.PI;
+  spiderClueMesh.position.set(3.2, f1 + 1.55, 12.04);
+  floor1Group.add(spiderClueMesh);
+
+  const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 의 불꽃이 막는다']);
+  const hintSinkTex = createSubtleHintTexture(['가장 아끼는 씽크대에', '열쇠 1이 떨어지면...']);
+  dynamicClueTextures.push(hint69Tex, hintSinkTex);
+
+  const hint69Plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.75, 0.56),
+    new THREE.MeshBasicMaterial({ map: hint69Tex }),
+  );
+  hint69Plane.rotation.y = Math.PI / 2;
+  hint69Plane.position.set(-10.85, f1 + 1.58, -11.5);
+  floor1Group.add(hint69Plane);
+
+  const hintSinkPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.75, 0.56),
+    new THREE.MeshBasicMaterial({ map: hintSinkTex }),
+  );
+  hintSinkPlane.rotation.y = Math.PI / 2;
+  hintSinkPlane.position.set(-21.35, f1 + 1.65, -3.6);
+  floor1Group.add(hintSinkPlane);
+
   const tvScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.74, 0.56),
+    new THREE.PlaneGeometry(0.82, 0.6),
     new THREE.MeshBasicMaterial({ map: tvStatic.texture }),
   );
-  tvScreen.position.set(-1.5, f1 + 1.02, -7.3);
+  tvScreen.position.set(-2.0, f1 + 1.06, -9.42);
   floor1Group.add(tvScreen);
 
-  addBox(floor1Group, 0.1, 0.35, 0.85, -14.9, f1 + 0.45, -8.2, new THREE.MeshBasicMaterial({ color: 0x993514 }));
+  addBox(floor1Group, 0.1, 0.35, 0.95, -20.1, f1 + 0.45, -9.8, new THREE.MeshBasicMaterial({ color: 0xa13b18 }));
   const plate = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.15, 0.025, 12),
+    new THREE.CylinderGeometry(0.2, 0.16, 0.025, 12),
     porcelainMat,
   );
-  plate.position.set(-12.2, f1 + 0.84, -5.85);
+  plate.position.set(-16.1, f1 + 0.84, -6.5);
   floor1Group.add(plate);
 
-  // Granny Bedroom Bed with dynamic emissive electric blanket
+  // Granny Bed + Blanket
   const bGrannyBed = new StaticBatcher();
   const blanketMat = new THREE.MeshPhongMaterial({ color: 0x5c2e22, shininess: 6 });
-  bGrannyBed.addBed(-6.25, f1, 6.6, 0, 1.08, woodMat, fabricMat, blanketMat, pillowMat);
+  bGrannyBed.addBed(-7.8, f1, 8.6, 0, 1.15, woodMat, fabricMat, blanketMat, pillowMat);
   bGrannyBed.flushInto(floor1Group);
 
   const portraitMat = new THREE.MeshBasicMaterial({ map: textures.portraitFallback });
-  const portraitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.88), portraitMat);
+  const portraitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.94), portraitMat);
   portraitPlane.rotation.y = Math.PI / 2;
-  portraitPlane.position.set(-7.79, f1 + 1.85, 5.5);
+  portraitPlane.position.set(-10.77, f1 + 1.85, 7.2);
   floor1Group.add(portraitPlane);
   void loadCustomTextureOrFallback('granny_face', () => textures.portraitFallback).then((tex) => {
     portraitMat.map = tex;
@@ -646,19 +816,19 @@ export function buildFullHouseScene(
 
   const emptyBulbMat = new THREE.MeshBasicMaterial({ color: 0x22201d });
   const emptyBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), emptyBulbMat);
-  emptyBulb.position.set(2.5, CEILING_1F_Y - 0.15, 5.5);
+  emptyBulb.position.set(3.2, CEILING_1F_Y - 0.15, 7.4);
   floor1Group.add(emptyBulb);
 
   const spiderRig = new THREE.Group();
-  spiderRig.position.set(2.5, CEILING_1F_Y - 0.35, 5.2);
+  spiderRig.position.set(3.2, CEILING_1F_Y - 0.35, 7.4);
   const spiderMat = new THREE.MeshPhongMaterial({ color: 0x110e0e, shininess: 18 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe62929 });
   const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), spiderMat);
   abdomen.position.set(0, 0.05, -0.25);
   spiderRig.add(abdomen);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), spiderMat);
-  head.position.set(0, 0, 0.18);
-  spiderRig.add(head);
+  const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), spiderMat);
+  sHead.position.set(0, 0, 0.18);
+  spiderRig.add(sHead);
   for (const ex of [-0.07, 0.07]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
     eye.position.set(ex, 0.03, 0.35);
@@ -673,91 +843,102 @@ export function buildFullHouseScene(
   }
   floor1Group.add(spiderRig);
 
-  // 1F Lights
-  const livingLight = new THREE.PointLight(0xffcb8c, 1.3, 15.0, 1.4);
-  livingLight.position.set(-3.0, CEILING_1F_Y - 0.45, -5.2);
+  // 1F Lights (Living/Kitchen/Landing bright & crisp; Empty Room stays pitch dark until switch!)
+  const livingLight = new THREE.PointLight(0xffd7a0, 3.4, 28.0, 0.95);
+  livingLight.position.set(-2.0, CEILING_1F_Y - 0.4, -6.5);
   floor1Group.add(livingLight);
 
-  const kitchenLight = new THREE.PointLight(0xffd49e, 1.45, 11.5, 1.3);
-  kitchenLight.position.set(-12.2, CEILING_1F_Y - 0.35, -4.5);
+  const stairLandingLight = new THREE.PointLight(0xffe0b5, 2.8, 20.0, 0.95);
+  stairLandingLight.position.set(6.5, CEILING_1F_Y - 0.35, -13.2);
+  floor1Group.add(stairLandingLight);
+
+  const kitchenLight = new THREE.PointLight(0xffdca8, 3.2, 22.0, 0.95);
+  kitchenLight.position.set(-16.0, CEILING_1F_Y - 0.35, -6.5);
   floor1Group.add(kitchenLight);
 
-  const blanketHeatLight = new THREE.PointLight(0xff7728, 0.7, 7.5, 1.6);
-  blanketHeatLight.position.set(-4.6, CEILING_1F_Y - 0.5, 5.5);
+  const blanketHeatLight = new THREE.PointLight(0xff8e42, 1.6, 15.0, 1.0);
+  blanketHeatLight.position.set(-5.8, CEILING_1F_Y - 0.45, 7.5);
   floor1Group.add(blanketHeatLight);
 
-  const emptyRoomLight = new THREE.PointLight(0xfff1cc, 0, 8.5, 1.5);
-  emptyRoomLight.position.set(2.5, CEILING_1F_Y - 0.35, 5.5);
+  const emptyRoomLight = new THREE.PointLight(0xfff1cc, 0, 14.0, 1.05);
+  emptyRoomLight.position.set(3.2, CEILING_1F_Y - 0.35, 7.4);
   floor1Group.add(emptyRoomLight);
 
   // =====================================================================
-  // 1F -> B1 BASEMENT STAIRS
+  // 1F -> B1 BASEMENT STAIRS WITH HANDRAILS (X: 11.0..20.2, Z: -13.6)
   // =====================================================================
   const b1B = new StaticBatcher();
-  b1B.addBox(10.24, 7.6, 0.24, 13.5, -0.2, -12.2, concreteWallMat);
-  b1B.addBox(8.0, 7.6, 0.24, 12.5, -0.2, -9.8, concreteWallMat);
-  b1B.addBox(10.4, 0.16, 2.64, 13.5, CEILING_1F_Y + 0.08, -11.0, concreteWallMat);
-  const steps1B = 18;
+  b1B.addBox(11.6, 7.6, 0.24, 16.8, -0.2, -15.0, concreteWallMat);
+  b1B.addBox(9.2, 7.6, 0.24, 15.6, -0.2, -12.2, concreteWallMat);
+  b1B.addBox(11.6, 0.16, 3.04, 16.8, CEILING_1F_Y + 0.08, -13.6, concreteWallMat);
+  const bSlope = Math.atan2(FLOOR_B1_Y - f1, 9.2);
+  const bRailLen = Math.hypot(9.2, FLOOR_B1_Y - f1);
+  b1B.addBox(bRailLen, 0.09, 0.09, 15.6, -1.05, -12.35, metalMat, 0, 0, bSlope);
+  const steps1B = 20;
   for (let i = 0; i < steps1B; i++) {
     const t = (i + 0.5) / steps1B;
-    const sx = 8.5 + t * 8.0;
+    const sx = 11.0 + t * 9.2;
     const sy = f1 + t * (FLOOR_B1_Y - f1);
-    b1B.addBox(8.0 / steps1B + 0.06, 0.22, 2.16, sx, sy - 0.11, -11.0, concreteWallMat);
+    b1B.addBox(9.2 / steps1B + 0.06, 0.22, 2.56, sx, sy - 0.11, -13.6, concreteWallMat);
   }
   b1B.flushInto(stairs1BGroup);
 
   // =====================================================================
-  // B1 BASEMENT BATCHED GEOMETRY
+  // B1 EXPANDED BATCHED GEOMETRY
   // =====================================================================
   const bb1 = new StaticBatcher();
   const b1 = FLOOR_B1_Y;
   const hb1 = CEILING_B1_Y - b1;
   const yb1Mid = b1 + hb1 / 2;
 
-  bb1.addBox(26.8, 0.14, 14.2, 5.25, b1 - 0.07, -2.9, concreteFloorMat);
-  bb1.addBox(2.2, 0.14, 2.6, 17.5, b1 - 0.07, -11.0, concreteFloorMat);
-  bb1.addBox(10.24, 0.14, 10.24, -2.0, b1 - 0.07, 9.0, concreteFloorMat);
-  bb1.addBox(10.24, 0.14, 9.24, 10.0, b1 - 0.07, 8.5, concreteFloorMat);
+  bb1.addBox(33.74, 0.14, 17.84, 5.75, b1 - 0.07, -3.4, concreteFloorMat);
+  bb1.addBox(2.5, 0.14, 3.0, 21.35, b1 - 0.07, -13.6, concreteFloorMat);
+  bb1.addBox(13.74, 0.14, 13.44, -2.75, b1 - 0.07, 12.0, concreteFloorMat);
+  bb1.addBox(13.24, 0.14, 12.44, 12.7, b1 - 0.07, 11.5, concreteFloorMat);
 
-  bb1.addBox(26.8, 0.16, 14.2, 5.25, CEILING_B1_Y + 0.08, -2.9, concreteWallMat);
-  bb1.addBox(2.2, 0.16, 2.6, 17.5, CEILING_B1_Y + 0.08, -11.0, concreteWallMat);
-  bb1.addBox(10.24, 0.16, 10.24, -2.0, CEILING_B1_Y + 0.08, 9.0, concreteWallMat);
-  bb1.addBox(10.24, 0.16, 9.24, 10.0, CEILING_B1_Y + 0.08, 8.5, concreteWallMat);
+  bb1.addBox(33.74, 0.16, 17.84, 5.75, CEILING_B1_Y + 0.08, -3.4, concreteWallMat);
+  bb1.addBox(2.5, 0.16, 3.0, 21.35, CEILING_B1_Y + 0.08, -13.6, concreteWallMat);
+  bb1.addBox(13.74, 0.16, 13.44, -2.75, CEILING_B1_Y + 0.08, 12.0, concreteWallMat);
+  bb1.addBox(13.24, 0.16, 12.44, 12.7, CEILING_B1_Y + 0.08, 11.5, concreteWallMat);
 
-  // B1 West wall split around garage shutter opening Z in [-6.5, -1.9], Y in [b1, b1+2.9]
-  bb1.addBox(0.24, hb1, 3.52, -8.0, yb1Mid, -8.26, concreteWallMat);
-  bb1.addBox(0.24, hb1, 6.12, -8.0, yb1Mid, 1.16, concreteWallMat);
-  bb1.addBox(0.24, hb1 - 2.9, 4.6, -8.0, b1 + 2.9 + (hb1 - 2.9) / 2, -4.2, concreteWallMat);
-  bb1.addBox(0.24, hb1, 16.44, 18.5, yb1Mid, -4.1, concreteWallMat);
-  bb1.addBox(16.74, hb1, 0.24, 0.25, yb1Mid, -9.8, concreteWallMat);
+  // B1 West wall split around garage shutter Z in [-7.7, -3.1]
+  bb1.addBox(0.24, hb1, 4.74, -11.0, yb1Mid, -10.0, concreteWallMat);
+  bb1.addBox(0.24, hb1, 8.74, -11.0, yb1Mid, 1.2, concreteWallMat);
+  bb1.addBox(0.24, hb1 - 2.9, 4.6, -11.0, b1 + 2.9 + (hb1 - 2.9) / 2, -5.4, concreteWallMat);
+  bb1.addBox(0.24, hb1, 20.64, 22.5, yb1Mid, -4.9, concreteWallMat);
+  bb1.addBox(22.24, hb1, 0.24, 0, yb1Mid, -12.2, concreteWallMat);
 
-  bb1.addBox(5.59, hb1, 0.24, -5.325, yb1Mid, 4.0, concreteWallMat);
-  bb1.addBox(10.7, hb1, 0.24, 4.0, yb1Mid, 4.0, concreteWallMat);
-  bb1.addBox(8.09, hb1, 0.24, 14.58, yb1Mid, 4.0, concreteWallMat);
-  bb1.addBox(1.32, hb1 - 2.34, 0.24, -2.0, b1 + 2.34 + (hb1 - 2.34) / 2, 4.0, concreteWallMat);
-  bb1.addBox(1.32, hb1 - 2.34, 0.24, 10.0, b1 + 2.34 + (hb1 - 2.34) / 2, 4.0, concreteWallMat);
-  bb1.addDoorFrame(-2.0, b1, 4.0, 0, woodMat);
-  bb1.addDoorFrame(10.0, b1, 4.0, 0, woodMat);
+  // B1 South walls + Knife & Storage doors
+  bb1.addBox(7.67, hb1, 0.24, -7.285, yb1Mid, 5.4, concreteWallMat);
+  bb1.addBox(14.32, hb1, 0.24, 5.0, yb1Mid, 5.4, concreteWallMat);
+  bb1.addBox(9.17, hb1, 0.24, 18.035, yb1Mid, 5.4, concreteWallMat);
+  bb1.addBox(1.32, hb1 - 2.34, 0.24, -2.8, b1 + 2.34 + (hb1 - 2.34) / 2, 5.4, concreteWallMat);
+  bb1.addBox(1.32, hb1 - 2.34, 0.24, 12.8, b1 + 2.34 + (hb1 - 2.34) / 2, 5.4, concreteWallMat);
+  bb1.addDoorFrame(-2.8, b1, 5.4, 0, woodMat);
+  bb1.addDoorFrame(12.8, b1, 5.4, 0, woodMat);
 
-  // Lockbox casing
-  bb1.addBox(0.9, 0.65, 0.22, 5.8, b1 + 1.35, -9.64, metalMat);
+  // Loop pillars + Lockbox casing
+  bb1.addBox(1.3, hb1, 1.3, 5.5, yb1Mid, -3.6, concreteWallMat);
+  bb1.addBox(1.3, hb1, 1.3, 14.2, yb1Mid, -3.6, concreteWallMat);
+  bb1.addBox(0.9, 0.65, 0.22, 7.5, b1 + 1.38, -12.04, metalMat);
 
   // Knife room & Storage room
-  bb1.addBox(0.24, hb1, 10.24, -7.0, yb1Mid, 9.0, concreteWallMat);
-  bb1.addBox(0.24, hb1, 10.24, 3.0, yb1Mid, 9.0, concreteWallMat);
-  bb1.addBox(10.24, hb1, 0.24, -2.0, yb1Mid, 14.0, concreteWallMat);
-  bb1.addBox(0.24, hb1, 9.24, 5.0, yb1Mid, 8.5, concreteWallMat);
-  bb1.addBox(0.24, hb1, 9.24, 15.0, yb1Mid, 8.5, concreteWallMat);
-  bb1.addBox(10.24, hb1, 0.24, 10.0, yb1Mid, 13.0, concreteWallMat);
-  bb1.addBox(2.1, 0.45, 1.0, 7.4, b1 + 0.23, 8.9, woodMat);
-  bb1.addBox(1.95, 0.12, 0.9, 7.4, b1 + 0.5, 8.9, fabricMat);
-  bb1.addBox(1.3, 0.78, 1.2, 13.2, b1 + 0.39, 11.35, woodMat);
+  bb1.addBox(0.24, hb1, 13.44, -9.5, yb1Mid, 12.0, concreteWallMat);
+  bb1.addBox(0.24, hb1, 13.44, 4.0, yb1Mid, 12.0, concreteWallMat);
+  bb1.addBox(13.74, hb1, 0.24, -2.75, yb1Mid, 18.6, concreteWallMat);
+
+  bb1.addBox(0.24, hb1, 12.44, 6.2, yb1Mid, 11.5, concreteWallMat);
+  bb1.addBox(0.24, hb1, 12.44, 19.2, yb1Mid, 11.5, concreteWallMat);
+  bb1.addBox(13.24, hb1, 0.24, 12.7, yb1Mid, 17.6, concreteWallMat);
+  bb1.addBox(2.2, 0.45, 1.05, 9.4, b1 + 0.23, 11.6, woodMat);
+  bb1.addBox(2.05, 0.12, 0.95, 9.4, b1 + 0.5, 11.6, fabricMat);
+  bb1.addBox(1.4, 0.78, 1.3, 16.8, b1 + 0.39, 15.2, woodMat);
 
   bb1.flushInto(floorB1Group);
 
-  // Animatable Escape Car Group at (-2.6, b1, -4.2)
+  // Escape Car Group at (-4.0, b1, -5.4)
   const carGroup = new THREE.Group();
-  carGroup.position.set(-2.6, b1, -4.2);
+  carGroup.position.set(-4.0, b1, -5.4);
   const carBodyMat = new THREE.MeshPhongMaterial({ color: 0x4b584d, shininess: 48 });
   const glassMat = new THREE.MeshPhongMaterial({ color: 0x222c33, shininess: 80 });
   const tireMat = new THREE.MeshPhongMaterial({ color: 0x151515, shininess: 5 });
@@ -770,7 +951,6 @@ export function buildFullHouseScene(
   const carHeadlightMat = new THREE.MeshBasicMaterial({ color: 0x5c5848 });
   addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, -0.7, carHeadlightMat);
   addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, 0.7, carHeadlightMat);
-  // Taillights glowing red on rear for Ending 1 camera
   const taillightMat = new THREE.MeshBasicMaterial({ color: 0xb82222 });
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat);
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat);
@@ -784,21 +964,21 @@ export function buildFullHouseScene(
   carGroup.add(carTrunkPivot);
   floorB1Group.add(carGroup);
 
-  // Outdoor Night Driveway extending West from X = -8.0 to -40.0 (Ending 1)
+  // Outdoor Night Driveway extending West from X = -11.0 to -46.0
   const bDrive = new StaticBatcher();
-  const roadMat = new THREE.MeshPhongMaterial({ color: 0x16171a, shininess: 10 });
-  const grassMat = new THREE.MeshPhongMaterial({ color: 0x131a12, shininess: 3 });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0x8e7c4d });
-  bDrive.addBox(34.0, 0.14, 6.4, -25.0, b1 - 0.07, -4.2, roadMat);
-  bDrive.addBox(34.0, 0.12, 16.0, -25.0, b1 - 0.09, -4.2, grassMat);
-  for (let rx = -10.5; rx >= -38.0; rx -= 3.2) {
-    bDrive.addBox(1.5, 0.02, 0.18, rx, b1 + 0.01, -4.2, stripeMat);
-    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -7.6, woodMat);
-    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -0.8, woodMat);
+  const roadMat = new THREE.MeshPhongMaterial({ color: 0x1b1d22, shininess: 10 });
+  const grassMat = new THREE.MeshPhongMaterial({ color: 0x151e14, shininess: 3 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xa08b55 });
+  bDrive.addBox(36.0, 0.14, 6.8, -29.0, b1 - 0.07, -5.4, roadMat);
+  bDrive.addBox(36.0, 0.12, 18.0, -29.0, b1 - 0.09, -5.4, grassMat);
+  for (let rx = -13.5; rx >= -44.0; rx -= 3.2) {
+    bDrive.addBox(1.5, 0.02, 0.18, rx, b1 + 0.01, -5.4, stripeMat);
+    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -9.0, woodMat);
+    bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -1.8, woodMat);
   }
   bDrive.flushInto(drivewayGroup);
-  const moonLight = new THREE.PointLight(0xa0b8e0, 2.4, 46.0, 0.9);
-  moonLight.position.set(-18.0, b1 + 6.5, -4.2);
+  const moonLight = new THREE.PointLight(0xa0b8e0, 2.4, 48.0, 0.9);
+  moonLight.position.set(-22.0, b1 + 6.5, -5.4);
   drivewayGroup.add(moonLight);
 
   // B1 Dynamic / Special Meshes
@@ -807,27 +987,27 @@ export function buildFullHouseScene(
     0.1,
     2.9,
     4.6,
-    -7.82,
+    -10.82,
     b1 + 1.45,
-    -4.2,
+    -5.4,
     new THREE.MeshPhongMaterial({ map: textures.garageShutter, shininess: 30 }),
   );
 
   const lockboxLed1Mat = new THREE.MeshBasicMaterial({ color: 0xb82828 });
   const lockboxLed2Mat = new THREE.MeshBasicMaterial({ color: 0xb82828 });
   const led1 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), lockboxLed1Mat);
-  led1.position.set(5.6, b1 + 1.48, -9.52);
+  led1.position.set(7.3, b1 + 1.5, -11.92);
   floorB1Group.add(led1);
   const led2 = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), lockboxLed2Mat);
-  led2.position.set(6.0, b1 + 1.48, -9.52);
+  led2.position.set(7.7, b1 + 1.5, -11.92);
   floorB1Group.add(led2);
 
   const teddyGroup = new THREE.Group();
-  teddyGroup.position.set(-2.0, b1, 12.6);
+  teddyGroup.position.set(-2.8, b1, 16.8);
   const furMat = new THREE.MeshPhongMaterial({ color: 0x6e4a2e, shininess: 4 });
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), furMat);
-  torso.position.y = 0.42;
-  teddyGroup.add(torso);
+  const tTorso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), furMat);
+  tTorso.position.y = 0.42;
+  teddyGroup.add(tTorso);
   const bearHead = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 10), furMat);
   bearHead.position.y = 0.92;
   teddyGroup.add(bearHead);
@@ -838,20 +1018,25 @@ export function buildFullHouseScene(
   }
   floorB1Group.add(teddyGroup);
 
-  const b1Light = new THREE.PointLight(0xc2ccb8, 1.2, 18.0, 1.4);
-  b1Light.position.set(2.5, CEILING_B1_Y - 0.35, -3.5);
+  // B1 Lights
+  const b1Light = new THREE.PointLight(0xd0d8c6, 3.0, 28.0, 0.95);
+  b1Light.position.set(3.5, CEILING_B1_Y - 0.35, -4.5);
   floorB1Group.add(b1Light);
 
-  const knifeRoomLight = new THREE.PointLight(0xd9c2a3, 1.45, 14.5, 1.25);
-  knifeRoomLight.position.set(-2.0, CEILING_B1_Y - 0.35, 9.2);
+  const b1EastLight = new THREE.PointLight(0xd0d8c6, 2.6, 22.0, 0.95);
+  b1EastLight.position.set(17.5, CEILING_B1_Y - 0.35, -4.5);
+  floorB1Group.add(b1EastLight);
+
+  const knifeRoomLight = new THREE.PointLight(0xe0cba8, 3.0, 22.0, 0.95);
+  knifeRoomLight.position.set(-2.8, CEILING_B1_Y - 0.35, 12.0);
   floorB1Group.add(knifeRoomLight);
 
-  const storageRoomLight = new THREE.PointLight(0xdcc292, 1.5, 14.5, 1.25);
-  storageRoomLight.position.set(9.8, CEILING_B1_Y - 0.35, 8.8);
+  const storageRoomLight = new THREE.PointLight(0xe5ce9e, 3.0, 22.0, 0.95);
+  storageRoomLight.position.set(12.6, CEILING_B1_Y - 0.35, 11.5);
   floorB1Group.add(storageRoomLight);
 
   // =====================================================================
-  // HINGED DOORS (Assigned to respective floor group!)
+  // HINGED DOORS
   // =====================================================================
   const doorVisuals = new Map<string, DoorVisual>();
   for (const def of doors) {
@@ -912,6 +1097,41 @@ export function buildFullHouseScene(
   const trapsGroup = new THREE.Group();
   root.add(trapsGroup);
 
+  const applyRunClues = (
+    password: [number, number, number],
+    clueSinkIndex: number,
+    safeTubIndex: 0 | 1,
+  ): void => {
+    const deadlyTubZ = safeTubIndex === 0 ? 9.3 : 5.5;
+    tubBloodMarks.position.set(10.75, f2, deadlyTubZ);
+    bathWater.position.set(10.75, f2 + 0.14, deadlyTubZ);
+
+    if (typeof document === 'undefined') return;
+    while (dynamicClueTextures.length > 2) {
+      dynamicClueTextures.pop()?.dispose();
+    }
+
+    const mTex = createClueMirrorTexture(password[0]);
+    mirrorClueMat.map = mTex;
+    mirrorClueMat.needsUpdate = true;
+    dynamicClueTextures.push(mTex);
+
+    sinkMirrorMats.forEach((mat, idx) => {
+      const tex =
+        idx === clueSinkIndex
+          ? createClueFaucetTexture(password[1])
+          : createBlankMirrorTexture();
+      mat.map = tex;
+      mat.needsUpdate = true;
+      dynamicClueTextures.push(tex);
+    });
+
+    const sTex = createClueSpiderWallTexture(password[2]);
+    spiderClueMat.map = sTex;
+    spiderClueMat.needsUpdate = true;
+    dynamicClueTextures.push(sTex);
+  };
+
   let cutsceneMode: 'NONE' | 'ENDING_1' | 'ENDING_2' = 'NONE';
 
   const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
@@ -941,16 +1161,16 @@ export function buildFullHouseScene(
     playerZ: number,
   ) => {
     if (cutsceneMode !== 'NONE') return;
-    floor2Group.visible = playerY >= 1.6;
+    floor2Group.visible = playerY >= 1.4;
     floor1Group.visible =
       (playerY >= -2.6 && playerY <= 3.92) ||
-      (playerY > 3.92 && playerX > 3.5 && playerZ < 0.0);
+      (playerY > 3.92 && playerX > 4.5 && playerZ < 0.0);
     floorB1Group.visible = playerY <= 0.35;
     stairs21Group.visible = playerY >= -0.8;
     stairs1BGroup.visible = playerY <= 1.2;
     drivewayGroup.visible = false;
   };
-  updateVisibilityForPlayer(0, FLOOR_2F_Y, 5.5);
+  updateVisibilityForPlayer(0, FLOOR_2F_Y, 7.2);
 
   return {
     textures,
@@ -971,6 +1191,7 @@ export function buildFullHouseScene(
     vaseIntact,
     vaseShards,
     bathWater,
+    tubBloodMarks,
     spiderRig,
     teddyGroup,
     lockboxLed1Mat,
@@ -981,6 +1202,7 @@ export function buildFullHouseScene(
     carTrunkPivot,
     carHeadlightMat,
     garageShutter,
+    applyRunClues,
     updateVisibilityForPlayer,
     setCutsceneFloorMode,
     dispose: () => {
@@ -996,6 +1218,7 @@ export function buildFullHouseScene(
         }
       });
       Object.values(textures).forEach((t) => t.dispose());
+      dynamicClueTextures.forEach((t) => t.dispose());
       tvStatic.texture.dispose();
     },
   };

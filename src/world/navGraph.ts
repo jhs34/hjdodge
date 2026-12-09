@@ -16,67 +16,90 @@ export interface NavQueryOptions {
 
 const RAW_NODES: NavNode[] = [
   // =====================================================================
-  // 2F (Y = 4.0)
+  // 2F (Y = 4.0) — Expanded rooms + Back Loop Passage
   // =====================================================================
-  { id: 'start_in', x: 0, y: 4.0, z: 4.2, room: 'start_room', neighbors: ['start_door'] },
-  { id: 'start_door', x: 0, y: 4.0, z: 2.0, room: 'start_room', neighbors: ['start_in', 'hall_c'] },
-  { id: 'hall_c', x: 0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['start_door', 'hall_w', 'hall_e'] },
-  { id: 'hall_w', x: -5.0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'master_door'] },
-  { id: 'master_door', x: -9.0, y: 4.0, z: 0, room: 'master_bedroom', neighbors: ['hall_w', 'master_in'] },
-  { id: 'master_in', x: -11.4, y: 4.0, z: 0, room: 'master_bedroom', neighbors: ['master_door'] },
-  { id: 'hall_e', x: 6.4, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'prison_door', 'bath_door', 's21_top'] },
-  { id: 'prison_door', x: 9.0, y: 4.0, z: 0, room: 'prison', neighbors: ['hall_e', 'prison_pre'] },
-  { id: 'prison_pre', x: 10.1, y: 4.0, z: 0, room: 'prison', neighbors: ['prison_door', 'prison_far'] },
-  { id: 'prison_far', x: 15.5, y: 4.0, z: 0, room: 'prison', neighbors: ['prison_pre'] },
-  { id: 'bath_door', x: 6.4, y: 4.0, z: 2.0, room: 'bathroom_2f', neighbors: ['hall_e', 'bath_in'] },
-  { id: 'bath_in', x: 6.0, y: 4.0, z: 4.5, room: 'bathroom_2f', neighbors: ['bath_door'] },
+  { id: 'start_in', x: 0, y: 4.0, z: 6.2, room: 'start_room', neighbors: ['start_door'] },
+  { id: 'start_door', x: 0, y: 4.0, z: 2.8, room: 'start_room', neighbors: ['start_in', 'hall_c'] },
+
+  { id: 'hall_c', x: 0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['start_door', 'hall_w', 'hall_e', 'hall_arch'] },
+  { id: 'hall_w', x: -7.0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'master_door'] },
+  { id: 'hall_arch', x: 0.8, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_c', 'back_loop_e', 'back_loop_m'] },
+  { id: 'back_loop_e', x: 1.5, y: 4.0, z: -4.1, room: 'hallway_2f', neighbors: ['hall_arch', 'back_loop_m'] },
+  { id: 'back_loop_m', x: -5.5, y: 4.0, z: -4.1, room: 'hallway_2f', neighbors: ['hall_arch', 'back_loop_e', 'master_side_door'] },
+
+  { id: 'master_door', x: -12.0, y: 4.0, z: 0, room: 'master_bedroom', neighbors: ['hall_w', 'master_c'] },
+  { id: 'master_side_door', x: -12.0, y: 4.0, z: -4.1, room: 'master_bedroom', neighbors: ['back_loop_m', 'master_ne'] },
+  { id: 'master_ne', x: -13.6, y: 4.0, z: -3.2, room: 'master_bedroom', neighbors: ['master_side_door', 'master_c'] },
+  { id: 'master_c', x: -14.8, y: 4.0, z: 0.2, room: 'master_bedroom', neighbors: ['master_door', 'master_ne', 'master_s'] },
+  { id: 'master_s', x: -16.5, y: 4.0, z: 3.0, room: 'master_bedroom', neighbors: ['master_c'] },
+
+  { id: 'hall_e', x: 8.4, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'prison_door', 'bath_door', 's21_top'] },
+  { id: 'prison_door', x: 12.0, y: 4.0, z: 0, room: 'prison', neighbors: ['hall_e', 'prison_pre'] },
+  { id: 'prison_pre', x: 13.4, y: 4.0, z: 0, room: 'prison', neighbors: ['prison_door', 'prison_far'] },
+  { id: 'prison_far', x: 21.0, y: 4.0, z: 0, room: 'prison', neighbors: ['prison_pre'] },
+
+  { id: 'bath_door', x: 8.4, y: 4.0, z: 2.8, room: 'bathroom_2f', neighbors: ['hall_e', 'bath_c'] },
+  { id: 'bath_c', x: 7.8, y: 4.0, z: 6.5, room: 'bathroom_2f', neighbors: ['bath_door', 'bath_s'] },
+  { id: 'bath_s', x: 7.8, y: 4.0, z: 9.6, room: 'bathroom_2f', neighbors: ['bath_c'] },
 
   // =====================================================================
-  // STAIRS 2F <-> 1F
+  // STAIRS 2F <-> 1F (X in [7.0, 9.8], Z: -2.8 -> -11.6)
   // =====================================================================
-  { id: 's21_top', x: 6.4, y: 4.0, z: -2.0, room: 'hallway_2f', neighbors: ['hall_e', 's21_mid'] },
-  { id: 's21_mid', x: 6.4, y: 2.0, z: -6.0, room: 'hallway_2f', neighbors: ['s21_top', 's21_bot'] },
-  { id: 's21_bot', x: 6.4, y: 0.0, z: -10.4, room: 'living_room', neighbors: ['s21_mid', 'f1_land'] },
+  { id: 's21_top', x: 8.4, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_e', 's21_mid'] },
+  { id: 's21_mid', x: 8.4, y: 2.0, z: -7.2, room: 'hallway_2f', neighbors: ['s21_top', 's21_bot'] },
+  { id: 's21_bot', x: 8.4, y: 0.0, z: -12.6, room: 'living_room', neighbors: ['s21_mid', 'f1_land'] },
 
   // =====================================================================
-  // 1F (Y = 0.0)
+  // 1F (Y = 0.0) — Living perimeter loop + 2 Kitchen doors
   // =====================================================================
-  { id: 'f1_land', x: 6.4, y: 0.0, z: -11.0, room: 'living_room', neighbors: ['s21_bot', 'f1_ne', 's1b_top'] },
-  { id: 'f1_ne', x: 3.2, y: 0.0, z: -10.8, room: 'living_room', neighbors: ['f1_land', 'f1_living_n', 'f1_living_e'] },
-  { id: 'f1_living_n', x: -1.5, y: 0.0, z: -10.2, room: 'living_room', neighbors: ['f1_ne', 'f1_living_w', 'f1_living_e'] },
-  { id: 'f1_living_w', x: -5.5, y: 0.0, z: -5.5, room: 'living_room', neighbors: ['f1_living_n', 'f1_living_s', 'kitchen_door'] },
-  { id: 'f1_living_e', x: 2.6, y: 0.0, z: -5.0, room: 'living_room', neighbors: ['f1_ne', 'f1_living_n', 'f1_living_s'] },
-  { id: 'f1_living_s', x: -1.5, y: 0.0, z: 0.2, room: 'living_room', neighbors: ['f1_living_w', 'f1_living_e', 'granny_out', 'empty_out'] },
-  { id: 'kitchen_door', x: -8.0, y: 0.0, z: -5.5, room: 'kitchen', neighbors: ['f1_living_w', 'kitchen_in'] },
-  { id: 'kitchen_in', x: -9.8, y: 0.0, z: -5.5, room: 'kitchen', neighbors: ['kitchen_door', 'kitchen_n'] },
-  { id: 'kitchen_n', x: -11.8, y: 0.0, z: -2.8, room: 'kitchen', neighbors: ['kitchen_in', 'kitchen_sink'] },
-  { id: 'kitchen_sink', x: -13.8, y: 0.0, z: -3.2, room: 'kitchen', neighbors: ['kitchen_n'] },
-  { id: 'granny_out', x: -4.25, y: 0.0, z: 0.8, room: 'living_room', neighbors: ['f1_living_s', 'granny_door'] },
-  { id: 'granny_door', x: -4.25, y: 0.0, z: 2.0, room: 'granny_bedroom', neighbors: ['granny_out', 'granny_in'] },
-  { id: 'granny_in', x: -3.8, y: 0.0, z: 5.2, room: 'granny_bedroom', neighbors: ['granny_door'] },
-  { id: 'empty_out', x: 2.5, y: 0.0, z: 0.8, room: 'living_room', neighbors: ['f1_living_s', 'empty_door'] },
-  { id: 'empty_door', x: 2.5, y: 0.0, z: 2.0, room: 'empty_room', neighbors: ['empty_out', 'empty_in'] },
-  { id: 'empty_in', x: 2.5, y: 0.0, z: 5.0, room: 'empty_room', neighbors: ['empty_door'] },
+  { id: 'f1_land', x: 8.8, y: 0.0, z: -13.6, room: 'living_room', neighbors: ['s21_bot', 'f1_ne', 's1b_top'] },
+  { id: 'f1_ne', x: 4.5, y: 0.0, z: -13.0, room: 'living_room', neighbors: ['f1_land', 'f1_living_n', 'f1_living_e'] },
+  { id: 'f1_living_n', x: -2.0, y: 0.0, z: -12.6, room: 'living_room', neighbors: ['f1_ne', 'f1_nw', 'f1_living_e'] },
+  { id: 'f1_nw', x: -7.5, y: 0.0, z: -11.5, room: 'living_room', neighbors: ['f1_living_n', 'f1_living_w', 'kitchen_door'] },
+  { id: 'f1_living_w', x: -7.5, y: 0.0, z: -5.5, room: 'living_room', neighbors: ['f1_nw', 'f1_sw', 'kitchen_door', 'kitchen_side_door'] },
+  { id: 'f1_sw', x: -7.5, y: 0.0, z: 0.5, room: 'living_room', neighbors: ['f1_living_w', 'f1_living_s', 'kitchen_side_door', 'granny_out'] },
+  { id: 'f1_living_e', x: 3.8, y: 0.0, z: -6.5, room: 'living_room', neighbors: ['f1_ne', 'f1_living_n', 'f1_living_s'] },
+  { id: 'f1_living_s', x: -2.0, y: 0.0, z: 0.5, room: 'living_room', neighbors: ['f1_sw', 'f1_living_e', 'granny_out', 'empty_out'] },
+
+  { id: 'kitchen_door', x: -11.0, y: 0.0, z: -8.5, room: 'kitchen', neighbors: ['f1_nw', 'f1_living_w', 'kitchen_ne'] },
+  { id: 'kitchen_side_door', x: -11.0, y: 0.0, z: -2.0, room: 'kitchen', neighbors: ['f1_living_w', 'f1_sw', 'kitchen_se'] },
+  { id: 'kitchen_ne', x: -12.8, y: 0.0, z: -9.8, room: 'kitchen', neighbors: ['kitchen_door', 'kitchen_nw', 'kitchen_se'] },
+  { id: 'kitchen_nw', x: -18.5, y: 0.0, z: -10.5, room: 'kitchen', neighbors: ['kitchen_ne', 'kitchen_sink'] },
+  { id: 'kitchen_se', x: -13.2, y: 0.0, z: -2.2, room: 'kitchen', neighbors: ['kitchen_side_door', 'kitchen_ne', 'kitchen_sink'] },
+  { id: 'kitchen_sink', x: -18.5, y: 0.0, z: -3.2, room: 'kitchen', neighbors: ['kitchen_nw', 'kitchen_se'] },
+
+  { id: 'granny_out', x: -5.6, y: 0.0, z: 1.2, room: 'living_room', neighbors: ['f1_sw', 'f1_living_s', 'granny_door'] },
+  { id: 'granny_door', x: -5.6, y: 0.0, z: 2.8, room: 'granny_bedroom', neighbors: ['granny_out', 'granny_in'] },
+  { id: 'granny_in', x: -4.2, y: 0.0, z: 6.5, room: 'granny_bedroom', neighbors: ['granny_door'] },
+
+  { id: 'empty_out', x: 3.2, y: 0.0, z: 1.2, room: 'living_room', neighbors: ['f1_living_s', 'f1_living_e', 'empty_door'] },
+  { id: 'empty_door', x: 3.2, y: 0.0, z: 2.8, room: 'empty_room', neighbors: ['empty_out', 'empty_in'] },
+  { id: 'empty_in', x: 3.2, y: 0.0, z: 7.2, room: 'empty_room', neighbors: ['empty_door'] },
 
   // =====================================================================
-  // STAIRS 1F <-> B1
+  // STAIRS 1F <-> B1 (X: 11.0 -> 20.2, Z: -13.6)
   // =====================================================================
-  { id: 's1b_top', x: 8.5, y: 0.0, z: -11.0, room: 'living_room', neighbors: ['f1_land', 's1b_mid'] },
-  { id: 's1b_mid', x: 12.5, y: -2.0, z: -11.0, room: 'basement_hall', neighbors: ['s1b_top', 's1b_bot'] },
-  { id: 's1b_bot', x: 16.8, y: -4.0, z: -11.0, room: 'basement_hall', neighbors: ['s1b_mid', 'b1_e'] },
+  { id: 's1b_top', x: 11.0, y: 0.0, z: -13.6, room: 'living_room', neighbors: ['f1_land', 's1b_mid'] },
+  { id: 's1b_mid', x: 15.6, y: -2.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_top', 's1b_bot'] },
+  { id: 's1b_bot', x: 21.0, y: -4.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_mid', 'b1_e'] },
 
   // =====================================================================
-  // B1 (Y = -4.0)
+  // B1 (Y = -4.0) — Expanded garage, loop around pillars & rooms
   // =====================================================================
-  { id: 'b1_e', x: 16.8, y: -4.0, z: -4.5, room: 'basement_hall', neighbors: ['s1b_bot', 'b1_c'] },
-  { id: 'b1_c', x: 8.0, y: -4.0, z: -4.5, room: 'basement_hall', neighbors: ['b1_e', 'b1_garage', 'b1_south_e'] },
-  { id: 'b1_garage', x: 2.2, y: -4.0, z: -4.2, room: 'basement_hall', neighbors: ['b1_c', 'b1_south_w'] },
-  { id: 'b1_south_e', x: 10.0, y: -4.0, z: 1.5, room: 'basement_hall', neighbors: ['b1_c', 'b1_south_w', 'b1_storage_door'] },
-  { id: 'b1_south_w', x: -2.0, y: -4.0, z: 1.5, room: 'basement_hall', neighbors: ['b1_garage', 'b1_south_e', 'b1_knife_door'] },
-  { id: 'b1_knife_door', x: -2.0, y: -4.0, z: 4.0, room: 'knife_room', neighbors: ['b1_south_w', 'b1_knife_in'] },
-  { id: 'b1_knife_in', x: -2.0, y: -4.0, z: 7.5, room: 'knife_room', neighbors: ['b1_knife_door'] },
-  { id: 'b1_storage_door', x: 10.0, y: -4.0, z: 4.0, room: 'storage_room', neighbors: ['b1_south_e', 'b1_storage_in'] },
-  { id: 'b1_storage_in', x: 10.0, y: -4.0, z: 7.2, room: 'storage_room', neighbors: ['b1_storage_door'] },
+  { id: 'b1_e', x: 20.8, y: -4.0, z: -6.5, room: 'basement_hall', neighbors: ['s1b_bot', 'b1_c_n', 'b1_storage_out'] },
+  { id: 'b1_c_n', x: 10.0, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_e', 'b1_garage_n', 'b1_c_m'] },
+  { id: 'b1_c_m', x: 9.8, y: -4.0, z: -2.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_s', 'b1_storage_out'] },
+  { id: 'b1_garage_n', x: 0.5, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_w'] },
+  { id: 'b1_garage_w', x: -8.6, y: -4.0, z: -5.4, room: 'basement_hall', neighbors: ['b1_garage_n', 'b1_garage_s'] },
+  { id: 'b1_garage_s', x: 0.5, y: -4.0, z: 1.5, room: 'basement_hall', neighbors: ['b1_garage_w', 'b1_c_m', 'b1_knife_out'] },
+
+  { id: 'b1_knife_out', x: -2.8, y: -4.0, z: 2.8, room: 'basement_hall', neighbors: ['b1_garage_s', 'b1_knife_door'] },
+  { id: 'b1_knife_door', x: -2.8, y: -4.0, z: 5.4, room: 'knife_room', neighbors: ['b1_knife_out', 'b1_knife_in'] },
+  { id: 'b1_knife_in', x: -2.8, y: -4.0, z: 11.2, room: 'knife_room', neighbors: ['b1_knife_door'] },
+
+  { id: 'b1_storage_out', x: 12.8, y: -4.0, z: 2.8, room: 'basement_hall', neighbors: ['b1_e', 'b1_c_m', 'b1_storage_door'] },
+  { id: 'b1_storage_door', x: 12.8, y: -4.0, z: 5.4, room: 'storage_room', neighbors: ['b1_storage_out', 'b1_storage_in'] },
+  { id: 'b1_storage_in', x: 13.0, y: -4.0, z: 10.6, room: 'storage_room', neighbors: ['b1_storage_door'] },
 ];
 
 export const NAV_NODES: ReadonlyMap<string, NavNode> = new Map(
@@ -85,13 +108,14 @@ export const NAV_NODES: ReadonlyMap<string, NavNode> = new Map(
 
 export const PATROL_NODE_IDS = [
   'hall_c',
-  'master_in',
+  'master_c',
+  'back_loop_m',
   'hall_e',
   'f1_living_n',
-  'kitchen_in',
+  'kitchen_se',
   'f1_living_s',
-  'b1_c',
-  'b1_garage',
+  'b1_c_m',
+  'b1_garage_s',
   'b1_storage_in',
 ] as const;
 

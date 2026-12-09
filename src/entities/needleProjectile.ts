@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import type { Vec3, WallBox } from '../types/game';
-import { hasLineOfSight } from '../world/collision';
+import { hasLineOfSight, resolveCircleVsWalls } from '../world/collision';
 
 export type NeedleStepOutcome = 'IDLE' | 'FLYING' | 'HIT_GRANNY' | 'MISSED';
+
+export interface NeedleUpdateResult {
+  outcome: NeedleStepOutcome;
+  impactPos: Vec3;
+}
 
 export class NeedleProjectileController {
   private readonly scene: THREE.Scene;
@@ -12,8 +17,8 @@ export class NeedleProjectileController {
   private traveled = 0;
   private active = false;
 
-  private readonly speed = 19.0;
-  private readonly maxDist = 22.0;
+  private readonly speed = 20.0;
+  private readonly maxDist = 26.0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -58,13 +63,28 @@ export class NeedleProjectileController {
     this.mesh = grp;
   }
 
+  private snapDropFloorPos(rawPos: Vec3, walls: readonly WallBox[]): Vec3 {
+    const floorY =
+      rawPos.y >= 2.2 ? 4.0 : rawPos.y >= -2.0 ? 0.0 : -4.0;
+    const resolved = resolveCircleVsWalls(
+      rawPos.x,
+      rawPos.z,
+      0.26,
+      floorY,
+      walls,
+    );
+    return { x: resolved.x, y: floorY + 0.14, z: resolved.z };
+  }
+
   public update(
     dt: number,
     walls: readonly WallBox[],
     grannyPos: Vec3,
     grannyCanBeHit: boolean,
-  ): NeedleStepOutcome {
-    if (!this.active) return 'IDLE';
+  ): NeedleUpdateResult {
+    if (!this.active) {
+      return { outcome: 'IDLE', impactPos: { ...this.pos } };
+    }
 
     const step = this.speed * dt;
     const nextPos: Vec3 = {
@@ -73,7 +93,6 @@ export class NeedleProjectileController {
       z: this.pos.z + this.dir.z * step,
     };
 
-    // Check Granny hit along flight sub-steps (generous cylinder radius 0.62m)
     if (grannyCanBeHit) {
       for (const frac of [0.33, 0.66, 1.0]) {
         const sx = this.pos.x + (nextPos.x - this.pos.x) * frac;
@@ -86,17 +105,19 @@ export class NeedleProjectileController {
           sy <= grannyPos.y + 1.85
         ) {
           this.clear();
-          return 'HIT_GRANNY';
+          return {
+            outcome: 'HIT_GRANNY',
+            impactPos: { x: sx, y: sy, z: sz },
+          };
         }
       }
     }
 
-    const structuralWalls = walls.filter(
-      (w) => !w.id?.startsWith('furniture_'),
-    );
-    if (!hasLineOfSight(this.pos, nextPos, structuralWalls)) {
+    // Collide with ALL solid walls + furniture and drop retrievable needle safely
+    if (!hasLineOfSight(this.pos, nextPos, walls)) {
+      const dropPos = this.snapDropFloorPos(this.pos, walls);
       this.clear();
-      return 'MISSED';
+      return { outcome: 'MISSED', impactPos: dropPos };
     }
 
     this.pos = nextPos;
@@ -106,11 +127,12 @@ export class NeedleProjectileController {
     }
 
     if (this.traveled >= this.maxDist) {
+      const dropPos = this.snapDropFloorPos(this.pos, walls);
       this.clear();
-      return 'MISSED';
+      return { outcome: 'MISSED', impactPos: dropPos };
     }
 
-    return 'FLYING';
+    return { outcome: 'FLYING', impactPos: { ...this.pos } };
   }
 
   public clear(): void {

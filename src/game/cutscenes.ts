@@ -30,9 +30,10 @@ export class EndingCutsceneController {
     builtScene.carTrunkPivot.rotation.z = 0;
 
     grannyVisual.root.visible = true;
+    grannyVisual.setStuckNeedleVisible(false);
     grannyVisual.update(
       0,
-      { x: 2.8, y: FLOOR_B1_Y, z: -4.2 },
+      { x: 3.5, y: FLOOR_B1_Y, z: -5.4 },
       -Math.PI / 2,
       'CHASE',
       0,
@@ -52,9 +53,10 @@ export class EndingCutsceneController {
 
     builtScene.setCutsceneFloorMode('ENDING_2');
     grannyVisual.root.visible = true;
+    grannyVisual.setStuckNeedleVisible(false);
     grannyVisual.update(
       0,
-      { x: -9.5, y: FLOOR_1F_Y, z: -3.4 },
+      { x: -13.0, y: FLOOR_1F_Y, z: -3.4 },
       -Math.PI / 2,
       'CHASE',
       0,
@@ -98,43 +100,38 @@ export class EndingCutsceneController {
     if (t >= 0.3 && !this.stageFlags.has('shutter')) {
       this.stageFlags.add('shutter');
       sound.playGarageDoorOpen();
-      toast = '시동이 걸리며 지하실 차고 문이 열렸다!';
+      toast = '지하실 차고 문이 열렸다!';
     }
 
-    // Raise garage shutter 0.3s -> 1.5s
     const shutterProgress = Math.max(0, Math.min(1, (t - 0.3) / 1.2));
     builtScene.garageShutter.position.y =
       FLOOR_B1_Y + 1.45 + shutterProgress * 2.85;
 
-    // Car drives out West along night driveway starting at 1.3s
     const u = Math.max(0, t - 1.3);
-    const carX = -2.6 - (3.6 * u + 0.72 * u * u);
+    const carX = -4.0 - (3.8 * u + 0.72 * u * u);
     builtScene.carGroup.position.x = carX;
 
-    // Granny bursts out of garage chasing strictly behind rear bumper!
     if (t >= 1.9 && !this.stageFlags.has('granny_chase')) {
       this.stageFlags.add('granny_chase');
-      toast = '차를 타고 탈출하는 순간, 형진할매가 뒤에서 미친 듯이 뛰어 따라온다!!';
+      toast = '형진할매가 뒤에서 쫓아온다!';
     }
 
     const gU = Math.max(0, t - 1.1);
-    const grannyX = Math.max(carX + 4.8, 2.8 - gU * 4.5);
+    const grannyX = Math.max(carX + 4.8, 3.5 - gU * 4.7);
     grannyVisual.update(
       dt,
-      { x: grannyX, y: FLOOR_B1_Y, z: -4.2 },
+      { x: grannyX, y: FLOOR_B1_Y, z: -5.4 },
       -Math.PI / 2,
       'CHASE',
-      3.5,
+      3.6,
     );
 
     if (t < 1.9) {
-      // Looking West out through the opening garage shutter
-      camera.position.set(carX - 0.5, FLOOR_B1_Y + 1.55, -3.6);
-      camera.lookAt(carX - 10, FLOOR_B1_Y + 1.15, -4.2);
+      camera.position.set(carX - 0.5, FLOOR_B1_Y + 1.55, -4.6);
+      camera.lookAt(carX - 10, FLOOR_B1_Y + 1.15, -5.4);
     } else {
-      // Dramatic rear-chase framing: car rear + taillights & Granny sprinting behind
-      camera.position.set(carX + 1.35, FLOOR_B1_Y + 1.95, -2.55);
-      camera.lookAt(grannyX, FLOOR_B1_Y + 1.15, -4.2);
+      camera.position.set(carX + 0.2, FLOOR_B1_Y + 2.05, -2.9);
+      camera.lookAt(grannyX - 0.6, FLOOR_B1_Y + 1.1, -5.4);
     }
 
     if (t >= 6.0) {
@@ -156,31 +153,28 @@ export class EndingCutsceneController {
 
     if (t >= 0.3 && !this.stageFlags.has('throw')) {
       this.stageFlags.add('throw');
-      toast = '열쇠 1을 씽크대에 던지자 형진할매가 소리를 듣고 달려온다!';
+      toast = '할매가 씽크대 소리를 듣고 온다!';
     }
 
-    // Frame kitchen sink from the dining area
-    camera.position.set(-11.8, FLOOR_1F_Y + 1.55, -2.1);
-    camera.lookAt(-14.7, FLOOR_1F_Y + 1.0, -3.35);
+    camera.position.set(-16.2, FLOOR_1F_Y + 1.55, -2.2);
+    camera.lookAt(-19.8, FLOOR_1F_Y + 1.0, -3.6);
 
     if (t < 1.4) {
-      // Granny rushes cleanly around kitchen table up to the sink
       const p = Math.min(1, t / 1.4);
-      const gx = -9.5 + p * (-14.15 - -9.5);
-      const gz = -3.4 + p * (-3.2 - -3.4);
+      const gx = -13.0 + p * (-19.15 - -13.0);
+      const gz = -3.4 + p * (-3.6 - -3.4);
       grannyVisual.update(
         dt,
         { x: gx, y: FLOOR_1F_Y, z: gz },
-        Math.atan2(-15.3 - gx, -3.2 - gz),
+        Math.atan2(-20.5 - gx, -3.6 - gz),
         'CHASE',
         3.2,
       );
     } else if (t < 3.4) {
-      // Smashing the kitchen sink violently!
       if (!this.stageFlags.has('smash1')) {
         this.stageFlags.add('smash1');
         sound.playSinkSmash();
-        toast = '형진할매가 씽크대를 마구 부수기 시작했다!';
+        toast = '씽크대를 마구 부수고 있다!';
       }
       if (t >= 2.05 && !this.stageFlags.has('smash2')) {
         this.stageFlags.add('smash2');
@@ -192,29 +186,28 @@ export class EndingCutsceneController {
       }
 
       const jolt = Math.sin(t * 36) * 0.05;
-      builtScene.kitchenSinkGroup.position.set(-15.3 + jolt, FLOOR_1F_Y - 0.06, -3.2);
+      builtScene.kitchenSinkGroup.position.set(-20.5 + jolt, FLOOR_1F_Y - 0.06, -3.6);
       builtScene.kitchenSinkGroup.rotation.z = -0.14 + Math.sin(t * 28) * 0.06;
 
       grannyVisual.update(
         dt,
-        { x: -14.15, y: FLOOR_1F_Y, z: -3.2 },
+        { x: -19.15, y: FLOOR_1F_Y, z: -3.6 },
         -Math.PI / 2,
         'CHASE',
         4.2,
       );
     } else {
-      // Hurts her hand on the sharp broken sink!
       if (!this.stageFlags.has('hurt')) {
         this.stageFlags.add('hurt');
         sound.playGrannyHurt();
-        toast = '으악!! 씽크대에 손을 크게 다친 형진할매가 쓰러졌다!';
+        toast = '씽크대에 손을 다쳐 쓰러졌다!';
       }
 
-      builtScene.kitchenSinkGroup.position.set(-15.3, FLOOR_1F_Y - 0.09, -3.2);
+      builtScene.kitchenSinkGroup.position.set(-20.5, FLOOR_1F_Y - 0.09, -3.6);
       builtScene.kitchenSinkGroup.rotation.z = -0.18;
       grannyVisual.update(
         dt,
-        { x: -13.6, y: FLOOR_1F_Y, z: -3.2 },
+        { x: -18.5, y: FLOOR_1F_Y, z: -3.6 },
         -Math.PI / 2,
         'STUNNED',
         0,

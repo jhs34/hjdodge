@@ -9,10 +9,18 @@ import { FLOOR_B1_Y } from '../world/houseLayout';
 
 export type TeacherState = 'SLEEPING' | 'SWINGING' | 'COOLDOWN';
 
-export const STORAGE_EJECT_POS: Vec3 = {
-  x: 10.0,
+export const STORAGE_COT_POS = { x: 9.4, z: 11.6 };
+
+export const STORAGE_DOOR_WAYPOINT: Vec3 = {
+  x: 12.8,
   y: FLOOR_B1_Y,
-  z: 2.55,
+  z: 5.4,
+};
+
+export const STORAGE_EJECT_POS: Vec3 = {
+  x: 12.8,
+  y: FLOOR_B1_Y,
+  z: 3.4,
 };
 
 export interface TeacherUpdateContext {
@@ -61,10 +69,9 @@ export class TeacherPark {
       shininess: 14,
     });
 
-    this.root.position.set(7.4, FLOOR_B1_Y, 8.9);
+    this.root.position.set(STORAGE_COT_POS.x, FLOOR_B1_Y, STORAGE_COT_POS.z);
     this.root.add(this.bodyPivot);
 
-    // Torso & Legs
     const legs = new THREE.Mesh(
       new THREE.BoxGeometry(0.42, 0.72, 0.22),
       pantsMat,
@@ -79,7 +86,6 @@ export class TeacherPark {
     torso.position.set(0, 1.02, 0);
     this.bodyPivot.add(torso);
 
-    // Head + Custom face texture (teacher_park.*)
     const head = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.34, 0.32),
       skinMat,
@@ -108,7 +114,7 @@ export class TeacherPark {
       );
     }
 
-    // Right arm holding segmented bamboo stick (대나무 막대기)
+    // Right arm holding segmented bamboo stick
     this.bambooPivot.position.set(0.3, 1.24, 0.04);
     const arm = new THREE.Mesh(
       new THREE.BoxGeometry(0.11, 0.45, 0.11),
@@ -136,7 +142,6 @@ export class TeacherPark {
     }
     this.bodyPivot.add(this.bambooPivot);
 
-    // Floating Zzz sleeping indicator
     const zzzTex = hasDom ? createZzzSpriteTexture() : null;
     const zzzMat = new THREE.SpriteMaterial(
       zzzTex ? { map: zzzTex, transparent: true } : { transparent: true },
@@ -164,16 +169,15 @@ export class TeacherPark {
   public isPlayerInsideStorage(pos: Vec3): boolean {
     return (
       pos.y < -2.0 &&
-      pos.x >= 5.1 &&
-      pos.x <= 14.9 &&
-      pos.z >= 4.2 &&
-      pos.z <= 12.9
+      pos.x >= 6.3 &&
+      pos.x <= 19.1 &&
+      pos.z >= 5.5 &&
+      pos.z <= 17.5
     );
   }
 
   private applyPose(): void {
     if (this.state === 'SLEEPING') {
-      // Lying peacefully along cot (X axis, centered without wall clip)
       this.bodyPivot.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
       this.bodyPivot.position.set(0.82, 0.72, 0);
       this.bambooPivot.position.set(0.3, 1.24, 0.38);
@@ -182,9 +186,9 @@ export class TeacherPark {
       return;
     }
 
-    // Awake standing beside cot facing toward storage aisle
-    this.bodyPivot.rotation.set(0, 0.8, 0);
-    this.bodyPivot.position.set(0.2, 0, 1.05);
+    // Awake swinging stance facing toward the storage doorway (+X/+Z)
+    this.bodyPivot.rotation.set(0, 2.35, 0);
+    this.bodyPivot.position.set(0.4, 0, 0.9);
     this.bambooPivot.position.set(0.3, 1.24, 0.04);
     this.bambooPivot.rotation.set(0, 0, 0);
     this.zzzSprite.visible = false;
@@ -214,16 +218,16 @@ export class TeacherPark {
 
       if (inStorage) {
         const distToCot = Math.hypot(
-          ctx.playerPos.x - 7.4,
-          ctx.playerPos.z - 8.9,
+          ctx.playerPos.x - STORAGE_COT_POS.x,
+          ctx.playerPos.z - STORAGE_COT_POS.z,
         );
         if (
           ctx.playerSprinting ||
           ctx.madeLoudNoiseInStorage ||
-          distToCot < 1.35
+          distToCot < 1.45
         ) {
           this.state = 'SWINGING';
-          this.stateTimer = 0.9;
+          this.stateTimer = 0.95;
           this.applyPose();
           res.justWoke = true;
           res.ejectPlayer = true;
@@ -235,8 +239,8 @@ export class TeacherPark {
 
     if (this.state === 'SWINGING') {
       this.stateTimer -= dt;
-      const swingT = 1 - Math.max(0, this.stateTimer / 0.9);
-      this.bambooPivot.rotation.x = -1.6 + Math.sin(swingT * Math.PI * 2) * 1.4;
+      const swingT = 1 - Math.max(0, this.stateTimer / 0.95);
+      this.bambooPivot.rotation.x = -1.6 + Math.sin(swingT * Math.PI * 2) * 1.45;
       if (this.stateTimer <= 0) {
         this.state = 'COOLDOWN';
         this.stateTimer = 8.0;

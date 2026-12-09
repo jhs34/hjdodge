@@ -14,6 +14,7 @@ export class GrannyVisual {
   private readonly rightLeg = new THREE.Group();
   private readonly statusRingMat: THREE.MeshBasicMaterial;
   private readonly statusRing: THREE.Mesh;
+  private readonly stuckNeedle = new THREE.Group();
 
   private walkPhase = 0;
 
@@ -71,6 +72,18 @@ export class GrannyVisual {
     torso.position.set(0, 1.15, 0.04);
     torso.rotation.x = 0.14; // Hunched posture
     this.bodyPivot.add(torso);
+
+    // Stuck glowing needle protruding from upper chest when hit
+    const needleMat = new THREE.MeshBasicMaterial({ color: 0x8ef0ff });
+    const nShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.32, 8),
+      needleMat,
+    );
+    nShaft.rotation.x = Math.PI / 2.2;
+    this.stuckNeedle.add(nShaft);
+    this.stuckNeedle.position.set(-0.08, 1.24, 0.24);
+    this.stuckNeedle.visible = false;
+    this.bodyPivot.add(this.stuckNeedle);
 
     // Left arm
     this.leftArm.position.set(-0.29, 1.36, 0.04);
@@ -156,6 +169,10 @@ export class GrannyVisual {
     this.root.add(this.statusRing);
 
     scene.add(this.root);
+  }
+
+  public setStuckNeedleVisible(visible: boolean): void {
+    this.stuckNeedle.visible = visible;
   }
 
   public update(

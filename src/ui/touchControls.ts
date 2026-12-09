@@ -4,7 +4,9 @@ export interface TouchControlCallbacks {
   onLookDelta: (deltaYaw: number, deltaPitch: number) => void;
   onInteract: () => void;
   onTrap: () => void;
-  onDrop: () => void;
+  onDropHoldStart: () => void;
+  onDropHoldEnd: () => void;
+  onQuickThrow: () => void;
   onUseItem: () => void;
   onUserGesture: () => void;
 }
@@ -120,7 +122,7 @@ export class InputController {
   }
 
   private bindJoystick(): void {
-    const maxRadius = 38;
+    const maxRadius = 30;
 
     const updateStick = (clientX: number, clientY: number) => {
       const dx = clientX - this.joyOriginX;
@@ -131,8 +133,8 @@ export class InputController {
       const offsetX = Math.cos(angle) * clamped;
       const offsetY = Math.sin(angle) * clamped;
 
-      this.joyVecX = clamped < 5 ? 0 : offsetX / maxRadius;
-      this.joyVecY = clamped < 5 ? 0 : offsetY / maxRadius;
+      this.joyVecX = clamped < 4 ? 0 : offsetX / maxRadius;
+      this.joyVecY = clamped < 4 ? 0 : offsetY / maxRadius;
       this.joystickKnob.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0px)`;
     };
 
@@ -189,7 +191,7 @@ export class InputController {
             });
           }
         } catch {
-          // Pointer lock unsupported; drag-look handles rotation
+          // Ignore
         }
       }
 
@@ -200,7 +202,7 @@ export class InputController {
         try {
           this.canvasHost.setPointerCapture(e.pointerId);
         } catch {
-          // Ignore if element cannot capture
+          // Ignore
         }
       }
     });
@@ -209,9 +211,8 @@ export class InputController {
       if (!this.enabled) return;
 
       if (document.pointerLockElement === this.canvasHost) {
-        // Guard against Chromium pointer-lock entry delta spikes
         if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return;
-        const sens = 0.0024;
+        const sens = 0.0025;
         this.callbacks.onLookDelta(-e.movementX * sens, -e.movementY * sens);
         return;
       }
@@ -222,7 +223,8 @@ export class InputController {
       this.lastLookX = e.clientX;
       this.lastLookY = e.clientY;
 
-      const touchSens = e.pointerType === 'touch' ? 0.0052 : 0.0038;
+      // Boosted finger touch drag sensitivity (~1.65x) for quick turns on mobile landscape
+      const touchSens = e.pointerType === 'touch' ? 0.0086 : 0.0044;
       this.callbacks.onLookDelta(-dx * touchSens, -dy * touchSens);
     });
 
@@ -238,7 +240,7 @@ export class InputController {
 
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || e.repeat) return;
       this.keys.add(e.code);
 
       if (e.code === 'KeyE') {
@@ -249,7 +251,10 @@ export class InputController {
         this.callbacks.onTrap();
       } else if (e.code === 'KeyG') {
         e.preventDefault();
-        this.callbacks.onDrop();
+        this.callbacks.onDropHoldStart();
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        this.callbacks.onQuickThrow();
       } else if (e.code === 'KeyF') {
         e.preventDefault();
         this.callbacks.onUseItem();
@@ -258,6 +263,9 @@ export class InputController {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyG' && this.enabled) {
+        this.callbacks.onDropHoldEnd();
+      }
     });
 
     window.addEventListener('blur', () => {

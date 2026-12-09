@@ -5,7 +5,11 @@ import type {
   Vec3,
   WallBox,
 } from '../types/game';
-import { hasLineOfSight, sampleFloorHeight } from '../world/collision';
+import {
+  hasLineOfSight,
+  resolveCircleVsWalls,
+  sampleFloorHeight,
+} from '../world/collision';
 import { FLOOR_1F_Y } from '../world/houseLayout';
 import {
   findNavPath,
@@ -24,14 +28,15 @@ export type GrannyState =
   | 'HEAT_BLOCKED';
 
 export const GRANNY_SPAWN: Vec3 = {
-  x: -1.5,
+  x: -2.0,
   y: FLOOR_1F_Y,
-  z: -5.2,
+  z: -6.2,
 };
 
-export const GRANNY_PATROL_SPEED = 1.85;
-export const GRANNY_INVESTIGATE_SPEED = 2.35;
-export const GRANNY_CHASE_SPEED = 2.85;
+export const GRANNY_RADIUS = 0.36;
+export const GRANNY_PATROL_SPEED = 1.9;
+export const GRANNY_INVESTIGATE_SPEED = 2.45;
+export const GRANNY_CHASE_SPEED = 3.0;
 export const GRANNY_TRAP_SECONDS = 10;
 export const GRANNY_STUN_SECONDS = 30;
 
@@ -64,6 +69,7 @@ export class GrannyAI {
   public trapTimer = 0;
   public stunTimer = 0;
   public heatRecoilTimer = 0;
+  public hasStuckNeedle = false;
 
   public sawPlayerHide = false;
   public spottedHideSpotId: string | null = null;
@@ -73,6 +79,8 @@ export class GrannyAI {
   private pathRecalcTimer = 0;
   private stepAccumulator = 0;
   private investigateHoldTimer = 0;
+  private stuckTimer = 0;
+  private forceNavTimer = 0;
 
   public resetForNewDay(startDormant = true): void {
     this.pos = { ...GRANNY_SPAWN };
@@ -81,12 +89,15 @@ export class GrannyAI {
     this.trapTimer = 0;
     this.stunTimer = 0;
     this.heatRecoilTimer = 0;
+    this.hasStuckNeedle = false;
     this.sawPlayerHide = false;
     this.spottedHideSpotId = null;
     this.currentPath = [];
     this.pathRecalcTimer = 0;
     this.stepAccumulator = 0;
     this.investigateHoldTimer = 0;
+    this.stuckTimer = 0;
+    this.forceNavTimer = 0;
   }
 
   public wakeUp(targetPos: Vec3, options: NavQueryOptions = {}): void {
@@ -118,7 +129,7 @@ export class GrannyAI {
     if (dist > hearingRadius) return false;
 
     this.state = 'INVESTIGATE';
-    this.investigateHoldTimer = 7.0;
+    this.investigateHoldTimer = 7.5;
     this.currentPath = findNavPath(this.pos, noisePos, options);
     return true;
   }
@@ -127,9 +138,18 @@ export class GrannyAI {
     this.state = 'STUNNED';
     this.stunTimer = GRANNY_STUN_SECONDS;
     this.trapTimer = 0;
+    this.hasStuckNeedle = true;
     this.sawPlayerHide = false;
     this.spottedHideSpotId = null;
     this.currentPath = [];
+  }
+
+  public recoverNeedle(): boolean {
+    if (this.state !== 'TRAPPED' || !this.hasStuckNeedle) {
+      return false;
+    }
+    this.hasStuckNeedle = false;
+    return true;
   }
 
   public canSeePosition(
@@ -140,9 +160,8 @@ export class GrannyAI {
     const dx = targetPos.x - this.pos.x;
     const dz = targetPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 14.5) return false;
+    if (dist > 15.5) return false;
 
-    // Wide 160-degree forward cone (+ close peripheral 2.8m awareness)
     if (dist > 2.8) {
       const fwdX = Math.sin(this.yaw);
       const fwdZ = Math.cos(this.yaw);
@@ -150,13 +169,14 @@ export class GrannyAI {
       if (dot < 0.18) return false;
     }
 
-    const structuralWalls = walls.filter(
-      (w) => !w.id?.startsWith('furniture_'),
+    // Walls + tall furniture (pillars, lockers, counters, dividers) block Granny's line-of-sight
+    const losOccluders = walls.filter(
+      (w) => !w.id?.startsWith('furniture_') || w.maxY - w.minY >= 1.25,
     );
     return hasLineOfSight(
       { x: this.pos.x, y: this.pos.y + 1.45, z: this.pos.z },
       { x: targetPos.x, y: targetPos.y + 1.35, z: targetPos.z },
-      structuralWalls,
+      losOccluders,
     );
   }
 
@@ -208,10 +228,10 @@ export class GrannyAI {
     return (
       pos.y >= -0.6 &&
       pos.y <= 2.2 &&
-      pos.x >= -8.1 &&
-      pos.x <= -0.3 &&
-      pos.z >= 1.65 &&
-      pos.z <= 9.1
+      pos.x >= -11.1 &&
+      pos.x <= -0.4 &&
+      pos.z >= 2.4 &&
+      pos.z <= 12.3
     );
   }
 
@@ -227,6 +247,10 @@ export class GrannyAI {
 
     if (this.state === 'DORMANT') {
       return result;
+    }
+
+    if (this.forceNavTimer > 0) {
+      this.forceNavTimer = Math.max(0, this.forceNavTimer - dt);
     }
 
     if (this.state === 'STUNNED') {
@@ -260,7 +284,7 @@ export class GrannyAI {
     for (const trap of ctx.traps) {
       if (trap.triggered) continue;
       const dist = Math.hypot(trap.x - this.pos.x, trap.z - this.pos.z);
-      if (dist < 0.72 && Math.abs(trap.y - this.pos.y) < 0.9) {
+      if (dist < 0.76 && Math.abs(trap.y - this.pos.y) < 0.9) {
         trap.triggered = true;
         this.state = 'TRAPPED';
         this.trapTimer = GRANNY_TRAP_SECONDS;
@@ -275,16 +299,17 @@ export class GrannyAI {
       allowPrisonBridge: ctx.prisonBridgeLocked,
     };
 
-    // Vision check
     const playerHidden = ctx.playerHidingSpotId !== null;
     const canSee =
       !playerHidden && this.canSeePosition(ctx.playerPos, ctx.walls);
 
     if (canSee) {
-      // If player is safely inside heated Granny Bedroom, Granny cannot enter to chase!
       if (ctx.grannyRoomHeated && this.isInsideGrannyBedroomZone(ctx.playerPos)) {
-        if (this.isInsideGrannyBedroomZone(this.pos) || Math.hypot(this.pos.x - -4.25, this.pos.z - 1.7) < 1.3) {
-          this.pos.z = 1.45;
+        if (
+          this.isInsideGrannyBedroomZone(this.pos) ||
+          Math.hypot(this.pos.x - -5.6, this.pos.z - 2.5) < 1.3
+        ) {
+          this.pos.z = 2.15;
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
@@ -297,9 +322,8 @@ export class GrannyAI {
     } else if (playerHidden && this.sawPlayerHide) {
       this.state = 'CHASE';
     } else if (this.state === 'CHASE') {
-      // Lost sight of player; investigate last known position briefly
       this.state = 'INVESTIGATE';
-      this.investigateHoldTimer = 5.0;
+      this.investigateHoldTimer = 5.5;
       this.currentPath = findNavPath(this.pos, ctx.playerPos, navOptions);
     }
 
@@ -318,7 +342,6 @@ export class GrannyAI {
           : GRANNY_PATROL_SPEED;
     result.currentSpeed = speed;
 
-    // Choose target waypoint
     let moveTarget: Vec3 | null = null;
     const chaseTarget =
       playerHidden && this.sawPlayerHide && ctx.playerHidingPos
@@ -327,14 +350,19 @@ export class GrannyAI {
 
     if (this.state === 'CHASE') {
       const sameFloor = Math.abs(chaseTarget.y - this.pos.y) < 1.3;
-      const directSight = this.canSeePosition(chaseTarget, ctx.walls);
-      if (sameFloor && directSight) {
+      // Direct sight check requires zero obstacles (including furniture!) if pursuing straight-line
+      const noObstacleBlock = hasLineOfSight(
+        { x: this.pos.x, y: this.pos.y + 0.55, z: this.pos.z },
+        { x: chaseTarget.x, y: chaseTarget.y + 0.55, z: chaseTarget.z },
+        ctx.walls,
+      );
+      if (sameFloor && noObstacleBlock && this.forceNavTimer <= 0) {
         moveTarget = chaseTarget;
         this.currentPath = [];
       } else {
         this.pathRecalcTimer -= dt;
         if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
-          this.pathRecalcTimer = 0.65;
+          this.pathRecalcTimer = 0.55;
           this.currentPath = findNavPath(this.pos, chaseTarget, navOptions);
         }
         moveTarget = this.currentPath[0] ?? chaseTarget;
@@ -365,19 +393,18 @@ export class GrannyAI {
 
       const stepDist = Math.min(distXZ, speed * dt);
       if (distXZ > 0.001) {
-        const nextX = this.pos.x + (dx / distXZ) * stepDist;
-        const nextZ = this.pos.z + (dz / distXZ) * stepDist;
+        const rawNextX = this.pos.x + (dx / distXZ) * stepDist;
+        const rawNextZ = this.pos.z + (dz / distXZ) * stepDist;
         const nextY =
           Math.abs(dy) > 0.01 && distXZ > 0.01
             ? this.pos.y + (dy / distXZ) * stepDist
             : this.pos.y;
 
-        // Check 69°C Granny bedroom barrier before stepping inside
         if (
           ctx.grannyRoomHeated &&
-          this.isInsideGrannyBedroomZone({ x: nextX, y: nextY, z: nextZ })
+          this.isInsideGrannyBedroomZone({ x: rawNextX, y: nextY, z: rawNextZ })
         ) {
-          this.pos.z = 1.42;
+          this.pos.z = 2.15;
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
@@ -385,8 +412,37 @@ export class GrannyAI {
           return result;
         }
 
-        this.pos.x = nextX;
-        this.pos.z = nextZ;
+        // Resolve Granny against ALL solid walls AND furniture so she never clips through objects!
+        const resolved = resolveCircleVsWalls(
+          rawNextX,
+          rawNextZ,
+          GRANNY_RADIUS,
+          nextY,
+          ctx.walls,
+        );
+        const actualMove = Math.hypot(
+          resolved.x - this.pos.x,
+          resolved.z - this.pos.z,
+        );
+
+        // If blocked by furniture/wall during chase, trigger A* detour instead of pushing blindly
+        if (this.state === 'CHASE' && stepDist > 0.01 && actualMove < stepDist * 0.35) {
+          this.stuckTimer += dt;
+          if (this.stuckTimer >= 0.16) {
+            this.stuckTimer = 0;
+            this.forceNavTimer = 1.25;
+            this.currentPath = findNavPath(
+              { x: resolved.x, y: nextY, z: resolved.z },
+              chaseTarget,
+              navOptions,
+            );
+          }
+        } else {
+          this.stuckTimer = 0;
+        }
+
+        this.pos.x = resolved.x;
+        this.pos.z = resolved.z;
         const rampY = sampleFloorHeight(
           this.pos.x,
           this.pos.z,
@@ -395,7 +451,7 @@ export class GrannyAI {
         );
         this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
 
-        this.stepAccumulator += stepDist;
+        this.stepAccumulator += actualMove;
         if (this.stepAccumulator >= 0.82) {
           this.stepAccumulator -= 0.82;
           result.stepped = true;
@@ -404,14 +460,14 @@ export class GrannyAI {
 
       if (
         this.currentPath.length > 0 &&
-        distXZ < 0.35 &&
-        Math.abs(dy) < 0.6
+        Math.hypot(moveTarget.x - this.pos.x, moveTarget.z - this.pos.z) < 0.45 &&
+        Math.abs(dy) < 0.65
       ) {
         this.currentPath.shift();
       }
     }
 
-    // Open closed doors when Granny walks up to them
+    // Open closed doors when Granny approaches
     for (const door of ctx.doors) {
       if (door.isOpen) continue;
       if (Math.abs(door.hingePos.y - this.pos.y) > 1.5) continue;
@@ -426,15 +482,20 @@ export class GrannyAI {
       }
     }
 
-    // Check catching player
+    // Catch check (respects walls/furniture separation!)
     if (!playerHidden) {
       const catchDist = Math.hypot(
         ctx.playerPos.x - this.pos.x,
         ctx.playerPos.z - this.pos.z,
       );
       if (
-        catchDist < 1.05 &&
-        Math.abs(ctx.playerPos.y - this.pos.y) < 1.35
+        catchDist < 1.02 &&
+        Math.abs(ctx.playerPos.y - this.pos.y) < 1.35 &&
+        hasLineOfSight(
+          { x: this.pos.x, y: this.pos.y + 1.1, z: this.pos.z },
+          { x: ctx.playerPos.x, y: ctx.playerPos.y + 1.1, z: ctx.playerPos.z },
+          ctx.walls,
+        )
       ) {
         result.caughtPlayer = true;
       }

@@ -75,8 +75,8 @@ export class SoundEngine {
 
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
-    band.frequency.value = 1450;
-    band.Q.value = 0.9;
+    band.frequency.value = 950;
+    band.Q.value = 1.1;
 
     const gain = ctx.createGain();
     gain.gain.value = 0;
@@ -91,7 +91,7 @@ export class SoundEngine {
 
   public setTvStaticVolume(on: boolean, distanceFactor = 1): void {
     if (!this.ctx || !this.tvGain) return;
-    const target = on ? Math.max(0.01, Math.min(0.11, 0.11 * distanceFactor)) : 0;
+    const target = on ? Math.max(0.004, Math.min(0.032, 0.032 * distanceFactor)) : 0;
     this.tvGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
     if (on && !this.tvActive) {
       this.playButtonClick();
@@ -107,7 +107,7 @@ export class SoundEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(220, now);
     osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
-    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.setValueAtTime(0.07, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -118,18 +118,44 @@ export class SoundEngine {
   public playFootstep(fast: boolean): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    const baseFreq = fast ? 112 + Math.random() * 22 : 76 + Math.random() * 14;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.08);
-    gain.gain.setValueAtTime(fast ? 0.16 : 0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    const ctx = this.ctx;
+
+    // Layer 1: wooden floor resonance (much punchier and louder when running)
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    if (fast) {
+      osc.frequency.setValueAtTime(185 + Math.random() * 24, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.1);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.19, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    } else {
+      osc.frequency.setValueAtTime(255 + Math.random() * 18, now);
+      osc.frequency.exponentialRampToValueAtTime(115, now + 0.045);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.042, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    }
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.095);
+    osc.stop(now + 0.12);
+
+    // Layer 2: filtered transient tap for phone speaker crispness (extra slap on run)
+    if (fast) {
+      const slap = ctx.createOscillator();
+      const slapGain = ctx.createGain();
+      slap.type = 'sawtooth';
+      slap.frequency.setValueAtTime(520 + Math.random() * 60, now);
+      slap.frequency.exponentialRampToValueAtTime(160, now + 0.045);
+      slapGain.gain.setValueAtTime(0.065, now);
+      slapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      slap.connect(slapGain);
+      slapGain.connect(ctx.destination);
+      slap.start(now);
+      slap.stop(now + 0.055);
+    }
   }
 
   public playWoodCreak(): void {
@@ -194,7 +220,7 @@ export class SoundEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(entering ? 160 : 110, now);
     osc.frequency.exponentialRampToValueAtTime(entering ? 72 : 165, now + 0.14);
-    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.setValueAtTime(0.09, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -209,7 +235,7 @@ export class SoundEngine {
     }
     this.heartbeatTimer -= dt;
     if (this.heartbeatTimer <= 0) {
-      this.heartbeatTimer = 0.95;
+      this.heartbeatTimer = 1.05;
       this.playHeartbeat();
     }
   }
@@ -217,18 +243,32 @@ export class SoundEngine {
   private playHeartbeat(): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    for (const offset of [0, 0.18]) {
+    // Soft attack + warm smartphone-audible lub-dub thump (eliminates harsh sub-bass clicks)
+    const beats: Array<[number, number, number, number]> = [
+      [0, 115, 68, 0.14],
+      [0.2, 98, 60, 0.1],
+    ];
+    for (const [offset, startFreq, endFreq, peak] of beats) {
       const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(58, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(28, now + offset + 0.12);
-      gain.gain.setValueAtTime(0.09, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
-      osc.connect(gain);
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(startFreq, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + offset + 0.14);
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 180;
+
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.linearRampToValueAtTime(peak, now + offset + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
+
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now + offset);
-      osc.stop(now + offset + 0.14);
+      osc.stop(now + offset + 0.17);
     }
   }
 
@@ -462,18 +502,35 @@ export class SoundEngine {
   public playGrannyFootstep(distanceFactor: number): void {
     if (!this.ctx || distanceFactor <= 0.02) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(64 + Math.random() * 10, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.11);
-    const vol = Math.min(0.24, 0.22 * distanceFactor);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    const vol = Math.min(0.28, 0.25 * distanceFactor);
+
+    // Heavy boot thump (audible even on small mobile speakers)
+    const thumpOsc = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thumpOsc.type = 'triangle';
+    thumpOsc.frequency.setValueAtTime(98 + Math.random() * 14, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(42, now + 0.15);
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.linearRampToValueAtTime(vol, now + 0.015);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(this.ctx.destination);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.18);
+
+    // Floorboard creak / sole tap so Granny is distinct from heartbeat
+    const creakOsc = this.ctx.createOscillator();
+    const creakGain = this.ctx.createGain();
+    creakOsc.type = 'sine';
+    creakOsc.frequency.setValueAtTime(215 + Math.random() * 28, now + 0.01);
+    creakOsc.frequency.exponentialRampToValueAtTime(125, now + 0.11);
+    creakGain.gain.setValueAtTime(0.0001, now + 0.01);
+    creakGain.gain.linearRampToValueAtTime(vol * 0.36, now + 0.024);
+    creakGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    creakOsc.connect(creakGain);
+    creakGain.connect(this.ctx.destination);
+    creakOsc.start(now + 0.01);
+    creakOsc.stop(now + 0.13);
   }
 
   public playTrapSnap(): void {
@@ -769,5 +826,111 @@ export class SoundEngine {
       osc.start(now + idx * 0.12);
       osc.stop(now + 1.85);
     });
+  }
+
+  public playItemThrow(): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const bufferSize = Math.floor(ctx.sampleRate * 0.16);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.4;
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1450, now + 0.15);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.17);
+  }
+
+  public playItemImpact(distanceFactor = 1): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const scale = Math.max(0.25, Math.min(1, distanceFactor));
+
+    const bodyOsc = this.ctx.createOscillator();
+    const bodyGain = this.ctx.createGain();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(220, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(76, now + 0.14);
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.linearRampToValueAtTime(0.18 * scale, now + 0.01);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(this.ctx.destination);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.17);
+
+    const clinkOsc = this.ctx.createOscillator();
+    const clinkGain = this.ctx.createGain();
+    clinkOsc.type = 'sine';
+    clinkOsc.frequency.setValueAtTime(740, now + 0.015);
+    clinkOsc.frequency.exponentialRampToValueAtTime(320, now + 0.11);
+    clinkGain.gain.setValueAtTime(0.0001, now + 0.015);
+    clinkGain.gain.linearRampToValueAtTime(0.09 * scale, now + 0.025);
+    clinkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    clinkOsc.connect(clinkGain);
+    clinkGain.connect(this.ctx.destination);
+    clinkOsc.start(now + 0.015);
+    clinkOsc.stop(now + 0.13);
+  }
+
+  public playKeypadBeep(ok: boolean): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const tones = ok ? [580, 860] : [210, 145];
+    tones.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const start = now + idx * 0.09;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = ok ? 'sine' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(ok ? 0.09 : 0.075, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    });
+  }
+
+  public playGrannyAlertGrunt(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(132, now + 0.28);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.34);
   }
 }

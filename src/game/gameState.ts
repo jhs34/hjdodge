@@ -8,11 +8,17 @@ import {
 export const MAX_DAYS = 5;
 export const MAX_PLAYER_HP = 5;
 export const HEAT_BARRIER_SECONDS = 45;
+export const NEEDLE_REUSE_COOLDOWN_SECONDS = 90;
 
 export class GameState {
   public day = 1;
   public hp = MAX_PLAYER_HP;
   public heldItem: ItemId | null = null;
+
+  // Per-run randomized clues & safety hazards
+  public readonly prisonPassword: [number, number, number];
+  public readonly clueSinkIndex: 0 | 1 | 2;
+  public readonly safeTubIndex: 0 | 1;
 
   // Persistent house progress across Days 1..5
   public dresserOpened = false;
@@ -27,12 +33,39 @@ export class GameState {
   public tvActive = false;
   public tvCooldownSec = 0;
   public electricBlanketTimerSec = 0;
+  public needleCooldownSec = 0;
   public lastDeathReason = '';
+
+  constructor(
+    presetPassword?: [number, number, number],
+    presetSink?: 0 | 1 | 2,
+    presetSafeTub?: 0 | 1,
+  ) {
+    this.prisonPassword = presetPassword ?? [
+      Math.floor(Math.random() * 10),
+      Math.floor(Math.random() * 10),
+      Math.floor(Math.random() * 10),
+    ];
+    this.clueSinkIndex =
+      presetSink ?? (Math.floor(Math.random() * 3) as 0 | 1 | 2);
+    this.safeTubIndex = presetSafeTub ?? (Math.random() < 0.5 ? 0 : 1);
+  }
+
+  public checkPrisonPassword(input: string): boolean {
+    if (input === this.prisonPassword.join('')) {
+      this.prisonBridgeLocked = true;
+      return true;
+    }
+    return false;
+  }
 
   public tickTimers(dt: number): boolean {
     let heatJustExpired = false;
     if (this.electricBlanketTimerSec > 0) {
-      this.electricBlanketTimerSec = Math.max(0, this.electricBlanketTimerSec - dt);
+      this.electricBlanketTimerSec = Math.max(
+        0,
+        this.electricBlanketTimerSec - dt,
+      );
       if (this.electricBlanketTimerSec === 0) {
         heatJustExpired = true;
       }
@@ -40,7 +73,14 @@ export class GameState {
     if (this.tvCooldownSec > 0) {
       this.tvCooldownSec = Math.max(0, this.tvCooldownSec - dt);
     }
+    if (this.needleCooldownSec > 0) {
+      this.needleCooldownSec = Math.max(0, this.needleCooldownSec - dt);
+    }
     return heatJustExpired;
+  }
+
+  public startNeedleRecoveryCooldown(): void {
+    this.needleCooldownSec = NEEDLE_REUSE_COOLDOWN_SECONDS;
   }
 
   public isGrannyRoomHeated(): boolean {
@@ -157,6 +197,7 @@ export class GameState {
 
     this.day += 1;
     this.hp = MAX_PLAYER_HP;
+    this.needleCooldownSec = 0;
     return 'NEXT_DAY';
   }
 

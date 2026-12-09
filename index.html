@@ -8,7 +8,7 @@
     />
     <meta
       name="description"
-      content="오래된 2층 집에서 형진할매를 피해 탈출하는 모바일 우선 1인칭 3D 스텔스 호러 게임"
+      content="형진할매를 피해 2층 집에서 탈출하는 모바일 우선 1인칭 3D 호러 게임"
     />
     <title>형진할매 피하기</title>
     <link
@@ -25,39 +25,31 @@
   </head>
   <body>
     <div id="app">
-      <!-- 3D Viewport Host -->
       <div id="canvas-host" aria-label="3D 게임 화면"></div>
 
-      <!-- Visual Atmosphere Layers -->
+      <!-- Subtle Atmosphere Layers -->
       <div id="horror-vignette" aria-hidden="true"></div>
       <div id="danger-vignette" class="danger-vignette" aria-hidden="true"></div>
       <div id="analog-overlay" class="analog-overlay" aria-hidden="true"></div>
       <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
       <div id="hide-overlay" class="hide-overlay" data-mode="none" aria-hidden="true"></div>
       <div id="jumpscare-overlay" class="jumpscare-overlay" hidden aria-hidden="true">
-        <img id="jumpscare-img" class="jumpscare-img" alt="형진할매 점프스케어" />
+        <img id="jumpscare-img" class="jumpscare-img" alt="형진할매" />
       </div>
 
       <!-- Title Screen -->
       <section id="title-screen" class="overlay-screen" aria-labelledby="game-title">
         <div class="title-inner">
-          <p class="title-eyebrow">OLD HOUSE · 2F / 1F / B1 · DAY 1–5</p>
+          <p class="title-eyebrow">DAY 1 – 5</p>
           <h1 id="game-title">형진할매 피하기</h1>
-          <p class="title-lead">
-            오래된 2층 집에서 깨어났다.<br />
-            열쇠와 물통을 모아 이 집을 빠져나가야 한다.
-          </p>
           <div class="title-actions">
             <button id="btn-start" type="button" class="btn-primary">
-              눈 뜨기 (게임 시작)
+              눈 뜨기
             </button>
             <button id="btn-controls-open" type="button" class="btn-secondary">
-              조작 방법 보기
+              조작
             </button>
           </div>
-          <p class="title-footnote">
-            모바일 터치 &amp; PC 키보드·마우스 지원 · 소리 켜짐 권장
-          </p>
         </div>
       </section>
 
@@ -69,20 +61,18 @@
         aria-labelledby="gameover-title"
       >
         <div class="title-inner">
-          <p class="title-eyebrow">DAY 5 ENDED</p>
+          <p class="title-eyebrow">DAY 5</p>
           <h1 id="gameover-title">탈출 실패</h1>
-          <p id="gameover-reason" class="title-lead">
-            다섯 번의 기회를 모두 잃었습니다.
-          </p>
+          <p id="gameover-reason" class="title-lead">기회를 모두 잃었습니다.</p>
           <div class="title-actions">
             <button id="btn-restart" type="button" class="btn-primary">
-              처음부터 다시 시작
+              다시 하기
             </button>
           </div>
         </div>
       </section>
 
-      <!-- Ending Screen (Ending 1 or Ending 2) -->
+      <!-- Ending Screen -->
       <section
         id="ending-screen"
         class="overlay-screen ending-screen"
@@ -98,7 +88,7 @@
           <p id="ending-desc" class="title-lead"></p>
           <div class="title-actions">
             <button id="btn-ending-restart" type="button" class="btn-primary">
-              처음부터 다시 하기
+              다시 하기
             </button>
           </div>
         </div>
@@ -117,19 +107,16 @@
       <div id="day-curtain" class="day-curtain" hidden aria-live="polite">
         <div class="day-curtain-inner">
           <p id="day-curtain-label" class="day-curtain-label">DAY 1</p>
-          <p id="day-curtain-sub" class="day-curtain-sub">
-            오래된 2층 방에서 깨어났다...
-          </p>
+          <p id="day-curtain-sub" class="day-curtain-sub"></p>
         </div>
       </div>
 
-      <!-- Mobile-first In-Game HUD -->
+      <!-- Compact Landscape-First HUD -->
       <div id="hud" class="hud" hidden>
         <header class="hud-top">
           <div class="hud-status">
             <div class="status-row">
               <span id="day-badge" class="day-badge">DAY 1</span>
-              <span id="floor-badge" class="floor-badge">2층</span>
               <div
                 id="hp-bar"
                 class="hp-bar"
@@ -145,42 +132,30 @@
                 id="noise-indicator"
                 class="noise-indicator"
                 data-level="quiet"
-                aria-label="소음 상태: 조용함"
+                aria-label="소음"
               >
                 <span class="noise-bar"></span>
                 <span class="noise-bar"></span>
                 <span class="noise-bar"></span>
               </div>
             </div>
-            <div id="heat-pill" class="heat-pill" hidden>
-              전기장판 69°C · 45초
-            </div>
-            <div id="granny-status-pill" class="granny-status-pill" hidden>
-              할머니 기절 · 30초
+            <div class="status-pills">
+              <div id="heat-pill" class="heat-pill" hidden>69°C · 45초</div>
+              <div id="granny-status-pill" class="granny-status-pill" hidden></div>
             </div>
           </div>
 
           <div class="hud-tools">
             <div id="held-item-slot" class="held-item-slot" aria-live="polite">
-              <span class="held-label">손</span>
               <span id="held-item-name" class="held-name">빈 손</span>
-              <button
-                id="btn-drop"
-                type="button"
-                class="btn-drop"
-                hidden
-                aria-label="들고 있는 물건 버리기"
-              >
-                버리기
-              </button>
             </div>
             <button
               id="btn-menu"
               type="button"
               class="btn-icon"
-              aria-label="조작 방법 및 일시정지"
+              aria-label="메뉴"
             >
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                 <path
                   fill="currentColor"
                   d="M4 6.5h16v1.8H4zm0 4.6h16v1.8H4zm0 4.6h16v1.8H4z"
@@ -190,22 +165,13 @@
           </div>
         </header>
 
-        <!-- Center Crosshair & Prompt -->
+        <!-- Center Reticle & Compact Prompt -->
         <div class="reticle-wrap" aria-hidden="true">
           <div id="crosshair" class="crosshair"></div>
           <div id="interact-prompt" class="interact-prompt" hidden></div>
         </div>
 
-        <!-- Toast / Story Subtitle -->
-        <div
-          id="toast-banner"
-          class="toast-banner"
-          role="status"
-          aria-live="polite"
-          hidden
-        ></div>
-
-        <!-- Bottom Controls (Mobile-first Touch + Adaptive PC) -->
+        <!-- Bottom Action Cluster + Compact Bottom Toast -->
         <div class="hud-bottom">
           <div
             id="joystick-zone"
@@ -217,32 +183,43 @@
             </div>
           </div>
 
-          <div id="pc-hints" class="pc-hints" aria-hidden="true">
-            <span>WASD 이동</span>
-            <span>←/→ 시점 회전</span>
-            <span>Shift 빠르게</span>
-            <span>E 상호작용</span>
-            <span>F 바늘</span>
-            <span>G 버리기</span>
-            <span>Q 덫</span>
-          </div>
+          <div
+            id="toast-banner"
+            class="toast-banner"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></div>
 
           <div id="action-cluster" class="action-cluster">
-            <button
-              id="btn-use-item"
-              type="button"
-              class="hud-btn hud-btn-needle"
-              hidden
-              aria-label="바늘 쏘기 (1회용)"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="m19.5 4.5-4.2 4.2 1.4 1.4 4.2-4.2-1.4-1.4zM13.9 7.3l-8.1 8.1-2.3 5.1 5.1-2.3 8.1-8.1-2.8-2.8z"
-                />
-              </svg>
-              <span class="hud-btn-label">바늘 쏘기 (1회)</span>
-            </button>
+            <div class="action-secondary-row">
+              <button
+                id="btn-use-item"
+                type="button"
+                class="hud-btn hud-btn-needle"
+                hidden
+                aria-label="바늘 쏘기"
+              >
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="m19.5 4.5-4.2 4.2 1.4 1.4 4.2-4.2-1.4-1.4zM13.9 7.3l-8.1 8.1-2.3 5.1 5.1-2.3 8.1-8.1-2.8-2.8z"
+                  />
+                </svg>
+                <span id="needle-label" class="hud-btn-label">바늘 쏘기</span>
+              </button>
+
+              <button
+                id="btn-drop"
+                type="button"
+                class="hud-btn hud-btn-drop"
+                hidden
+                aria-label="놓기 또는 길게 눌러 던지기"
+              >
+                <span id="drop-charge-bar" class="drop-charge-bar"></span>
+                <span id="drop-label" class="hud-btn-label">놓기/던지기</span>
+              </button>
+            </div>
 
             <div class="action-secondary-row">
               <button
@@ -250,24 +227,24 @@
                 type="button"
                 class="hud-btn hud-btn-sprint"
                 aria-pressed="false"
-                aria-label="걷기 속도 전환"
+                aria-label="달리기"
               >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                   <path
                     fill="currentColor"
                     d="M13.5 5.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a4.9 4.9 0 0 1-4.3-2.4l-1-1.6a2 2 0 0 0-1.7-1c-.3 0-.5.1-.8.1L6 8.3V13h2V9.6z"
                   />
                 </svg>
-                <span id="sprint-label" class="hud-btn-label">적당히</span>
+                <span id="sprint-label" class="hud-btn-label">달리기</span>
               </button>
 
               <button
                 id="btn-trap"
                 type="button"
                 class="hud-btn hud-btn-trap"
-                aria-label="바닥에 덫 놓기"
+                aria-label="덫 놓기"
               >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                   <path
                     fill="currentColor"
                     d="M4 15.5 6.5 9l2.5 4.2L12 8l3 5.2L17.5 9 20 15.5v2H4zm2.2 3.5h11.6v1.8H6.2z"
@@ -275,94 +252,121 @@
                 </svg>
                 <span id="trap-label" class="hud-btn-label">덫 2/2</span>
               </button>
-            </div>
 
-            <button
-              id="btn-interact"
-              type="button"
-              class="hud-btn hud-btn-interact"
-              disabled
-              aria-label="대상과 상호작용 또는 숨기"
-            >
-              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M10.5 3.5a1.2 1.2 0 0 1 2.4 0v6.7h.8V5a1.2 1.2 0 0 1 2.4 0v5.7h.8V7.2a1.2 1.2 0 0 1 2.4 0v7.9c0 3.4-2.5 5.9-5.9 5.9h-1.8c-2.2 0-4.2-1.1-5.4-3l-2.7-4.4a1.2 1.2 0 0 1 1.9-1.4l2.1 2V5.8a1.2 1.2 0 0 1 2.4 0v4.4h.6z"
-                />
-              </svg>
-              <span id="interact-label" class="hud-btn-label">상호작용</span>
-            </button>
+              <button
+                id="btn-interact"
+                type="button"
+                class="hud-btn hud-btn-interact"
+                disabled
+                aria-label="상호작용"
+              >
+                <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M10.5 3.5a1.2 1.2 0 0 1 2.4 0v6.7h.8V5a1.2 1.2 0 0 1 2.4 0v5.7h.8V7.2a1.2 1.2 0 0 1 2.4 0v7.9c0 3.4-2.5 5.9-5.9 5.9h-1.8c-2.2 0-4.2-1.1-5.4-3l-2.7-4.4a1.2 1.2 0 0 1 1.9-1.4l2.1 2V5.8a1.2 1.2 0 0 1 2.4 0v4.4h.6z"
+                  />
+                </svg>
+                <span id="interact-label" class="hud-btn-label">상호작용</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Controls & Help Modal (Native <dialog>) -->
+      <!-- Compact Controls Dialog -->
       <dialog id="controls-dialog" aria-labelledby="controls-title">
         <div class="dialog-card">
-          <h1 id="controls-title">생존 수칙 &amp; 조작 방법</h1>
+          <h1 id="controls-title">조작 방법</h1>
           <div class="dialog-body">
             <div class="guide-section">
-              <h2>모바일 터치 조작</h2>
               <ul>
-                <li><strong>왼쪽 아래 원판:</strong> 손가락으로 밀어 걷기</li>
-                <li><strong>오른쪽 화면 드래그:</strong> 고개 돌려 주변 보기</li>
-                <li><strong>적당히 / 빠르게 버튼:</strong> 빠르게 걸으면 발소리가 커집니다</li>
-                <li><strong>상호작용 / 버리기 버튼:</strong> 물건은 한 번에 하나만 들 수 있습니다</li>
-                <li><strong>덫 / 바늘 버튼:</strong> 덫(2회, 10초 속박) · 바늘(1회용, 명중 시 30초 기절)</li>
-              </ul>
-            </div>
-            <div class="guide-section">
-              <h2>PC 키보드·마우스</h2>
-              <ul>
-                <li><strong>이동:</strong> W A S D · <strong>시점:</strong> ←/→ 또는 마우스</li>
-                <li><strong>상호작용:</strong> E · <strong>바늘 쏘기:</strong> F · <strong>버리기:</strong> G · <strong>덫:</strong> Q</li>
+                <li><strong>이동 / 시점</strong>: 왼쪽 조이스틱 · 화면 드래그 (PC: WASD · 마우스/←→)</li>
+                <li><strong>달리기</strong>: 달리면 소리가 커집니다 (PC: Shift)</li>
+                <li><strong>놓기 / 던지기</strong>: 짧게 놓기 · 길게 던지기 (PC: G · R)</li>
+                <li><strong>상호작용 / 덫 / 바늘</strong>: E · Q · F</li>
               </ul>
             </div>
           </div>
           <form method="dialog" class="dialog-actions">
             <button type="submit" value="close" class="btn-primary" autofocus>
-              계속하기
+              닫기
             </button>
           </form>
         </div>
       </dialog>
 
-      <!-- Desk Note Reader Modal (Native <dialog>) -->
+      <!-- Atmospheric Cryptic Start Room Note (No Spoiler!) -->
       <dialog id="note-dialog" aria-labelledby="note-title">
         <div class="dialog-card paper-card">
-          <h1 id="note-title">책상 위의 낡은 메모</h1>
+          <h1 id="note-title">구겨진 메모</h1>
           <div class="dialog-body">
             <p class="paper-note-text">
-              "이 방 문 밖을 나서는 순간, 아래층의 형진할매가 발소리를 듣는다.<br /><br />
-              복도로 나가 <strong>왼쪽은 안방</strong>(화장대 열쇠 1), <strong>쭉 직진은 감옥</strong>(문 앞 버튼 주의),<br />
-              감옥에서 나와 <strong>왼쪽엔 피 묻은 화장실</strong>과 <strong>1층 나무 계단</strong>이 있다.<br /><br />
-              1층 할머니 방 전기장판을 <strong>69도</strong>로 맞추면 뜨거워져서 할매가 못 들어온다.<br />
-              어두컴컴한 지하에는 <strong>열쇠 2</strong>와 <strong>물통</strong>, 그리고 탈출할 차가 있다."
+              "문이 열리면 잠든 발소리가 깨어난다.<br /><br />
+              거울의 서리, 흐르는 물가, 빛 없는 방을 살펴라.<br />
+              불을 켜면 어둠 위에서 눈이 떨어진다."
             </p>
           </div>
           <form method="dialog" class="dialog-actions">
             <button type="submit" value="close" class="btn-primary" autofocus>
-              메모 덮기
+              덮기
             </button>
           </form>
         </div>
       </dialog>
 
-      <!-- 1F Granny Bedroom Electric Blanket Thermostat Modal (Native <dialog>) -->
+      <!-- Prison 3-Digit Security Keypad Modal -->
+      <dialog id="keypad-dialog" aria-labelledby="keypad-title">
+        <div class="dialog-card keypad-card">
+          <h1 id="keypad-title">감옥 보안 키패드</h1>
+          <div class="keypad-sketch" aria-label="비밀번호 순서 단서: 거울, 수도꼭지, 거미">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <rect x="5" y="3" width="14" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M8 7l8 9" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+            <span aria-hidden="true">→</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path fill="currentColor" d="M4 8h10v3h3V8h3v5h-6v3h-2v-3H4zm12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/>
+            </svg>
+            <span aria-hidden="true">→</span>
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" fill="currentColor"/>
+              <path stroke="currentColor" stroke-width="1.6" d="M8 10 3 6M8 12H2M8 14l-5 4M16 10l5-4M16 12h6M16 14l5 4"/>
+            </svg>
+          </div>
+          <div id="keypad-display" class="keypad-display">_ _ _</div>
+          <p id="keypad-status" class="keypad-status" aria-live="polite"></p>
+          <div id="keypad-grid" class="keypad-grid">
+            <button type="button" class="kp-btn" data-digit="1">1</button>
+            <button type="button" class="kp-btn" data-digit="2">2</button>
+            <button type="button" class="kp-btn" data-digit="3">3</button>
+            <button type="button" class="kp-btn" data-digit="4">4</button>
+            <button type="button" class="kp-btn" data-digit="5">5</button>
+            <button type="button" class="kp-btn" data-digit="6">6</button>
+            <button type="button" class="kp-btn" data-digit="7">7</button>
+            <button type="button" class="kp-btn" data-digit="8">8</button>
+            <button type="button" class="kp-btn" data-digit="9">9</button>
+            <button type="button" id="btn-keypad-clear" class="kp-btn kp-action">지우기</button>
+            <button type="button" class="kp-btn" data-digit="0">0</button>
+            <button type="button" id="btn-keypad-submit" class="kp-btn kp-confirm">확인</button>
+          </div>
+          <form method="dialog" class="dialog-actions">
+            <button type="submit" value="cancel" class="btn-secondary">닫기</button>
+          </form>
+        </div>
+      </dialog>
+
+      <!-- Thermostat Dialog -->
       <dialog id="thermostat-dialog" aria-labelledby="thermostat-title">
         <div class="dialog-card thermostat-card">
-          <h1 id="thermostat-title">할머니 침실 전기장판 조절기</h1>
+          <h1 id="thermostat-title">전기장판 온도 조절</h1>
           <div class="dialog-body">
-            <p class="thermostat-hint">
-              목표 온도인 <strong>69°C</strong>에 맞추면 45초간 방이 뜨거워져 할머니가 들어오지 못합니다.
-            </p>
             <div class="thermostat-readout" id="thermostat-readout">36°C</div>
             <div class="thermostat-controls">
               <button
                 id="btn-temp-down"
                 type="button"
                 class="btn-step"
-                aria-label="온도 1도 내리기"
+                aria-label="온도 내리기"
               >
                 −1°C
               </button>
@@ -372,13 +376,13 @@
                 min="30"
                 max="80"
                 value="36"
-                aria-label="전기장판 온도 조절 슬라이더"
+                aria-label="온도 조절"
               />
               <button
                 id="btn-temp-up"
                 type="button"
                 class="btn-step"
-                aria-label="온도 1도 올리기"
+                aria-label="온도 올리기"
               >
                 +1°C
               </button>
@@ -386,12 +390,10 @@
           </div>
           <div class="dialog-actions thermostat-actions">
             <form method="dialog">
-              <button type="submit" value="cancel" class="btn-secondary">
-                닫기
-              </button>
+              <button type="submit" value="cancel" class="btn-secondary">닫기</button>
             </form>
             <button id="btn-temp-apply" type="button" class="btn-primary" autofocus>
-              온도 맞추기
+              설정
             </button>
           </div>
         </div>

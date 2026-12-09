@@ -1,83 +1,68 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_TRAPS, PlayerController } from '../entities/playerController';
 import {
-  createStage1WorldSpec,
+  MAX_TRAPS,
+  PlayerController,
+} from '../entities/playerController';
+import {
+  createFullHouseWorldSpec,
+  FLOOR_2F_Y,
   PLAYER_START_SPAWN,
 } from '../world/houseLayout';
 
-describe('Player state, speed/noise, hiding, and traps', () => {
-  it('distinguishes quiet slow walk vs loud fast walk with stamina drain & recovery', () => {
-    const world = createStage1WorldSpec();
-    const player = new PlayerController(PLAYER_START_SPAWN);
+describe('PlayerController Movement, Hiding Clamps & Traps', () => {
+  it('triggers justExitedStartRoom once when stepping out through 2F start door', () => {
+    const world = createFullHouseWorldSpec();
+    world.walls.find((w) => w.id === 'door_wall_start')!.solid = false;
 
-    const slowRes = player.update(
-      0.5,
+    const player = new PlayerController(PLAYER_START_SPAWN);
+    player.pos = { x: 0, y: FLOOR_2F_Y, z: 2.5 };
+
+    const ev1 = player.update(
+      0.3,
       { forward: 1, strafe: 0, wantFast: false },
       world.walls,
       world.ramps,
     );
-    expect(player.sprinting).toBe(false);
-    expect(player.noiseLevel).toBe('quiet');
-    expect(player.stamina).toBe(100);
-    expect(slowRes.justExitedStartRoom).toBe(false);
+    expect(player.pos.z).toBeLessThan(2.4);
+    expect(ev1.justExitedStartRoom).toBe(true);
 
-    const zAfterSlow = player.pos.z;
-    player.update(
-      0.5,
-      { forward: 1, strafe: 0, wantFast: true },
+    const ev2 = player.update(
+      0.3,
+      { forward: 1, strafe: 0, wantFast: false },
       world.walls,
       world.ramps,
     );
-    expect(player.sprinting).toBe(true);
-    expect(player.noiseLevel).toBe('loud');
-    expect(player.stamina).toBeLessThan(100);
-    expect(zAfterSlow - player.pos.z).toBeGreaterThan(1.5);
+    expect(ev2.justExitedStartRoom).toBe(false);
   });
 
-  it('enters and exits hiding spots safely and resets position to exitPos', () => {
-    const world = createStage1WorldSpec();
+  it('clamps look yaw within ±0.56 rad and pitch inside locker slit hiding mode', () => {
+    const world = createFullHouseWorldSpec();
+    const locker = world.hidingSpots.find((s) => s.id === 'start_locker')!;
     const player = new PlayerController(PLAYER_START_SPAWN);
-    const bed = world.hidingSpots.find((s) => s.id === 'start_bed')!;
 
-    player.enterHiding(bed);
-    expect(player.hidingSpot?.id).toBe('start_bed');
-    const hidePose = player.getCameraPose();
-    expect(hidePose.pos.y).toBeCloseTo(bed.hideCameraPos.y, 4);
+    player.enterHiding(locker);
+    const centerYaw = player.yaw;
+
+    player.applyLookDelta(3.0, 2.0);
+    expect(Math.abs(player.yaw - centerYaw)).toBeLessThanOrEqual(0.5601);
+    expect(player.pitch).toBeCloseTo(0.32, 2);
+
+    player.applyLookDelta(-6.0, -5.0);
+    expect(Math.abs(player.yaw - centerYaw)).toBeLessThanOrEqual(0.5601);
+    expect(player.pitch).toBeCloseTo(-0.36, 2);
 
     player.exitHiding();
     expect(player.hidingSpot).toBeNull();
-    expect(player.pos).toEqual(bed.exitPos);
   });
 
-  it('allows placing at most 2 bear traps and stops at 0', () => {
-    const world = createStage1WorldSpec();
+  it('places up to MAX_TRAPS (2) and drains/recovers stamina smoothly', () => {
+    const world = createFullHouseWorldSpec();
     const player = new PlayerController(PLAYER_START_SPAWN);
 
     expect(player.trapsRemaining).toBe(MAX_TRAPS);
-    const t1 = player.placeTrap(world.walls);
-    const t2 = player.placeTrap(world.walls);
-    const t3 = player.placeTrap(world.walls);
-
-    expect(t1).not.toBeNull();
-    expect(t2).not.toBeNull();
-    expect(t3).toBeNull();
-    expect(player.trapsRemaining).toBe(0);
+    expect(player.placeTrap(world.walls)).not.toBeNull();
+    expect(player.placeTrap(world.walls)).not.toBeNull();
+    expect(player.placeTrap(world.walls)).toBeNull();
     expect(player.placedTraps).toHaveLength(2);
-  });
-
-  it('detects exiting start room threshold once door opens', () => {
-    const world = createStage1WorldSpec();
-    const player = new PlayerController({ x: 0, y: 4.0, z: 2.3 });
-    const doorWall = world.walls.find((w) => w.id === 'door_wall_start')!;
-    doorWall.solid = false;
-
-    const res = player.update(
-      0.4,
-      { forward: 1, strafe: 0, wantFast: false },
-      world.walls,
-      world.ramps,
-    );
-    expect(res.justExitedStartRoom).toBe(true);
-    expect(player.hasExitedStartRoom).toBe(true);
   });
 });

@@ -34,7 +34,7 @@ export type GamePhase =
   | 'ENDING_1'
   | 'ENDING_2';
 
-export type HidingType = 'bed' | 'locker' | 'bathtub';
+export type HidingType = 'bed' | 'locker' | 'tub';
 
 export type NoiseLevel = 'quiet' | 'medium' | 'loud';
 
@@ -97,9 +97,9 @@ export type InteractableKind =
   | 'hide'
   | 'note'
   | 'dresser'
-  | 'prison_button'
+  | 'prison_keypad'
   | 'vase'
-  | 'bathtub'
+  | 'bathtub_trap'
   | 'kitchen_knife'
   | 'kitchen_sink'
   | 'electric_blanket'
@@ -109,6 +109,7 @@ export type InteractableKind =
   | 'lockbox'
   | 'car_ignition'
   | 'car_trunk'
+  | 'recover_needle'
   | 'pickup';
 
 export interface InteractableTarget {
@@ -149,7 +150,6 @@ export interface CustomAssetManifest {
 
 export interface HudSnapshot {
   day: number;
-  floorLabel: string;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -159,11 +159,14 @@ export interface HudSnapshot {
   noiseLevel: NoiseLevel;
   heldItem: ItemId | null;
   heldItemLabel: string | null;
+  hasHeldItem: boolean;
+  throwCharge: number;
   trapsRemaining: number;
   maxTraps: number;
   heatTimerSec: number;
   grannyTrapSec: number;
   grannyStunSec: number;
+  needleCooldownSec: number;
   grannyDanger: number;
   canFireNeedle: boolean;
   inBloodyBathroom: boolean;

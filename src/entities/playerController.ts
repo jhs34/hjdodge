@@ -48,6 +48,7 @@ export class PlayerController {
   public placedTraps: PlacedTrap[] = [];
 
   public hidingSpot: HidingSpot | null = null;
+  private hideBaseYaw = 0;
   public hasExitedStartRoom = false;
 
   public headBobPhase = 0;
@@ -62,14 +63,23 @@ export class PlayerController {
     this.yaw = 0;
     this.pitch = 0;
     this.hidingSpot = null;
+    this.hideBaseYaw = 0;
     this.headBobPhase = 0;
     this.stepAccumulator = 0;
   }
 
   public applyLookDelta(deltaYaw: number, deltaPitch: number): void {
+    if (this.hidingSpot) {
+      let relYaw = this.yaw + deltaYaw - this.hideBaseYaw;
+      while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+      while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+      const clampedYaw = Math.max(-0.56, Math.min(0.56, relYaw));
+      this.yaw = this.hideBaseYaw + clampedYaw;
+      this.pitch = Math.max(-0.36, Math.min(0.32, this.pitch + deltaPitch));
+      return;
+    }
     this.yaw += deltaYaw;
-    const maxPitch = this.hidingSpot ? 0.45 : 1.25;
-    this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch + deltaPitch));
+    this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch + deltaPitch));
   }
 
   public enterHiding(spot: HidingSpot): void {
@@ -78,7 +88,8 @@ export class PlayerController {
     this.noiseLevel = 'quiet';
     const dx = spot.hideLookTarget.x - spot.hideCameraPos.x;
     const dz = spot.hideLookTarget.z - spot.hideCameraPos.z;
-    this.yaw = Math.atan2(-dx, -dz);
+    this.hideBaseYaw = Math.atan2(-dx, -dz);
+    this.yaw = this.hideBaseYaw;
     this.pitch = 0;
   }
 
@@ -217,7 +228,7 @@ export class PlayerController {
     }
 
     let justExitedStartRoom = false;
-    if (!this.hasExitedStartRoom && this.pos.z < 1.65 && this.pos.y >= 3.5) {
+    if (!this.hasExitedStartRoom && this.pos.z < 2.4 && this.pos.y >= 3.5) {
       this.hasExitedStartRoom = true;
       justExitedStartRoom = true;
     }

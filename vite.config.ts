@@ -1,14 +1,18 @@
 import { defineConfig } from 'vite';
 
-const base =
-  process.env.VITE_BASE ??
-  (process.env.GITHUB_ACTIONS ? '/hjdodge/' : './');
-
 export default defineConfig({
-  base,
+  base: process.env.VITE_BASE || './',
   build: {
-    target: 'es2022',
-    outDir: 'dist',
-    sourcemap: false,
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) {
+            return 'three-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

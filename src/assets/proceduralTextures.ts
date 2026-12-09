@@ -480,12 +480,14 @@ export class AnimatedTvStatic {
   public readonly canvas: HTMLCanvasElement;
   public readonly texture: THREE.CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly imgData: ImageData;
   private photoImage: HTMLImageElement | null = null;
   private active = false;
   private timer = 0;
 
   constructor() {
     [this.canvas, this.ctx] = makeCanvas(128, 96);
+    this.imgData = this.ctx.createImageData(128, 96);
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.drawOff();
@@ -514,8 +516,7 @@ export class AnimatedTvStatic {
     if (this.timer < 0.06) return;
     this.timer = 0;
 
-    const imgData = this.ctx.createImageData(128, 96);
-    const data = imgData.data;
+    const data = this.imgData.data;
     for (let i = 0; i < data.length; i += 4) {
       const v = Math.floor(Math.random() * 215);
       data[i] = v;
@@ -523,7 +524,7 @@ export class AnimatedTvStatic {
       data[i + 2] = Math.min(255, v + 12);
       data[i + 3] = 255;
     }
-    this.ctx.putImageData(imgData, 0, 0);
+    this.ctx.putImageData(this.imgData, 0, 0);
 
     // Occasional VHS horizontal tear bar
     this.ctx.fillStyle = 'rgba(220, 235, 240, 0.45)';
@@ -1144,8 +1145,8 @@ export function createSubtleHintTexture(lines: string[]): THREE.CanvasTexture {
   return configureTexture(canvas, 1, 1);
 }
 
-export function createHouseTextures(): HouseTextureSet {
-  return {
+export function createHouseTextures(maxAnisotropy = 1): HouseTextureSet {
+  const set: HouseTextureSet = {
     woodFloor: createWoodFloorTexture(),
     wallpaper: createWallpaperTexture(),
     ceiling: createCeilingTexture(),
@@ -1163,4 +1164,12 @@ export function createHouseTextures(): HouseTextureSet {
     garageShutter: createGarageShutterTexture(),
     portraitFallback: createPortraitFallbackTexture(),
   };
+  if (maxAnisotropy > 1) {
+    const aniso = Math.min(8, maxAnisotropy);
+    for (const tex of Object.values(set)) {
+      tex.anisotropy = aniso;
+      tex.needsUpdate = true;
+    }
+  }
+  return set;
 }

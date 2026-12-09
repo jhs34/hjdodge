@@ -43,7 +43,6 @@ export class PlayerController {
   public sprinting = false;
   public noiseLevel: NoiseLevel = 'quiet';
 
-  public heldItem: string | null = null;
   public trapsRemaining = MAX_TRAPS;
   public placedTraps: PlacedTrap[] = [];
 

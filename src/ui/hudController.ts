@@ -1,3 +1,9 @@
+import {
+  DEFAULT_GAME_SETTINGS,
+  loadEndingsProgress,
+  type EndingsProgress,
+  type GameSettings,
+} from '../game/settingsStore';
 import type { HudSnapshot } from '../types/game';
 
 export interface HudCallbacks {
@@ -11,407 +17,705 @@ export interface HudCallbacks {
   onUseItemClick: () => void;
   onMenuOpen: () => void;
   onDialogClose: () => void;
+  onReturnToTitle?: () => void;
+  onSettingsChange?: (settings: GameSettings) => void;
 }
 
-const HEART_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21.35 10.55 20.03C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>';
+function getEl<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing HUD DOM element: #${id}`);
+  }
+  return el as T;
+}
+
+function formatSecondsMMSS(totalSec: number): string {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function isIosNonStandalone(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true;
+  return !standalone;
+}
 
 export class HudController {
-  public readonly canvasHost = document.getElementById(
-    'canvas-host',
-  ) as HTMLElement;
-  public readonly hudRoot = document.getElementById('hud') as HTMLElement;
-  public readonly joystickZone = document.getElementById(
-    'joystick-zone',
-  ) as HTMLElement;
-  public readonly joystickKnob = document.getElementById(
-    'joystick-knob',
-  ) as HTMLElement;
-  public readonly titleScreen = document.getElementById(
-    'title-screen',
-  ) as HTMLElement;
-  public readonly dayCurtain = document.getElementById(
-    'day-curtain',
-  ) as HTMLElement;
+  public readonly canvasHost: HTMLElement;
+  public readonly hudRoot: HTMLElement;
+  public readonly joystickZone: HTMLElement;
+  public readonly joystickKnob: HTMLElement;
+  public readonly dayCurtain: HTMLElement;
+  public readonly titleScreen: HTMLElement;
 
-  private readonly gameoverScreen = document.getElementById(
-    'gameover-screen',
-  ) as HTMLElement;
-  private readonly gameoverReason = document.getElementById(
-    'gameover-reason',
-  ) as HTMLElement;
-  private readonly endingScreen = document.getElementById(
-    'ending-screen',
-  ) as HTMLElement;
-  private readonly endingEyebrow = document.getElementById(
-    'ending-eyebrow',
-  ) as HTMLElement;
-  private readonly endingTitle = document.getElementById(
-    'ending-title',
-  ) as HTMLElement;
-  private readonly endingImg = document.getElementById(
-    'ending-img',
-  ) as HTMLImageElement;
-  private readonly endingDesc = document.getElementById(
-    'ending-desc',
-  ) as HTMLElement;
-  private readonly cutsceneCaption = document.getElementById(
-    'cutscene-caption',
-  ) as HTMLElement;
+  private readonly gameoverScreen: HTMLElement;
+  private readonly endingScreen: HTMLElement;
 
-  private readonly dayCurtainLabel = document.getElementById(
-    'day-curtain-label',
-  ) as HTMLElement;
-  private readonly dayCurtainSub = document.getElementById(
-    'day-curtain-sub',
-  ) as HTMLElement;
+  private readonly badgeEnding1: HTMLElement;
+  private readonly badgeEnding2: HTMLElement;
+  private readonly iosFsHintTitle: HTMLElement;
 
-  private readonly dayBadge = document.getElementById(
-    'day-badge',
-  ) as HTMLElement;
-  private readonly hpBar = document.getElementById('hp-bar') as HTMLElement;
-  private readonly staminaFill = document.getElementById(
-    'stamina-fill',
-  ) as HTMLElement;
-  private readonly noiseIndicator = document.getElementById(
-    'noise-indicator',
-  ) as HTMLElement;
-  private readonly heatPill = document.getElementById(
-    'heat-pill',
-  ) as HTMLElement;
-  private readonly grannyStatusPill = document.getElementById(
-    'granny-status-pill',
-  ) as HTMLElement;
+  private readonly dayTitle: HTMLElement;
+  private readonly daySub: HTMLElement;
+  private readonly dayText: HTMLElement;
+  private readonly timerText: HTMLElement;
 
-  private readonly heldItemName = document.getElementById(
-    'held-item-name',
-  ) as HTMLElement;
-  private readonly btnUseItem = document.getElementById(
-    'btn-use-item',
-  ) as HTMLButtonElement;
-  private readonly needleLabel = document.getElementById(
-    'needle-label',
-  ) as HTMLElement;
-  private readonly btnDrop = document.getElementById(
-    'btn-drop',
-  ) as HTMLButtonElement;
-  private readonly dropChargeBar = document.getElementById(
-    'drop-charge-bar',
-  ) as HTMLElement;
-  private readonly dropLabel = document.getElementById(
-    'drop-label',
-  ) as HTMLElement;
+  private readonly hearts: HTMLElement[];
+  private readonly trapCountEl: HTMLElement;
+  private readonly trapBadgeEl: HTMLElement;
+  private readonly needleCdPill: HTMLElement;
+  private readonly needleCdValue: HTMLElement;
+  private readonly hidingPill: HTMLElement;
+  private readonly heatPill: HTMLElement;
+  private readonly heatSec: HTMLElement;
+  private readonly stunPill: HTMLElement;
+  private readonly stunSec: HTMLElement;
+  private readonly heldSlot: HTMLElement;
+  private readonly heldDot: HTMLElement;
+  private readonly heldLabel: HTMLElement;
+  private readonly staminaFill: HTMLElement;
+  private readonly dangerVignette: HTMLElement;
+  private readonly bloodOverlay: HTMLElement;
+  private readonly jumpscareOverlay: HTMLElement;
+  private readonly jumpscareImg: HTMLImageElement;
+  private readonly crosshair: HTMLElement;
+  private readonly throwBar: HTMLElement;
+  private readonly throwFill: HTMLElement;
+  private readonly toastEl: HTMLElement;
+  private readonly cutsceneBanner: HTMLElement;
+  private readonly cutsceneCaption: HTMLElement;
 
-  private readonly crosshair = document.getElementById(
-    'crosshair',
-  ) as HTMLElement;
-  private readonly interactPrompt = document.getElementById(
-    'interact-prompt',
-  ) as HTMLElement;
-  private readonly toastBanner = document.getElementById(
-    'toast-banner',
-  ) as HTMLElement;
+  private readonly btnStart: HTMLButtonElement;
+  private readonly btnMenu: HTMLButtonElement;
+  private readonly btnSprint: HTMLButtonElement;
+  private readonly btnInteract: HTMLButtonElement;
+  private readonly interactLabel: HTMLElement;
+  private readonly btnUseItem: HTMLButtonElement;
+  private readonly btnDrop: HTMLButtonElement;
+  private readonly btnTrap: HTMLButtonElement;
+  private readonly btnHideExit: HTMLButtonElement;
+  private readonly btnRetryGameover: HTMLButtonElement;
+  private readonly btnGameoverTitle: HTMLButtonElement;
+  private readonly btnPlayAgain: HTMLButtonElement;
+  private readonly btnEndingTitle: HTMLButtonElement;
 
-  private readonly btnSprint = document.getElementById(
-    'btn-sprint',
-  ) as HTMLButtonElement;
-  private readonly sprintLabel = document.getElementById(
-    'sprint-label',
-  ) as HTMLElement;
-  private readonly btnTrap = document.getElementById(
-    'btn-trap',
-  ) as HTMLButtonElement;
-  private readonly trapLabel = document.getElementById(
-    'trap-label',
-  ) as HTMLElement;
-  private readonly btnInteract = document.getElementById(
-    'btn-interact',
-  ) as HTMLButtonElement;
-  private readonly interactLabel = document.getElementById(
-    'interact-label',
-  ) as HTMLElement;
+  private readonly pauseDialog: HTMLDialogElement;
+  private readonly btnResume: HTMLButtonElement;
+  private readonly btnFullscreenToggle: HTMLButtonElement;
+  private readonly pauseIosFsHint: HTMLElement;
+  private readonly btnMuteToggle: HTMLButtonElement;
+  private readonly sliderVolume: HTMLInputElement;
+  private readonly valVolume: HTMLElement;
+  private readonly sliderSensitivity: HTMLInputElement;
+  private readonly valSensitivity: HTMLElement;
+  private readonly btnRestartRun: HTMLButtonElement;
+  private readonly btnBackTitle: HTMLButtonElement;
 
-  private readonly analogOverlay = document.getElementById(
-    'analog-overlay',
-  ) as HTMLElement;
-  private readonly dangerVignette = document.getElementById(
-    'danger-vignette',
-  ) as HTMLElement;
-  private readonly damageFlash = document.getElementById(
-    'damage-flash',
-  ) as HTMLElement;
-  private readonly hideOverlay = document.getElementById(
-    'hide-overlay',
-  ) as HTMLElement;
-  private readonly jumpscareOverlay = document.getElementById(
-    'jumpscare-overlay',
-  ) as HTMLElement;
-  private readonly jumpscareImg = document.getElementById(
-    'jumpscare-img',
-  ) as HTMLImageElement;
+  private readonly noteDialog: HTMLDialogElement;
+  private readonly keypadDialog: HTMLDialogElement;
+  private readonly thermostatDialog: HTMLDialogElement;
 
-  private readonly controlsDialog = document.getElementById(
-    'controls-dialog',
-  ) as HTMLDialogElement;
-  private readonly noteDialog = document.getElementById(
-    'note-dialog',
-  ) as HTMLDialogElement;
+  private readonly gameoverReason: HTMLElement;
+  private readonly gameoverStats: HTMLElement;
+  private readonly endingBadge: HTMLElement;
+  private readonly endingTitle: HTMLElement;
+  private readonly endingImage: HTMLImageElement;
+  private readonly endingSummary: HTMLElement;
+  private readonly endingStats: HTMLElement;
 
-  private readonly iosFullscreenHint = document.getElementById(
-    'ios-fullscreen-hint',
-  ) as HTMLElement | null;
-
-  private readonly callbacks: HudCallbacks;
-  private heartElements: HTMLSpanElement[] = [];
   private toastTimer: number | null = null;
-  private flashTimer: number | null = null;
+  private dayCurtainHideTimer: number | null = null;
+  private hitmarkerTimer: number | null = null;
+  private damageFlashTimer: number | null = null;
+  private pickupPopTimer: number | null = null;
+  private lastHeldItemId: string | null = null;
+  private dropHoldActive = false;
   private dropPointerId: number | null = null;
+  private isDayCurtainOpaque = false;
 
-  constructor(callbacks: HudCallbacks) {
-    this.callbacks = callbacks;
-    this.initHpHearts(3);
-    this.bindAntiZoomGuards();
+  private currentSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
+  private pauseClosing = false;
+  private noteClosing = false;
+
+  constructor(private readonly callbacks: HudCallbacks) {
+    this.canvasHost = getEl('canvas-host');
+    this.hudRoot = getEl('hud');
+    this.joystickZone = getEl('joystick-zone');
+    this.joystickKnob = getEl('joystick-knob');
+    this.dayCurtain = getEl('day-curtain');
+
+    this.titleScreen = getEl('title-screen');
+    this.gameoverScreen = getEl('gameover-screen');
+    this.endingScreen = getEl('ending-screen');
+
+    this.badgeEnding1 = getEl('badge-ending-1');
+    this.badgeEnding2 = getEl('badge-ending-2');
+    this.iosFsHintTitle = getEl('ios-fullscreen-hint');
+
+    this.dayTitle = getEl('day-title');
+    this.daySub = getEl('day-sub');
+    this.dayText = getEl('day-text');
+    this.timerText = getEl('timer-text');
+
+    this.hearts = Array.from(document.querySelectorAll('#hearts-row .heart'));
+    this.trapCountEl = getEl('trap-count');
+    this.trapBadgeEl = getEl('btn-trap-badge');
+    this.needleCdPill = getEl('needle-cooldown-pill');
+    this.needleCdValue = getEl('needle-cd-value');
+    this.hidingPill = getEl('hiding-pill');
+    this.heatPill = getEl('heat-pill');
+    this.heatSec = getEl('heat-sec');
+    this.stunPill = getEl('stun-pill');
+    this.stunSec = getEl('stun-sec');
+    this.heldSlot = getEl('held-item-slot');
+    this.heldDot = getEl('held-item-dot');
+    this.heldLabel = getEl('held-item-label');
+    this.staminaFill = getEl('stamina-fill');
+    this.dangerVignette = getEl('danger-vignette');
+    this.bloodOverlay = getEl('blood-bath-overlay');
+    this.jumpscareOverlay = getEl('jumpscare-overlay');
+    this.jumpscareImg = getEl('jumpscare-img');
+    this.crosshair = getEl('crosshair');
+    this.throwBar = getEl('throw-reticle-bar');
+    this.throwFill = getEl('throw-reticle-fill');
+    this.toastEl = getEl('toast');
+    this.cutsceneBanner = getEl('cutscene-banner');
+    this.cutsceneCaption = getEl('cutscene-caption');
+
+    this.btnStart = getEl('btn-start');
+    this.btnMenu = getEl('btn-menu');
+    this.btnSprint = getEl('btn-sprint');
+    this.btnInteract = getEl('btn-interact');
+    this.interactLabel = getEl('interact-label');
+    this.btnUseItem = getEl('btn-use-item');
+    this.btnDrop = getEl('btn-drop');
+    this.btnTrap = getEl('btn-trap');
+    this.btnHideExit = getEl('btn-hide-exit');
+    this.btnRetryGameover = getEl('btn-retry-gameover');
+    this.btnGameoverTitle = getEl('btn-gameover-title');
+    this.btnPlayAgain = getEl('btn-play-again');
+    this.btnEndingTitle = getEl('btn-ending-title');
+
+    this.pauseDialog = getEl('pause-dialog');
+    this.btnResume = getEl('btn-resume');
+    this.btnFullscreenToggle = getEl('btn-fullscreen-toggle');
+    this.pauseIosFsHint = getEl('pause-ios-fs-hint');
+    this.btnMuteToggle = getEl('btn-mute-toggle');
+    this.sliderVolume = getEl('slider-volume');
+    this.valVolume = getEl('val-volume');
+    this.sliderSensitivity = getEl('slider-sensitivity');
+    this.valSensitivity = getEl('val-sensitivity');
+    this.btnRestartRun = getEl('btn-restart-run');
+    this.btnBackTitle = getEl('btn-back-title');
+
+    this.noteDialog = getEl('note-dialog');
+    this.keypadDialog = getEl('keypad-dialog');
+    this.thermostatDialog = getEl('thermostat-dialog');
+
+    this.gameoverReason = getEl('gameover-reason');
+    this.gameoverStats = getEl('gameover-stats');
+    this.endingBadge = getEl('ending-badge');
+    this.endingTitle = getEl('ending-title');
+    this.endingImage = getEl('ending-image');
+    this.endingSummary = getEl('ending-summary');
+    this.endingStats = getEl('ending-stats');
+
     this.bindEvents();
+    this.bindAntiZoomGuards();
+    this.syncFullscreenUi();
+    this.updateEndingsProgress(loadEndingsProgress());
+  }
+
+  private bindEvents(): void {
+    this.btnStart.addEventListener('click', () => {
+      void this.requestFullscreenLandscapeIfMobile();
+      this.callbacks.onStartGame();
+    });
+    this.btnRetryGameover.addEventListener('click', () => {
+      void this.requestFullscreenLandscapeIfMobile();
+      this.callbacks.onRestartGame();
+    });
+    this.btnPlayAgain.addEventListener('click', () => {
+      void this.requestFullscreenLandscapeIfMobile();
+      this.callbacks.onRestartGame();
+    });
+    this.btnGameoverTitle.addEventListener('click', () => {
+      this.callbacks.onReturnToTitle?.();
+    });
+    this.btnEndingTitle.addEventListener('click', () => {
+      this.callbacks.onReturnToTitle?.();
+    });
+
+    this.btnInteract.addEventListener('click', () => {
+      this.callbacks.onInteractClick();
+    });
+    this.btnHideExit.addEventListener('click', () => {
+      this.callbacks.onInteractClick();
+    });
+    this.btnSprint.addEventListener('click', () => {
+      this.callbacks.onSprintToggleClick();
+    });
+    this.btnTrap.addEventListener('click', () => {
+      this.callbacks.onTrapClick();
+    });
+    this.btnUseItem.addEventListener('click', () => {
+      this.callbacks.onUseItemClick();
+    });
+
+    this.btnDrop.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      this.dropHoldActive = true;
+      this.dropPointerId = e.pointerId;
+      this.btnDrop.setPointerCapture?.(e.pointerId);
+      this.callbacks.onDropHoldStart();
+    });
+    const endDrop = (e: PointerEvent) => {
+      if (!this.dropHoldActive) return;
+      if (this.dropPointerId !== null && e.pointerId !== this.dropPointerId) return;
+      this.dropHoldActive = false;
+      this.dropPointerId = null;
+      this.callbacks.onDropHoldEnd();
+    };
+    this.btnDrop.addEventListener('pointerup', endDrop);
+    this.btnDrop.addEventListener('pointercancel', endDrop);
+    this.btnDrop.addEventListener('lostpointercapture', endDrop);
+    this.btnDrop.addEventListener('click', (e) => {
+      if (e.detail === 0) {
+        this.callbacks.onDropHoldStart();
+        this.callbacks.onDropHoldEnd();
+      }
+    });
+
+    this.btnMenu.addEventListener('click', () => {
+      this.openPauseMenu();
+    });
+
+    this.btnResume.addEventListener('click', () => {
+      this.closePauseMenu();
+    });
+
+    this.btnRestartRun.addEventListener('click', () => {
+      this.closePauseMenu(true);
+      this.callbacks.onRestartGame();
+    });
+
+    this.btnBackTitle.addEventListener('click', () => {
+      this.closePauseMenu(true);
+      this.callbacks.onReturnToTitle?.();
+    });
+
+    this.btnFullscreenToggle.addEventListener('click', () => {
+      void this.toggleFullscreen();
+    });
+
+    this.btnMuteToggle.addEventListener('click', () => {
+      this.currentSettings = {
+        ...this.currentSettings,
+        muted: !this.currentSettings.muted,
+      };
+      this.syncSettings(this.currentSettings);
+      this.callbacks.onSettingsChange?.({ ...this.currentSettings });
+    });
+
+    this.sliderVolume.addEventListener('input', () => {
+      const vol = Math.max(0, Math.min(1, Number(this.sliderVolume.value) / 100));
+      this.currentSettings = {
+        ...this.currentSettings,
+        volume: vol,
+        muted: vol <= 0,
+      };
+      this.syncSettings(this.currentSettings);
+      this.callbacks.onSettingsChange?.({ ...this.currentSettings });
+    });
+
+    this.sliderSensitivity.addEventListener('input', () => {
+      const sens = Math.max(
+        0.5,
+        Math.min(2.0, Number(this.sliderSensitivity.value) / 100),
+      );
+      this.currentSettings = {
+        ...this.currentSettings,
+        sensitivity: sens,
+      };
+      this.syncSettings(this.currentSettings);
+      this.callbacks.onSettingsChange?.({ ...this.currentSettings });
+    });
+
+    // Dialog animations & Safari fallback for closedby="any"
+    this.pauseDialog.addEventListener('click', (e) => {
+      if (
+        e.target === this.pauseDialog &&
+        !('closedBy' in HTMLDialogElement.prototype)
+      ) {
+        this.closePauseMenu();
+      }
+    });
+    this.pauseDialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.closePauseMenu();
+    });
+    this.pauseDialog.addEventListener('close', () => {
+      this.pauseDialog.removeAttribute('data-closing');
+      this.pauseClosing = false;
+      this.callbacks.onDialogClose();
+    });
+
+    this.noteDialog.addEventListener('click', (e) => {
+      if (
+        e.target === this.noteDialog &&
+        !('closedBy' in HTMLDialogElement.prototype)
+      ) {
+        this.closeNoteDialog();
+      }
+    });
+    this.noteDialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.closeNoteDialog();
+    });
+    this.noteDialog.addEventListener('close', () => {
+      this.noteDialog.removeAttribute('data-closing');
+      this.noteClosing = false;
+      this.callbacks.onDialogClose();
+    });
+
+    document.addEventListener('fullscreenchange', () => this.syncFullscreenUi());
+    document.addEventListener('webkitfullscreenchange', () =>
+      this.syncFullscreenUi(),
+    );
   }
 
   private bindAntiZoomGuards(): void {
-    const prevent = (e: Event) => {
-      e.preventDefault();
-    };
-    document.addEventListener('gesturestart', prevent, { passive: false });
-    document.addEventListener('gesturechange', prevent, { passive: false });
-    document.addEventListener('gestureend', prevent, { passive: false });
-    document.addEventListener('dblclick', prevent, { passive: false });
-
     let lastTouchEnd = 0;
     document.addEventListener(
       'touchend',
       (e) => {
-        const now = Date.now();
-        if (
-          now - lastTouchEnd <= 320 &&
-          !(e.target instanceof HTMLInputElement)
-        ) {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, input, label, select, summary, a')) {
+          lastTouchEnd = performance.now();
+          return;
+        }
+        const now = performance.now();
+        if (now - lastTouchEnd < 320) {
           e.preventDefault();
         }
         lastTouchEnd = now;
       },
       { passive: false },
     );
+
+    const blockGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    document.addEventListener('gesturestart', blockGesture, { passive: false });
+    document.addEventListener('gesturechange', blockGesture, { passive: false });
+    document.addEventListener('gestureend', blockGesture, { passive: false });
   }
 
-  private initHpHearts(count: number): void {
-    this.hpBar.innerHTML = '';
-    this.heartElements = [];
-    for (let i = 0; i < count; i++) {
-      const span = document.createElement('span');
-      span.className = 'hp-heart';
-      span.innerHTML = HEART_SVG;
-      this.hpBar.appendChild(span);
-      this.heartElements.push(span);
+  private getFullscreenElement(): Element | null {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+    };
+    return document.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+  }
+
+  private syncFullscreenUi(): void {
+    const iosBanner = isIosNonStandalone();
+    this.iosFsHintTitle.hidden = !iosBanner;
+    this.pauseIosFsHint.hidden = !iosBanner;
+
+    const fsSupported = Boolean(
+      document.documentElement.requestFullscreen ||
+        (document.documentElement as HTMLElement & { webkitRequestFullscreen?: unknown })
+          .webkitRequestFullscreen,
+    );
+    const active = Boolean(this.getFullscreenElement());
+
+    if (iosBanner && !fsSupported) {
+      this.btnFullscreenToggle.textContent = '홈 화면 안내';
+      this.btnFullscreenToggle.setAttribute('aria-pressed', 'false');
+    } else if (!fsSupported) {
+      this.btnFullscreenToggle.textContent = '미지원';
+      this.btnFullscreenToggle.disabled = true;
+    } else {
+      this.btnFullscreenToggle.disabled = false;
+      this.btnFullscreenToggle.textContent = active ? '끄기 (전체화면 중)' : '켜기';
+      this.btnFullscreenToggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+      this.btnFullscreenToggle.classList.toggle('is-active', active);
     }
   }
 
-  private requestFullscreenLandscape(): void {
+  public async requestFullscreenLandscapeIfMobile(): Promise<void> {
     const isMobileOrTouch =
       navigator.maxTouchPoints > 0 ||
-      window.matchMedia('(pointer: coarse)').matches ||
-      Math.min(window.innerWidth, window.innerHeight) <= 540;
+      window.matchMedia('(pointer: coarse)').matches;
     if (!isMobileOrTouch) return;
+    if (this.getFullscreenElement()) return;
+    if (isIosNonStandalone() && !document.documentElement.requestFullscreen) {
+      return;
+    }
+    const rootEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (rootEl.requestFullscreen) {
+        await rootEl.requestFullscreen();
+      } else if (rootEl.webkitRequestFullscreen) {
+        await Promise.resolve(rootEl.webkitRequestFullscreen());
+      }
+      try {
+        await (
+          screen.orientation as ScreenOrientation & {
+            lock?: (mode: string) => Promise<void>;
+          }
+        )?.lock?.('landscape');
+      } catch {
+        // Ignore unsupported orientation lock
+      }
+    } catch {
+      // Safe fallback if browser rejects fullscreen
+    } finally {
+      this.syncFullscreenUi();
+    }
+  }
 
-    const docEl = document.documentElement as HTMLElement & {
+  public async toggleFullscreen(): Promise<void> {
+    if (isIosNonStandalone() && !document.documentElement.requestFullscreen) {
+      this.pauseIosFsHint.hidden = false;
+      this.showToast('iPhone Safari는 공유 → 홈 화면에 추가로 전체화면을 사용하세요.', 3200);
+      return;
+    }
+    const active = this.getFullscreenElement();
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const rootEl = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
     };
 
     try {
-      const req =
-        docEl.requestFullscreen?.() ?? docEl.webkitRequestFullscreen?.();
-      if (req && typeof (req as Promise<void>).catch === 'function') {
-        void (req as Promise<void>).catch(() => {});
+      if (active) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await Promise.resolve(doc.webkitExitFullscreen());
+        }
+        try {
+          (
+            screen.orientation as ScreenOrientation & { unlock?: () => void }
+          )?.unlock?.();
+        } catch {
+          // Ignore unsupported unlock
+        }
+      } else {
+        if (rootEl.requestFullscreen) {
+          await rootEl.requestFullscreen();
+        } else if (rootEl.webkitRequestFullscreen) {
+          await Promise.resolve(rootEl.webkitRequestFullscreen());
+        }
+        // Wait for fullscreen settling before orientation lock
+        try {
+          await (
+            screen.orientation as ScreenOrientation & {
+              lock?: (mode: string) => Promise<void>;
+            }
+          )?.lock?.('landscape');
+        } catch {
+          // Safe fallback when orientation lock isn't permitted
+        }
       }
     } catch {
-      // Ignore restricted browsers (e.g., iOS Safari non-PWA)
-    }
-
-    try {
-      window.scrollTo(0, 1);
-    } catch {
-      // Ignore
-    }
-
-    try {
-      const orientation = screen.orientation as unknown as {
-        lock?: (mode: string) => Promise<void>;
-      };
-      const lockPromise = orientation?.lock?.('landscape');
-      if (lockPromise && typeof lockPromise.catch === 'function') {
-        void lockPromise.catch(() => {});
-      }
-    } catch {
-      // Ignore iOS Safari / desktop
+      this.showToast('전체화면 전환이 브라우저에서 차단되었습니다.', 2400);
+    } finally {
+      this.syncFullscreenUi();
     }
   }
 
-  private bindActionButton(
-    btn: HTMLButtonElement,
-    handler: () => void,
-  ): void {
-    btn.addEventListener('pointerdown', (e) => {
-      if (btn.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      handler();
-    });
+  public syncSettings(settings: GameSettings): void {
+    this.currentSettings = { ...settings };
+    const volPct = Math.round(settings.volume * 100);
+    const sensPct = Math.round(settings.sensitivity * 100);
 
-    // Keyboard activation (Enter / Space) fallback
-    btn.addEventListener('click', (e) => {
-      if (btn.disabled || e.detail !== 0) return;
-      e.preventDefault();
-      handler();
-    });
+    this.btnMuteToggle.textContent = settings.muted ? '음소거: 켜짐' : '음소거: 꺼짐';
+    this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'true' : 'false');
+    this.btnMuteToggle.classList.toggle('is-active', settings.muted);
+
+    this.sliderVolume.value = String(volPct);
+    this.sliderVolume.style.setProperty('--slider-progress', `${volPct}%`);
+    this.sliderVolume.setAttribute('aria-valuetext', `${volPct}%`);
+    this.valVolume.textContent = `${volPct}%`;
+
+    this.sliderSensitivity.value = String(sensPct);
+    const sensProgress = ((sensPct - 50) / (200 - 50)) * 100;
+    this.sliderSensitivity.style.setProperty('--slider-progress', `${sensProgress}%`);
+    this.sliderSensitivity.setAttribute('aria-valuetext', `${sensPct}%`);
+    this.valSensitivity.textContent = `${sensPct}%`;
   }
 
-  private bindEvents(): void {
-    const btnStart = document.getElementById('btn-start');
-    btnStart?.addEventListener('click', () => {
-      this.requestFullscreenLandscape();
-      this.callbacks.onStartGame();
-    });
+  public updateEndingsProgress(progress: EndingsProgress): void {
+    this.badgeEnding1.classList.toggle('is-unlocked', progress.ending1);
+    this.badgeEnding2.classList.toggle('is-unlocked', progress.ending2);
+  }
 
-    const btnRestart = document.getElementById('btn-restart');
-    btnRestart?.addEventListener('click', () => {
-      this.requestFullscreenLandscape();
-      this.callbacks.onRestartGame();
-    });
-
-    const btnEndingRestart = document.getElementById('btn-ending-restart');
-    btnEndingRestart?.addEventListener('click', () => {
-      this.requestFullscreenLandscape();
-      this.callbacks.onRestartGame();
-    });
-
-    const btnControlsOpen = document.getElementById('btn-controls-open');
-    btnControlsOpen?.addEventListener('click', () => {
-      this.openDialog(this.controlsDialog);
-    });
-
-    const btnMenu = document.getElementById('btn-menu');
-    btnMenu?.addEventListener('click', () => {
+  public openPauseMenu(): void {
+    this.syncFullscreenUi();
+    this.syncSettings(this.currentSettings);
+    this.pauseClosing = false;
+    this.pauseDialog.removeAttribute('data-closing');
+    if (!this.pauseDialog.open) {
       this.callbacks.onMenuOpen();
-      this.openDialog(this.controlsDialog);
-    });
+      this.pauseDialog.showModal();
+    }
+  }
 
-    this.bindActionButton(this.btnInteract, () =>
-      this.callbacks.onInteractClick(),
-    );
-    this.bindActionButton(this.btnSprint, () =>
-      this.callbacks.onSprintToggleClick(),
-    );
-    this.bindActionButton(this.btnTrap, () => this.callbacks.onTrapClick());
-    this.bindActionButton(this.btnUseItem, () =>
-      this.callbacks.onUseItemClick(),
-    );
-
-    // Integrated hold-to-throw / tap-to-drop button
-    this.btnDrop.addEventListener('pointerdown', (e) => {
-      if (this.btnDrop.hidden || this.btnDrop.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.dropPointerId = e.pointerId;
-      try {
-        this.btnDrop.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore
+  public closePauseMenu(immediate = false): void {
+    if (!this.pauseDialog.open) return;
+    if (immediate) {
+      this.pauseDialog.removeAttribute('data-closing');
+      this.pauseClosing = false;
+      this.pauseDialog.close('cancel');
+      return;
+    }
+    if (this.pauseClosing) return;
+    this.pauseClosing = true;
+    this.pauseDialog.setAttribute('data-closing', '');
+    window.setTimeout(() => {
+      if (this.pauseDialog.open) {
+        this.pauseDialog.close('cancel');
       }
-      this.callbacks.onDropHoldStart();
-    });
-
-    const releaseDrop = (e: PointerEvent) => {
-      if (e.pointerId !== this.dropPointerId) return;
-      this.dropPointerId = null;
-      this.callbacks.onDropHoldEnd();
-    };
-    this.btnDrop.addEventListener('pointerup', releaseDrop);
-    this.btnDrop.addEventListener('pointercancel', releaseDrop);
-    this.btnDrop.addEventListener('click', (e) => {
-      if (e.detail !== 0 || this.btnDrop.hidden) return;
-      this.callbacks.onDropHoldStart();
-      this.callbacks.onDropHoldEnd();
-    });
-
-    for (const dlg of [this.controlsDialog, this.noteDialog]) {
-      dlg.addEventListener('close', () => {
-        dlg.returnValue = '';
-        this.callbacks.onDialogClose();
-      });
-    }
+      this.pauseDialog.removeAttribute('data-closing');
+      this.pauseClosing = false;
+    }, 150);
   }
 
-  private openDialog(dialog: HTMLDialogElement): void {
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
+  public togglePauseMenu(): void {
+    if (this.pauseDialog.open) {
+      this.closePauseMenu();
+    } else if (!this.isModalOpen() && !this.hudRoot.hidden) {
+      this.openPauseMenu();
     }
-    if (!dialog.open) {
-      dialog.showModal();
-    }
-  }
-
-  public isModalOpen(): boolean {
-    return document.querySelector('dialog[open]') !== null;
   }
 
   public openDeskNote(): void {
-    this.openDialog(this.noteDialog);
-  }
-
-  public showTitle(): void {
-    this.titleScreen.hidden = false;
-    this.gameoverScreen.hidden = true;
-    this.endingScreen.hidden = true;
-    this.cutsceneCaption.hidden = true;
-    this.dayCurtain.hidden = true;
-    this.hudRoot.hidden = true;
-    this.analogOverlay.classList.remove('active');
-    this.dangerVignette.style.opacity = '0';
-    this.hideOverlay.dataset.mode = 'none';
-    this.jumpscareOverlay.hidden = true;
-    if (this.iosFullscreenHint) {
-      const isIos =
-        /iP(ad|hone|od)/i.test(navigator.userAgent) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const isStandalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: fullscreen)').matches ||
-        (navigator as unknown as { standalone?: boolean }).standalone === true;
-      this.iosFullscreenHint.hidden = !(isIos && !isStandalone);
+    this.noteClosing = false;
+    this.noteDialog.removeAttribute('data-closing');
+    if (!this.noteDialog.open) {
+      this.noteDialog.showModal();
     }
   }
 
+  public closeNoteDialog(): void {
+    if (!this.noteDialog.open || this.noteClosing) return;
+    this.noteClosing = true;
+    this.noteDialog.setAttribute('data-closing', '');
+    window.setTimeout(() => {
+      if (this.noteDialog.open) {
+        this.noteDialog.close('close');
+      }
+      this.noteDialog.removeAttribute('data-closing');
+      this.noteClosing = false;
+    }, 150);
+  }
+
+  public isModalOpen(): boolean {
+    return (
+      this.pauseDialog.open ||
+      this.noteDialog.open ||
+      this.keypadDialog.open ||
+      this.thermostatDialog.open
+    );
+  }
+
+  public isOpaqueScreenVisible(): boolean {
+    return (
+      !this.gameoverScreen.hidden ||
+      !this.endingScreen.hidden ||
+      (!this.dayCurtain.hidden && this.isDayCurtainOpaque)
+    );
+  }
+
+  public showTitle(progress?: EndingsProgress): void {
+    if (progress) {
+      this.updateEndingsProgress(progress);
+    }
+    if (this.dayCurtainHideTimer !== null) {
+      window.clearTimeout(this.dayCurtainHideTimer);
+      this.dayCurtainHideTimer = null;
+    }
+    this.closePauseMenu(true);
+    this.titleScreen.hidden = false;
+    this.hudRoot.hidden = true;
+    this.gameoverScreen.hidden = true;
+    this.endingScreen.hidden = true;
+    this.dayCurtain.hidden = true;
+    this.isDayCurtainOpaque = false;
+    this.cutsceneBanner.hidden = true;
+    this.jumpscareOverlay.hidden = true;
+    this.bloodOverlay.hidden = true;
+    this.syncFullscreenUi();
+  }
+
   public showDayIntro(day: number, subtitle: string): void {
+    if (this.dayCurtainHideTimer !== null) {
+      window.clearTimeout(this.dayCurtainHideTimer);
+      this.dayCurtainHideTimer = null;
+    }
     this.titleScreen.hidden = true;
     this.gameoverScreen.hidden = true;
     this.endingScreen.hidden = true;
-    this.cutsceneCaption.hidden = true;
     this.hudRoot.hidden = false;
-    this.dayCurtainLabel.textContent = `DAY ${day}`;
-    this.dayCurtainSub.textContent = subtitle;
-    this.dayCurtain.classList.remove('fading');
+    this.cutsceneBanner.hidden = true;
+    this.jumpscareOverlay.hidden = true;
+
+    this.dayTitle.textContent = `DAY ${day}`;
+    this.daySub.textContent = subtitle;
+    this.dayCurtain.style.opacity = '1';
     this.dayCurtain.hidden = false;
+    this.isDayCurtainOpaque = true;
   }
 
   public hideDayIntro(): void {
-    this.dayCurtain.classList.add('fading');
-    window.setTimeout(() => {
+    if (this.dayCurtainHideTimer !== null) {
+      window.clearTimeout(this.dayCurtainHideTimer);
+    }
+    this.isDayCurtainOpaque = false;
+    this.dayCurtain.style.opacity = '0';
+    this.dayCurtainHideTimer = window.setTimeout(() => {
       this.dayCurtain.hidden = true;
-    }, 350);
+      this.dayCurtainHideTimer = null;
+    }, 380);
   }
 
-  public showGameOver(reason: string): void {
+  public showGameOver(
+    cause: string,
+    stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
+  ): void {
+    if (this.dayCurtainHideTimer !== null) {
+      window.clearTimeout(this.dayCurtainHideTimer);
+      this.dayCurtainHideTimer = null;
+    }
+    this.closePauseMenu(true);
     this.hudRoot.hidden = true;
     this.dayCurtain.hidden = true;
-    this.cutsceneCaption.hidden = true;
+    this.isDayCurtainOpaque = false;
     this.jumpscareOverlay.hidden = true;
-    this.gameoverReason.textContent = reason;
+    this.gameoverReason.textContent = cause;
+    if (stats) {
+      const unlocked =
+        (stats.endings?.ending1 ? 1 : 0) + (stats.endings?.ending2 ? 1 : 0);
+      this.gameoverStats.textContent = `생존 시간 ${formatSecondsMMSS(stats.elapsedSec ?? 0)} · DAY ${stats.day ?? 1} · 엔딩 해금 ${unlocked}/2`;
+    } else {
+      this.gameoverStats.textContent = '';
+    }
     this.gameoverScreen.hidden = false;
   }
 
@@ -419,168 +723,205 @@ export class HudController {
     this.titleScreen.hidden = true;
     this.gameoverScreen.hidden = true;
     this.endingScreen.hidden = true;
-    this.dayCurtain.hidden = true;
-    this.hudRoot.hidden = true;
-    this.jumpscareOverlay.hidden = true;
-    this.dangerVignette.style.opacity = '0';
-    this.analogOverlay.classList.remove('active');
-    this.hideOverlay.dataset.mode = 'none';
+    this.hudRoot.hidden = false;
     this.cutsceneCaption.textContent = caption;
-    this.cutsceneCaption.hidden = false;
+    this.cutsceneBanner.hidden = false;
   }
 
   public setCutsceneCaption(caption: string): void {
     this.cutsceneCaption.textContent = caption;
+    this.cutsceneBanner.hidden = false;
   }
 
   public showEnding(
-    endingNumber: 1 | 2,
+    endingNum: 1 | 2,
     title: string,
-    desc: string,
-    imageUrl: string,
+    summary: string,
+    imageSrc: string,
+    stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
   ): void {
-    this.cutsceneCaption.hidden = true;
+    this.closePauseMenu(true);
     this.hudRoot.hidden = true;
-    this.endingEyebrow.textContent = `ENDING ${endingNumber}`;
+    this.cutsceneBanner.hidden = true;
+    this.endingBadge.textContent = `ENDING ${endingNum}`;
     this.endingTitle.textContent = title;
-    this.endingDesc.textContent = desc;
-    this.endingImg.src = imageUrl;
+    this.endingSummary.textContent = summary;
+    this.endingImage.src = imageSrc;
+    if (stats) {
+      const unlocked =
+        (stats.endings?.ending1 ? 1 : 0) + (stats.endings?.ending2 ? 1 : 0);
+      this.endingStats.textContent = `클리어 기록 ${formatSecondsMMSS(stats.elapsedSec ?? 0)} · DAY ${stats.day ?? 1} · 수집 엔딩 ${unlocked}/2`;
+      if (stats.endings) {
+        this.updateEndingsProgress(stats.endings);
+      }
+    } else {
+      this.endingStats.textContent = '';
+    }
     this.endingScreen.hidden = false;
   }
 
-  public setJumpscareImageSrc(url: string): void {
-    this.jumpscareImg.src = url;
+  public setJumpscareImageSrc(src: string): void {
+    this.jumpscareImg.src = src;
   }
 
-  public showJumpscare(visible: boolean): void {
-    this.jumpscareOverlay.hidden = !visible;
+  public showJumpscare(show: boolean): void {
+    this.jumpscareOverlay.hidden = !show;
+  }
+
+  public flashHitmarker(): void {
+    this.crosshair.classList.remove('is-hit');
+    void this.crosshair.offsetWidth;
+    this.crosshair.classList.add('is-hit');
+    if (this.hitmarkerTimer !== null) {
+      window.clearTimeout(this.hitmarkerTimer);
+    }
+    this.hitmarkerTimer = window.setTimeout(() => {
+      this.crosshair.classList.remove('is-hit');
+      this.hitmarkerTimer = null;
+    }, 280);
   }
 
   public flashDamage(): void {
-    this.damageFlash.classList.add('active');
-    if (this.flashTimer !== null) {
-      window.clearTimeout(this.flashTimer);
+    this.dangerVignette.classList.add('is-damage-flash');
+    if (this.damageFlashTimer !== null) {
+      window.clearTimeout(this.damageFlashTimer);
     }
-    this.flashTimer = window.setTimeout(() => {
-      this.damageFlash.classList.remove('active');
-    }, 240);
+    this.damageFlashTimer = window.setTimeout(() => {
+      this.dangerVignette.classList.remove('is-damage-flash');
+      this.damageFlashTimer = null;
+    }, 300);
   }
 
-  public showToast(message: string, durationMs = 2600): void {
-    this.toastBanner.textContent = message;
-    this.toastBanner.hidden = false;
+  public showToast(message: string, durationMs = 2400): void {
+    this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
+    this.toastEl.classList.add('is-visible');
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
     }
     this.toastTimer = window.setTimeout(() => {
-      this.toastBanner.hidden = true;
+      this.toastEl.classList.remove('is-visible');
+      this.toastEl.hidden = true;
+      this.toastTimer = null;
     }, durationMs);
   }
 
-  public update(snap: HudSnapshot): void {
-    this.dayBadge.textContent = `DAY ${snap.day}`;
+  public update(snapshot: HudSnapshot): void {
+    this.dayText.textContent = `DAY ${snapshot.day}`;
+    this.timerText.textContent = formatSecondsMMSS(snapshot.elapsedSec ?? 0);
 
-    if (this.heartElements.length !== snap.maxHp) {
-      this.initHpHearts(snap.maxHp);
+    this.hearts.forEach((h, idx) => {
+      h.classList.toggle('is-empty', idx >= snapshot.hp);
+    });
+
+    this.trapCountEl.textContent = `${snapshot.trapsRemaining}/${snapshot.maxTraps}`;
+    this.trapBadgeEl.textContent = String(snapshot.trapsRemaining);
+    this.btnTrap.disabled =
+      snapshot.trapsRemaining <= 0 || snapshot.hidingMode !== 'none';
+
+    if (snapshot.needleCooldownSec > 0.1) {
+      this.needleCdPill.hidden = false;
+      this.needleCdValue.textContent = `${Math.ceil(snapshot.needleCooldownSec)}s`;
+    } else {
+      this.needleCdPill.hidden = true;
     }
-    for (let i = 0; i < this.heartElements.length; i++) {
-      this.heartElements[i].classList.toggle('lost', i >= snap.hp);
-    }
-    this.hpBar.setAttribute(
-      'aria-label',
-      `체력 ${snap.maxHp}칸 중 ${snap.hp}칸`,
-    );
 
-    this.staminaFill.style.width = `${Math.round(snap.stamina)}%`;
-    this.staminaFill.classList.toggle('exhausted', snap.exhausted);
-    this.noiseIndicator.dataset.level = snap.noiseLevel;
-
-    if (snap.heatTimerSec > 0) {
+    if (snapshot.heatTimerSec > 0.1) {
       this.heatPill.hidden = false;
-      this.heatPill.textContent = `69°C · ${Math.ceil(snap.heatTimerSec)}초`;
+      this.heatSec.textContent = `${Math.ceil(snapshot.heatTimerSec)}s`;
     } else {
       this.heatPill.hidden = true;
     }
 
-    if (snap.grannyStunSec > 0) {
-      this.grannyStatusPill.hidden = false;
-      this.grannyStatusPill.classList.remove('is-trapped');
-      this.grannyStatusPill.textContent = `기절 ${Math.ceil(snap.grannyStunSec)}초`;
-    } else if (snap.grannyTrapSec > 0) {
-      this.grannyStatusPill.hidden = false;
-      this.grannyStatusPill.classList.add('is-trapped');
-      this.grannyStatusPill.textContent = `덫 ${Math.ceil(snap.grannyTrapSec)}초`;
+    if (snapshot.grannyStunSec > 0.1) {
+      this.stunPill.hidden = false;
+      this.stunSec.textContent = `기절 ${Math.ceil(snapshot.grannyStunSec)}s`;
+    } else if (snapshot.grannyTrapSec > 0.1) {
+      this.stunPill.hidden = false;
+      this.stunSec.textContent = `덫 ${Math.ceil(snapshot.grannyTrapSec)}s`;
     } else {
-      this.grannyStatusPill.hidden = true;
+      this.stunPill.hidden = true;
     }
 
-    this.heldItemName.textContent = snap.heldItemLabel ?? '빈 손';
-
-    // Integrated drop/throw button with hold charge bar
-    this.btnDrop.hidden = !snap.hasHeldItem || snap.hidingMode !== 'none';
-    const chargePct = Math.max(
-      0,
-      Math.min(100, Math.round(snap.throwCharge * 100)),
+    this.hidingPill.hidden = snapshot.hidingMode === 'none';
+    this.hidingPill.classList.toggle(
+      'is-spotted',
+      Boolean(snapshot.spottedWhileHiding),
     );
-    this.dropChargeBar.style.width = `${chargePct}%`;
-    this.dropLabel.textContent =
-      snap.throwCharge > 0.05 ? `던지기 ${chargePct}%` : '놓기/던지기';
 
-    // Needle fire button OR 90s reuse cooldown indicator
-    if (snap.heldItem === 'needle' && snap.hidingMode === 'none') {
-      this.btnUseItem.hidden = false;
-      if (snap.needleCooldownSec > 0) {
-        const secsTotal = Math.ceil(snap.needleCooldownSec);
-        const mins = Math.floor(secsTotal / 60);
-        const secs = String(secsTotal % 60).padStart(2, '0');
-        this.needleLabel.textContent = `바늘 ${mins}:${secs}`;
-        this.btnUseItem.disabled = true;
-        this.btnUseItem.classList.add('is-cooldown');
-      } else {
-        this.needleLabel.textContent = '바늘 쏘기';
-        this.btnUseItem.disabled = !snap.canFireNeedle;
-        this.btnUseItem.classList.remove('is-cooldown');
+    if (snapshot.heldItem !== this.lastHeldItemId) {
+      this.lastHeldItemId = snapshot.heldItem;
+      if (snapshot.heldItem) {
+        this.heldSlot.classList.remove('is-pickup-pop');
+        void this.heldSlot.offsetWidth;
+        this.heldSlot.classList.add('is-pickup-pop');
+        if (this.pickupPopTimer !== null) {
+          window.clearTimeout(this.pickupPopTimer);
+        }
+        this.pickupPopTimer = window.setTimeout(() => {
+          this.heldSlot.classList.remove('is-pickup-pop');
+          this.pickupPopTimer = null;
+        }, 280);
       }
-    } else {
-      this.btnUseItem.hidden = true;
     }
 
-    this.analogOverlay.classList.toggle('active', snap.inBloodyBathroom);
-    this.dangerVignette.style.opacity = String(snap.grannyDanger);
+    this.heldLabel.textContent = snapshot.heldItemLabel ?? '빈 손';
+    this.heldSlot.classList.toggle('is-holding', snapshot.hasHeldItem);
+    if (snapshot.hasHeldItem && snapshot.itemAccentHex) {
+      this.heldDot.style.background = snapshot.itemAccentHex;
+      this.heldDot.hidden = false;
+    } else {
+      this.heldDot.hidden = !snapshot.hasHeldItem;
+    }
 
-    // No fake CSS overlay bars for lockers — only subtle shadow for under-bed peek
-    this.hideOverlay.dataset.mode = snap.hidingMode === 'bed' ? 'bed' : 'none';
-    this.joystickZone.classList.toggle(
-      'is-hiding-mode',
-      snap.hidingMode !== 'none',
+    const staminaPct = Math.max(0, Math.min(100, snapshot.stamina));
+    this.staminaFill.style.transform = `scaleX(${(staminaPct / 100).toFixed(3)})`;
+    this.staminaFill.classList.toggle('is-exhausted', snapshot.exhausted);
+
+    this.btnSprint.classList.toggle('is-active', snapshot.sprintSelected);
+    this.btnSprint.classList.toggle('is-exhausted', snapshot.exhausted);
+
+    this.crosshair.classList.toggle(
+      'is-needle',
+      snapshot.heldItem === 'needle',
+    );
+    this.crosshair.classList.toggle(
+      'is-needle-ready',
+      snapshot.canFireNeedle,
     );
 
-    this.btnSprint.setAttribute('aria-pressed', String(snap.sprintSelected));
-    this.sprintLabel.textContent = snap.exhausted ? '탈진' : '달리기';
-
-    this.trapLabel.textContent = `덫 ${snap.trapsRemaining}/${snap.maxTraps}`;
-    this.btnTrap.disabled =
-      snap.trapsRemaining <= 0 || snap.hidingMode !== 'none';
-
-    if (snap.hidingMode !== 'none') {
-      this.btnInteract.disabled = false;
-      this.btnInteract.classList.add('is-hiding');
-      this.interactLabel.textContent = '나가기';
-      this.crosshair.classList.remove('active');
-      this.interactPrompt.hidden = true;
-    } else if (snap.interactLabel) {
-      this.btnInteract.disabled = false;
-      this.btnInteract.classList.remove('is-hiding');
-      this.interactLabel.textContent = snap.interactLabel;
-      this.crosshair.classList.add('active');
-      this.interactPrompt.textContent = snap.interactLabel;
-      this.interactPrompt.hidden = false;
+    if (snapshot.throwCharge > 0.01) {
+      this.throwBar.hidden = false;
+      this.throwFill.style.transform = `scaleX(${Math.min(1, snapshot.throwCharge).toFixed(3)})`;
     } else {
-      this.btnInteract.disabled = true;
-      this.btnInteract.classList.remove('is-hiding');
-      this.interactLabel.textContent = '상호작용';
-      this.crosshair.classList.remove('active');
-      this.interactPrompt.hidden = true;
+      this.throwBar.hidden = true;
     }
+
+    const isHiding = snapshot.hidingMode !== 'none';
+    this.joystickZone.hidden = isHiding;
+    this.btnSprint.hidden = isHiding;
+    this.btnTrap.hidden = isHiding;
+    this.btnHideExit.hidden = !isHiding;
+
+    if (!isHiding && snapshot.interactLabel) {
+      this.btnInteract.hidden = false;
+      this.interactLabel.textContent = snapshot.interactLabel;
+    } else {
+      this.btnInteract.hidden = true;
+    }
+
+    this.btnUseItem.hidden = !snapshot.canFireNeedle || isHiding;
+    this.btnDrop.hidden = !snapshot.hasHeldItem || isHiding;
+
+    this.dangerVignette.style.setProperty(
+      '--danger-alpha',
+      snapshot.grannyDanger.toFixed(3),
+    );
+    this.dangerVignette.classList.toggle(
+      'is-critical',
+      snapshot.grannyDanger >= 0.65,
+    );
+
+    this.bloodOverlay.hidden = !snapshot.inBloodyBathroom;
   }
 }

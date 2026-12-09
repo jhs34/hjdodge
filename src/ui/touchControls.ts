@@ -1,226 +1,221 @@
-import type { MovementInput } from '../entities/playerController';
+export interface MoveInput {
+  forward: number;
+  strafe: number;
+  wantFast: boolean;
+}
 
-export interface TouchControlCallbacks {
-  onLookDelta: (deltaYaw: number, deltaPitch: number) => void;
+export interface InputCallbacks {
+  onLookDelta: (dyaw: number, dpitch: number) => void;
   onInteract: () => void;
   onTrap: () => void;
   onDropHoldStart: () => void;
   onDropHoldEnd: () => void;
-  onQuickThrow: () => void;
+  onQuickThrow?: () => void;
   onUseItem: () => void;
   onUserGesture: () => void;
+  onPauseToggle?: () => void;
 }
 
 export class InputController {
-  private readonly joystickZone: HTMLElement;
-  private readonly joystickBase: HTMLElement | null;
-  private readonly joystickKnob: HTMLElement;
-  private readonly canvasHost: HTMLElement;
-  private readonly callbacks: TouchControlCallbacks;
+  private enabled = false;
+  private keys = new Set<string>();
+  private touchSprint = false;
+  private shiftHeld = false;
+  private sensitivityMultiplier = 1.0;
 
   private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
-  private joyVecX = 0;
-  private joyVecY = 0;
+  private joyX = 0;
+  private joyY = 0;
+  private readonly joyMaxRadius = 46;
 
   private lookPointerId: number | null = null;
   private lastLookX = 0;
   private lastLookY = 0;
 
-  private keys = new Set<string>();
-  private touchSprintToggle = false;
-  private enabled = false;
+  private readonly joystickBase: HTMLElement | null;
 
   constructor(
-    joystickZone: HTMLElement,
-    joystickKnob: HTMLElement,
-    canvasHost: HTMLElement,
-    callbacks: TouchControlCallbacks,
+    private readonly joystickZone: HTMLElement,
+    private readonly joystickKnob: HTMLElement,
+    private readonly lookSurface: HTMLElement,
+    private readonly callbacks: InputCallbacks,
   ) {
-    this.joystickZone = joystickZone;
-    this.joystickBase = joystickZone.querySelector('#joystick-base');
-    this.joystickKnob = joystickKnob;
-    this.canvasHost = canvasHost;
-    this.callbacks = callbacks;
-
-    this.bindJoystick();
-    this.bindLookSurface();
+    this.joystickBase = document.getElementById('joystick-base');
     this.bindKeyboard();
+    this.bindTouchJoystick();
+    this.bindLookSurface();
   }
 
-  public setEnabled(active: boolean): void {
-    this.enabled = active;
-    if (active) {
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-    } else {
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.keys.clear();
+      this.shiftHeld = false;
       this.resetJoystick();
       this.lookPointerId = null;
-      this.keys.clear();
-      if (document.pointerLockElement === this.canvasHost) {
-        document.exitPointerLock();
+      if (document.pointerLockElement === this.lookSurface) {
+        document.exitPointerLock?.();
       }
     }
   }
 
-  public isTouchSprintToggled(): boolean {
-    return this.touchSprintToggle;
-  }
-
-  public isFastWalkWanted(): boolean {
-    return (
-      this.touchSprintToggle ||
-      this.keys.has('ShiftLeft') ||
-      this.keys.has('ShiftRight')
-    );
-  }
-
-  public toggleSprintMode(): boolean {
-    this.touchSprintToggle = !this.touchSprintToggle;
-    return this.touchSprintToggle;
+  public setSensitivityMultiplier(mult: number): void {
+    this.sensitivityMultiplier = Math.max(0.4, Math.min(2.2, mult));
   }
 
   public setTouchSprintMode(on: boolean): void {
-    this.touchSprintToggle = on;
+    this.touchSprint = on;
   }
 
-  public getKeyboardTurnInput(): number {
-    let turn = 0;
-    if (this.keys.has('ArrowLeft')) turn += 1;
-    if (this.keys.has('ArrowRight')) turn -= 1;
-    return turn;
+  public toggleSprintMode(): boolean {
+    this.touchSprint = !this.touchSprint;
+    return this.touchSprint;
   }
 
-  public getMovementInput(): MovementInput {
-    let forward = -this.joyVecY;
-    let strafe = this.joyVecX;
+  public isFastWalkWanted(): boolean {
+    return this.touchSprint || this.shiftHeld;
+  }
 
+  public isTouchSprintToggled(): boolean {
+    return this.touchSprint;
+  }
+
+  public getMovementInput(): MoveInput {
+    if (!this.enabled) {
+      return { forward: 0, strafe: 0, wantFast: false };
+    }
+
+    let forward = 0;
+    let strafe = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
     if (this.keys.has('KeyD')) strafe += 1;
     if (this.keys.has('KeyA')) strafe -= 1;
 
-    forward = Math.max(-1, Math.min(1, forward));
-    strafe = Math.max(-1, Math.min(1, strafe));
+    forward += -this.joyY;
+    strafe += this.joyX;
 
-    const keyShift =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const len = Math.hypot(forward, strafe);
+    if (len > 1) {
+      forward /= len;
+      strafe /= len;
+    }
 
     return {
       forward,
       strafe,
-      wantFast: this.touchSprintToggle || keyShift,
+      wantFast: this.isFastWalkWanted(),
     };
+  }
+
+  public getKeyboardTurnInput(): number {
+    if (!this.enabled) return 0;
+    let yawDelta = 0;
+    if (this.keys.has('ArrowLeft')) yawDelta += 1;
+    if (this.keys.has('ArrowRight')) yawDelta -= 1;
+    return yawDelta;
   }
 
   private resetJoystick(): void {
     this.joyPointerId = null;
-    this.joyVecX = 0;
-    this.joyVecY = 0;
-    this.joystickZone.classList.remove('active');
-    this.joystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+    this.joyX = 0;
+    this.joyY = 0;
+    this.joystickZone.classList.remove('is-active');
     if (this.joystickBase) {
       this.joystickBase.style.left = '';
       this.joystickBase.style.top = '';
-      this.joystickBase.style.bottom = '';
-      this.joystickBase.style.transform = '';
     }
+    this.joystickKnob.style.transform = 'translate3d(0px, 0px, 0)';
   }
 
-  private bindJoystick(): void {
-    const maxRadius = 30;
+  private updateJoystickFromPoint(clientX: number, clientY: number): void {
+    const dx = clientX - this.joyOriginX;
+    const dy = clientY - this.joyOriginY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, this.joyMaxRadius);
+    const angle = Math.atan2(dy, dx);
+    const kx = dist > 0.001 ? Math.cos(angle) * clamped : 0;
+    const ky = dist > 0.001 ? Math.sin(angle) * clamped : 0;
+    this.joyX = kx / this.joyMaxRadius;
+    this.joyY = ky / this.joyMaxRadius;
+    this.joystickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
+  }
 
-    const updateStick = (clientX: number, clientY: number) => {
-      const dx = clientX - this.joyOriginX;
-      const dy = clientY - this.joyOriginY;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(dist, maxRadius);
-      const angle = Math.atan2(dy, dx);
-      const offsetX = Math.cos(angle) * clamped;
-      const offsetY = Math.sin(angle) * clamped;
-
-      this.joyVecX = clamped < 4 ? 0 : offsetX / maxRadius;
-      this.joyVecY = clamped < 4 ? 0 : offsetY / maxRadius;
-      this.joystickKnob.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0px)`;
-    };
-
+  private bindTouchJoystick(): void {
     this.joystickZone.addEventListener('pointerdown', (e) => {
+      if (!this.enabled) return;
+      if (this.joyPointerId !== null) return;
       e.preventDefault();
       e.stopPropagation();
       this.callbacks.onUserGesture();
-      if (e.pointerType === 'touch') {
-        document.body.classList.add('force-touch-ui');
-      }
-      if (!this.enabled || this.joyPointerId !== null) return;
-
       this.joyPointerId = e.pointerId;
+      this.joystickZone.setPointerCapture?.(e.pointerId);
+
       const rect = this.joystickZone.getBoundingClientRect();
-      const pad = 44;
-      const localX = Math.max(
-        pad,
-        Math.min(Math.max(pad, rect.width - pad), e.clientX - rect.left),
+      const pad = 54;
+      const cx = Math.max(
+        rect.left + pad,
+        Math.min(rect.right - pad, e.clientX),
       );
-      const localY = Math.max(
-        pad,
-        Math.min(Math.max(pad, rect.height - pad), e.clientY - rect.top),
+      const cy = Math.max(
+        rect.top + pad,
+        Math.min(rect.bottom - pad, e.clientY),
       );
+      this.joyOriginX = cx;
+      this.joyOriginY = cy;
+      this.joystickZone.classList.add('is-active');
 
       if (this.joystickBase) {
-        this.joystickBase.style.left = `${localX}px`;
-        this.joystickBase.style.top = `${localY}px`;
-        this.joystickBase.style.bottom = 'auto';
-        this.joystickBase.style.transform = 'translate(-50%, -50%)';
+        const baseW = this.joystickBase.offsetWidth || 108;
+        const baseH = this.joystickBase.offsetHeight || 108;
+        this.joystickBase.style.left = `${(cx - rect.left - baseW / 2).toFixed(1)}px`;
+        this.joystickBase.style.top = `${(cy - rect.top - baseH / 2).toFixed(1)}px`;
       }
-
-      this.joyOriginX = rect.left + localX;
-      this.joyOriginY = rect.top + localY;
-      this.joystickZone.classList.add('active');
-      try {
-        this.joystickZone.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
-      updateStick(e.clientX, e.clientY);
+      this.updateJoystickFromPoint(e.clientX, e.clientY);
     });
 
     this.joystickZone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.joyPointerId) return;
       e.preventDefault();
-      updateStick(e.clientX, e.clientY);
+      this.updateJoystickFromPoint(e.clientX, e.clientY);
     });
 
-    const release = (e: PointerEvent) => {
+    const endJoy = (e: PointerEvent) => {
       if (e.pointerId !== this.joyPointerId) return;
       this.resetJoystick();
     };
-
-    this.joystickZone.addEventListener('pointerup', release);
-    this.joystickZone.addEventListener('pointercancel', release);
+    this.joystickZone.addEventListener('pointerup', endJoy);
+    this.joystickZone.addEventListener('pointercancel', endJoy);
+    this.joystickZone.addEventListener('lostpointercapture', endJoy);
   }
 
   private bindLookSurface(): void {
-    this.canvasHost.addEventListener('pointerdown', (e) => {
-      this.callbacks.onUserGesture();
+    this.lookSurface.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('#joystick-zone, #action-buttons, #hud-top, dialog')) {
+        return;
+      }
+      this.callbacks.onUserGesture();
 
-      if (e.pointerType === 'touch') {
-        document.body.classList.add('force-touch-ui');
-      } else if (
+      if (
         e.pointerType === 'mouse' &&
-        document.pointerLockElement !== this.canvasHost &&
-        this.canvasHost.requestPointerLock
+        document.pointerLockElement !== this.lookSurface &&
+        typeof this.lookSurface.requestPointerLock === 'function'
       ) {
         try {
-          const maybePromise = this.canvasHost.requestPointerLock() as unknown;
-          if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
-            (maybePromise as Promise<void>).catch(() => {
-              // Fallback drag-look continues below
-            });
+          const maybePromise = this.lookSurface.requestPointerLock() as unknown;
+          if (
+            maybePromise &&
+            typeof (maybePromise as Promise<void>).catch === 'function'
+          ) {
+            void (maybePromise as Promise<void>).catch(() => {});
           }
         } catch {
-          // Ignore
+          // Fallback to drag-look below
         }
       }
 
@@ -228,77 +223,81 @@ export class InputController {
         this.lookPointerId = e.pointerId;
         this.lastLookX = e.clientX;
         this.lastLookY = e.clientY;
-        try {
-          this.canvasHost.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore
-        }
+        this.lookSurface.setPointerCapture?.(e.pointerId);
       }
     });
 
-    this.canvasHost.addEventListener('pointermove', (e) => {
+    this.lookSurface.addEventListener('pointermove', (e) => {
       if (!this.enabled) return;
-
-      if (document.pointerLockElement === this.canvasHost) {
-        if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return;
-        const sens = 0.0025;
-        this.callbacks.onLookDelta(-e.movementX * sens, -e.movementY * sens);
-        return;
-      }
-
+      if (document.pointerLockElement === this.lookSurface) return;
       if (e.pointerId !== this.lookPointerId) return;
       const dx = e.clientX - this.lastLookX;
       const dy = e.clientY - this.lastLookY;
       this.lastLookX = e.clientX;
       this.lastLookY = e.clientY;
-
-      // Boosted finger touch drag sensitivity (~1.65x) for quick turns on mobile landscape
-      const touchSens = e.pointerType === 'touch' ? 0.0086 : 0.0044;
-      this.callbacks.onLookDelta(-dx * touchSens, -dy * touchSens);
+      const sens =
+        (e.pointerType === 'mouse' ? 0.003 : 0.0052) *
+        this.sensitivityMultiplier;
+      this.callbacks.onLookDelta(-dx * sens, -dy * sens);
     });
 
-    const releaseLook = (e: PointerEvent) => {
+    const endLook = (e: PointerEvent) => {
       if (e.pointerId === this.lookPointerId) {
         this.lookPointerId = null;
       }
     };
+    this.lookSurface.addEventListener('pointerup', endLook);
+    this.lookSurface.addEventListener('pointercancel', endLook);
+    this.lookSurface.addEventListener('lostpointercapture', endLook);
 
-    this.canvasHost.addEventListener('pointerup', releaseLook);
-    this.canvasHost.addEventListener('pointercancel', releaseLook);
+    document.addEventListener('mousemove', (e) => {
+      if (!this.enabled) return;
+      if (document.pointerLockElement !== this.lookSurface) return;
+      const sens = 0.0024 * this.sensitivityMultiplier;
+      this.callbacks.onLookDelta(-e.movementX * sens, -e.movementY * sens);
+    });
   }
 
   private bindKeyboard(): void {
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled || e.repeat) return;
+      if (e.code === 'KeyP' && !e.repeat) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          this.callbacks.onPauseToggle?.();
+          return;
+        }
+      }
+      if (!this.enabled) return;
+      this.callbacks.onUserGesture();
       this.keys.add(e.code);
 
-      if (e.code === 'KeyE') {
-        e.preventDefault();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.shiftHeld = true;
+      } else if (e.code === 'KeyE' && !e.repeat) {
         this.callbacks.onInteract();
-      } else if (e.code === 'KeyQ') {
-        e.preventDefault();
+      } else if (e.code === 'KeyT' && !e.repeat) {
         this.callbacks.onTrap();
-      } else if (e.code === 'KeyG') {
-        e.preventDefault();
+      } else if (e.code === 'KeyG' && !e.repeat) {
         this.callbacks.onDropHoldStart();
-      } else if (e.code === 'KeyR') {
-        e.preventDefault();
-        this.callbacks.onQuickThrow();
-      } else if (e.code === 'KeyF') {
-        e.preventDefault();
+      } else if (e.code === 'KeyQ' && !e.repeat) {
+        this.callbacks.onQuickThrow?.();
+      } else if (e.code === 'KeyF' && !e.repeat) {
         this.callbacks.onUseItem();
       }
     });
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      if (e.code === 'KeyG' && this.enabled) {
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.shiftHeld = false;
+      } else if (e.code === 'KeyG') {
         this.callbacks.onDropHoldEnd();
       }
     });
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.shiftHeld = false;
       this.resetJoystick();
       this.lookPointerId = null;
     });

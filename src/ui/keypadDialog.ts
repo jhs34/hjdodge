@@ -1,97 +1,177 @@
 export class KeypadDialogController {
-  private readonly dialog = document.getElementById(
-    'keypad-dialog',
-  ) as HTMLDialogElement;
-  private readonly display = document.getElementById(
-    'keypad-display',
-  ) as HTMLElement;
-  private readonly statusText = document.getElementById(
-    'keypad-status',
-  ) as HTMLElement;
-  private readonly grid = document.getElementById('keypad-grid') as HTMLElement;
-  private readonly btnClear = document.getElementById(
-    'btn-keypad-clear',
-  ) as HTMLButtonElement;
-  private readonly btnSubmit = document.getElementById(
-    'btn-keypad-submit',
-  ) as HTMLButtonElement;
-
-  private digits = '';
-  private readonly onDigitTap: () => void;
-  private readonly onSubmit: (code: string) => boolean;
+  private readonly dialog: HTMLDialogElement;
+  private readonly display: HTMLElement;
+  private readonly status: HTMLElement;
+  private readonly submitBtn: HTMLButtonElement;
+  private readonly backBtn: HTMLButtonElement;
+  private readonly clearBtn: HTMLButtonElement;
+  private code = '';
+  private shakeTimer: number | null = null;
+  private clearTimer: number | null = null;
+  private isClosing = false;
 
   constructor(
-    onDigitTap: () => void,
-    onSubmit: (code: string) => boolean,
-    onClose: () => void,
+    private readonly onTap: () => void,
+    private readonly onSubmitCode: (code: string) => boolean,
+    private readonly onClose: () => void,
   ) {
-    this.onDigitTap = onDigitTap;
-    this.onSubmit = onSubmit;
+    this.dialog = document.getElementById('keypad-dialog') as HTMLDialogElement;
+    this.display = document.getElementById('keypad-display')!;
+    this.status = document.getElementById('keypad-status')!;
+    this.submitBtn = document.getElementById('kp-submit') as HTMLButtonElement;
+    this.backBtn = document.getElementById('kp-back') as HTMLButtonElement;
+    this.clearBtn = document.getElementById('kp-clear') as HTMLButtonElement;
 
-    this.grid.addEventListener('pointerdown', (e) => {
-      const btn = (e.target as HTMLElement).closest('button[data-digit]');
-      if (!(btn instanceof HTMLButtonElement)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const d = btn.dataset.digit;
-      if (!d || this.digits.length >= 3) return;
-      this.digits += d;
-      this.statusText.textContent = '';
-      this.onDigitTap();
-      this.render();
+    this.dialog
+      .querySelectorAll<HTMLButtonElement>('.kp-btn[data-digit]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.appendDigit(btn.dataset.digit ?? '');
+        });
+      });
+
+    this.backBtn.addEventListener('click', () => {
+      this.onTap();
+      if (this.code.length > 0) {
+        this.code = this.code.slice(0, -1);
+        this.clearErrorState();
+        this.status.textContent = '3자리 숫자를 입력하세요';
+        this.renderDisplay();
+      }
     });
 
-    this.btnClear.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.digits = '';
-      this.statusText.textContent = '';
-      this.onDigitTap();
-      this.render();
+    this.clearBtn.addEventListener('click', () => {
+      this.onTap();
+      this.code = '';
+      this.clearErrorState();
+      this.status.textContent = '3자리 숫자를 입력하세요';
+      this.renderDisplay();
     });
 
-    this.btnSubmit.addEventListener('pointerdown', (e) => {
+    this.submitBtn.addEventListener('click', () => {
+      this.submit();
+    });
+
+    this.dialog.addEventListener('click', (e) => {
+      if (e.target === this.dialog && !('closedBy' in HTMLDialogElement.prototype)) {
+        this.requestClose();
+      }
+    });
+
+    this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
-      e.stopPropagation();
-      if (this.digits.length < 3) {
-        this.statusText.textContent = '3자리 숫자를 모두 입력하세요.';
-        return;
-      }
-      const ok = this.onSubmit(this.digits);
-      if (ok) {
-        this.dialog.close('unlocked');
-      } else {
-        this.digits = '';
-        this.statusText.textContent = '비밀번호가 틀렸습니다.';
-        this.render();
-      }
+      this.requestClose();
     });
 
     this.dialog.addEventListener('close', () => {
-      this.dialog.returnValue = '';
-      onClose();
+      this.dialog.removeAttribute('data-closing');
+      this.isClosing = false;
+      this.onClose();
     });
 
-    this.render();
-  }
-
-  private render(): void {
-    const slots = [0, 1, 2].map((i) => this.digits[i] ?? '_');
-    this.display.textContent = slots.join(' ');
-    this.btnSubmit.disabled = this.digits.length < 3;
+    this.dialog.addEventListener('keydown', (e) => {
+      if (!this.dialog.open) return;
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        this.appendDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        this.backBtn.click();
+      } else if (e.key === 'Delete') {
+        e.preventDefault();
+        this.clearBtn.click();
+      } else if (e.key === 'Enter' && this.code.length === 3) {
+        e.preventDefault();
+        this.submit();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.requestClose();
+      }
+    });
   }
 
   public open(): void {
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
+    this.code = '';
+    this.isClosing = false;
+    this.dialog.removeAttribute('data-closing');
+    this.clearErrorState();
+    this.status.textContent = '3자리 숫자를 입력하세요';
+    this.renderDisplay();
+    if (!this.dialog.open) {
+      this.dialog.showModal();
     }
-    this.digits = '';
-    this.statusText.textContent = '';
-    this.render();
-    this.dialog.showModal();
   }
 
-  public isOpen(): boolean {
-    return this.dialog.open;
+  public requestClose(): void {
+    if (!this.dialog.open || this.isClosing) return;
+    this.isClosing = true;
+    this.dialog.setAttribute('data-closing', '');
+    window.setTimeout(() => {
+      if (this.dialog.open) {
+        this.dialog.close('cancel');
+      }
+      this.dialog.removeAttribute('data-closing');
+      this.isClosing = false;
+    }, 150);
+  }
+
+  private appendDigit(digit: string): void {
+    if (!digit) return;
+    this.onTap();
+    if (this.clearTimer !== null) {
+      window.clearTimeout(this.clearTimer);
+      this.clearTimer = null;
+      this.code = '';
+    }
+    if (this.code.length >= 3) return;
+    this.clearErrorState();
+    this.code += digit;
+    this.status.textContent =
+      this.code.length === 3 ? '해제를 눌러 확인하세요' : '3자리 숫자를 입력하세요';
+    this.renderDisplay();
+  }
+
+  private submit(): void {
+    if (this.code.length !== 3) return;
+    this.onTap();
+    const ok = this.onSubmitCode(this.code);
+    if (ok) {
+      this.requestClose();
+      return;
+    }
+
+    this.dialog.classList.remove('is-error');
+    void this.dialog.offsetWidth;
+    this.dialog.classList.add('is-error');
+    this.display.classList.add('is-error');
+    this.status.textContent = '비밀번호 불일치! 자물쇠 경고음이 울렸다!';
+
+    if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
+    this.shakeTimer = window.setTimeout(() => {
+      this.dialog.classList.remove('is-error');
+    }, 420);
+
+    if (this.clearTimer !== null) window.clearTimeout(this.clearTimer);
+    this.clearTimer = window.setTimeout(() => {
+      this.clearTimer = null;
+      this.code = '';
+      this.display.classList.remove('is-error');
+      this.renderDisplay();
+    }, 480);
+  }
+
+  private clearErrorState(): void {
+    if (this.shakeTimer !== null) {
+      window.clearTimeout(this.shakeTimer);
+      this.shakeTimer = null;
+    }
+    this.dialog.classList.remove('is-error');
+    this.display.classList.remove('is-error');
+  }
+
+  private renderDisplay(): void {
+    const padded = this.code.padEnd(3, '-').split('').join(' ');
+    this.display.textContent = padded;
+    this.submitBtn.disabled = this.code.length !== 3;
   }
 }

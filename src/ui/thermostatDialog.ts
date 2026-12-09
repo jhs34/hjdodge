@@ -1,71 +1,155 @@
 export class ThermostatDialogController {
-  private readonly dialog = document.getElementById(
-    'thermostat-dialog',
-  ) as HTMLDialogElement;
-  private readonly readout = document.getElementById(
-    'thermostat-readout',
-  ) as HTMLElement;
-  private readonly slider = document.getElementById(
-    'thermostat-slider',
-  ) as HTMLInputElement;
-  private readonly btnDown = document.getElementById(
-    'btn-temp-down',
-  ) as HTMLButtonElement;
-  private readonly btnUp = document.getElementById(
-    'btn-temp-up',
-  ) as HTMLButtonElement;
-  private readonly btnApply = document.getElementById(
-    'btn-temp-apply',
-  ) as HTMLButtonElement;
+  private readonly dialog: HTMLDialogElement;
+  private readonly readout: HTMLElement;
+  private readonly slider: HTMLInputElement;
+  private readonly downBtn: HTMLButtonElement;
+  private readonly upBtn: HTMLButtonElement;
+  private readonly applyBtn: HTMLButtonElement;
 
-  private currentTemp = 36;
+  private value = 24;
+  private holdDelayTimer: number | null = null;
+  private holdRepeatTimer: number | null = null;
+  private isClosing = false;
 
   constructor(
-    onApply: (tempC: number) => void,
-    onClose: () => void,
+    private readonly onConfirm: (tempC: number) => void,
+    private readonly onClose: () => void,
+    private readonly onTick?: () => void,
   ) {
+    this.dialog = document.getElementById(
+      'thermostat-dialog',
+    ) as HTMLDialogElement;
+    this.readout = document.getElementById('thermo-temp')!;
+    this.slider = document.getElementById('thermo-slider') as HTMLInputElement;
+    this.downBtn = document.getElementById(
+      'btn-temp-down',
+    ) as HTMLButtonElement;
+    this.upBtn = document.getElementById('btn-temp-up') as HTMLButtonElement;
+    this.applyBtn = document.getElementById(
+      'btn-temp-apply',
+    ) as HTMLButtonElement;
+
     this.slider.addEventListener('input', () => {
-      this.setTemp(Number(this.slider.value));
+      const next = Number(this.slider.value);
+      if (next !== this.value) {
+        this.value = next;
+        this.render();
+        this.onTick?.();
+      }
     });
 
-    this.btnDown.addEventListener('click', () => {
-      this.setTemp(this.currentTemp - 1);
+    this.bindStepButton(this.downBtn, -1);
+    this.bindStepButton(this.upBtn, 1);
+
+    this.applyBtn.addEventListener('click', () => {
+      this.onConfirm(this.value);
+      this.requestClose();
     });
 
-    this.btnUp.addEventListener('click', () => {
-      this.setTemp(this.currentTemp + 1);
+    this.dialog.addEventListener('click', (e) => {
+      if (e.target === this.dialog && !('closedBy' in HTMLDialogElement.prototype)) {
+        this.requestClose();
+      }
     });
 
-    this.btnApply.addEventListener('click', () => {
-      const chosen = this.currentTemp;
-      this.dialog.close('apply');
-      onApply(chosen);
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.requestClose();
     });
 
     this.dialog.addEventListener('close', () => {
-      this.dialog.returnValue = '';
-      onClose();
+      this.stopHoldRepeat();
+      this.dialog.removeAttribute('data-closing');
+      this.isClosing = false;
+      this.onClose();
     });
 
-    this.setTemp(36);
+    this.render();
   }
 
-  private setTemp(val: number): void {
-    const clamped = Math.max(30, Math.min(80, Math.round(val)));
-    this.currentTemp = clamped;
-    this.slider.value = String(clamped);
-    this.readout.textContent = `${clamped}°C`;
-    this.readout.classList.toggle('is-69', clamped === 69);
+  private bindStepButton(btn: HTMLButtonElement, delta: number): void {
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      this.step(delta);
+      this.stopHoldRepeat();
+      this.holdDelayTimer = window.setTimeout(() => {
+        this.holdRepeatTimer = window.setInterval(() => {
+          this.step(delta);
+        }, 85);
+      }, 360);
+    });
+
+    const stop = () => this.stopHoldRepeat();
+    btn.addEventListener('pointerup', stop);
+    btn.addEventListener('pointercancel', stop);
+    btn.addEventListener('pointerleave', stop);
+
+    // Keyboard activation (Enter / Space) fires click with detail === 0
+    btn.addEventListener('click', (e) => {
+      if (e.detail === 0) {
+        this.step(delta);
+      }
+    });
   }
 
-  public open(): void {
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
+  private stopHoldRepeat(): void {
+    if (this.holdDelayTimer !== null) {
+      window.clearTimeout(this.holdDelayTimer);
+      this.holdDelayTimer = null;
     }
-    this.dialog.showModal();
+    if (this.holdRepeatTimer !== null) {
+      window.clearInterval(this.holdRepeatTimer);
+      this.holdRepeatTimer = null;
+    }
   }
 
-  public isOpen(): boolean {
-    return this.dialog.open;
+  private step(delta: number): void {
+    const next = Math.max(15, Math.min(85, this.value + delta));
+    if (next !== this.value) {
+      this.value = next;
+      this.render();
+      this.onTick?.();
+    }
+  }
+
+  public reset(): void {
+    this.value = 24;
+    this.stopHoldRepeat();
+    this.render();
+  }
+
+  public open(currentTemp?: number): void {
+    if (typeof currentTemp === 'number') {
+      this.value = Math.max(15, Math.min(85, Math.round(currentTemp)));
+    }
+    this.isClosing = false;
+    this.dialog.removeAttribute('data-closing');
+    this.render();
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+    }
+  }
+
+  public requestClose(): void {
+    this.stopHoldRepeat();
+    if (!this.dialog.open || this.isClosing) return;
+    this.isClosing = true;
+    this.dialog.setAttribute('data-closing', '');
+    window.setTimeout(() => {
+      if (this.dialog.open) {
+        this.dialog.close('cancel');
+      }
+      this.dialog.removeAttribute('data-closing');
+      this.isClosing = false;
+    }, 150);
+  }
+
+  private render(): void {
+    this.slider.value = String(this.value);
+    const pct = ((this.value - 15) / (85 - 15)) * 100;
+    this.slider.style.setProperty('--slider-progress', `${pct.toFixed(1)}%`);
+    this.slider.setAttribute('aria-valuetext', `${this.value}도`);
+    this.readout.textContent = `${this.value}°C`;
   }
 }

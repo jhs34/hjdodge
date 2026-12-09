@@ -61,6 +61,7 @@ export interface GrannyUpdateResult {
   blockedByHeat: boolean;
   nearDoorId: string | null;
   currentSpeed: number;
+  justSpottedPlayer: boolean;
 }
 
 function appendExactTarget(path: Vec3[], exactTarget: Vec3): Vec3[] {
@@ -340,6 +341,7 @@ export class GrannyAI {
   }
 
   public update(dt: number, ctx: GrannyUpdateContext): GrannyUpdateResult {
+    const prevState = this.state;
     const result: GrannyUpdateResult = {
       caughtPlayer: false,
       stepped: false,
@@ -347,6 +349,7 @@ export class GrannyAI {
       blockedByHeat: false,
       nearDoorId: null,
       currentSpeed: 0,
+      justSpottedPlayer: false,
     };
 
     if (this.state === 'DORMANT') {
@@ -414,11 +417,13 @@ export class GrannyAI {
           this.isInsideGrannyBedroomZone(this.pos) ||
           Math.hypot(this.pos.x - -5.6, this.pos.z - 2.5) < 1.3
         ) {
+          this.pos.x = -5.6;
           this.pos.z = 2.15;
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
           this.chaseGraceTimer = 0;
+          this.stuckTimer = 0;
           result.blockedByHeat = true;
           return result;
         }
@@ -594,11 +599,13 @@ export class GrannyAI {
           ctx.grannyRoomHeated &&
           this.isInsideGrannyBedroomZone({ x: rawNextX, y: nextY, z: rawNextZ })
         ) {
+          this.pos.x = -5.6;
           this.pos.z = 2.15;
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
           this.chaseGraceTimer = 0;
+          this.stuckTimer = 0;
           result.blockedByHeat = true;
           return result;
         }
@@ -615,13 +622,9 @@ export class GrannyAI {
           resolved.z - this.pos.z,
         );
 
-        if (
-          this.state === 'CHASE' &&
-          stepDist > 0.01 &&
-          actualMove < stepDist * 0.35
-        ) {
+        if (stepDist > 0.01 && actualMove < stepDist * 0.35) {
           this.stuckTimer += dt;
-          if (this.stuckTimer >= 0.16) {
+          if (this.state === 'CHASE' && this.stuckTimer >= 0.16) {
             this.stuckTimer = 0;
             this.forceNavTimer = 1.1;
             this.currentPath = appendExactTarget(
@@ -632,6 +635,33 @@ export class GrannyAI {
               ),
               chaseTarget,
             );
+          } else if (
+            this.state === 'INVESTIGATE' &&
+            this.stuckTimer >= 0.35
+          ) {
+            this.stuckTimer = 0;
+            if (this.currentPath.length > 1) {
+              this.currentPath.shift();
+            } else if (this.lastKnownPos) {
+              this.currentPath = appendExactTarget(
+                findNavPath(
+                  { x: resolved.x, y: nextY, z: resolved.z },
+                  this.lastKnownPos,
+                  navOptions,
+                ),
+                this.lastKnownPos,
+              );
+            } else {
+              this.currentPath = [];
+            }
+          } else if (this.state === 'PATROL' && this.stuckTimer >= 0.35) {
+            this.stuckTimer = 0;
+            if (this.currentPath.length > 1) {
+              this.currentPath.shift();
+            } else {
+              this.currentPath = [];
+              this.pickNextPatrolPath(navOptions);
+            }
           }
         } else {
           this.stuckTimer = 0;
@@ -663,7 +693,9 @@ export class GrannyAI {
       }
     }
 
-    // Open closed doors when Granny approaches
+    // Open closed doors when Granny approaches them head-on
+    const fwdX = Math.sin(this.yaw);
+    const fwdZ = Math.cos(this.yaw);
     for (const door of ctx.doors) {
       if (door.isOpen) continue;
       if (Math.abs(door.hingePos.y - this.pos.y) > 1.5) continue;
@@ -671,10 +703,15 @@ export class GrannyAI {
         door.axis === 'x' ? door.hingePos.x + door.width / 2 : door.hingePos.x;
       const doorCenterZ =
         door.axis === 'z' ? door.hingePos.z + door.width / 2 : door.hingePos.z;
-      const d = Math.hypot(doorCenterX - this.pos.x, doorCenterZ - this.pos.z);
+      const toDoorX = doorCenterX - this.pos.x;
+      const toDoorZ = doorCenterZ - this.pos.z;
+      const d = Math.hypot(toDoorX, toDoorZ);
       if (d < 1.5) {
-        result.nearDoorId = door.id;
-        break;
+        const dot = d > 0.001 ? (toDoorX * fwdX + toDoorZ * fwdZ) / d : 1;
+        if (d < 0.95 || dot > 0.3) {
+          result.nearDoorId = door.id;
+          break;
+        }
       }
     }
 
@@ -706,6 +743,10 @@ export class GrannyAI {
       ) {
         result.caughtPlayer = true;
       }
+    }
+
+    if (prevState !== 'CHASE' && this.state === 'CHASE') {
+      result.justSpottedPlayer = true;
     }
 
     return result;

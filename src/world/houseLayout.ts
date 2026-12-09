@@ -486,7 +486,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
 
     // 2F Room Gimmicks
     { id: 'interact_start_note', kind: 'note', label: '낡은 메모 읽기', worldPos: { x: -3.15, y: f2 + 0.92, z: 4.3 }, radius: 1.6 },
-    { id: 'interact_master_dresser', kind: 'dresser', label: '화장대 서랍 열기', worldPos: { x: -15.5, y: f2 + 0.68, z: -4.25 }, radius: 1.55, active: true },
+    { id: 'interact_master_dresser', kind: 'dresser', label: '화장대 서랍 열기', worldPos: { x: -15.5, y: f2 + 0.68, z: -4.25 }, radius: 1.75, active: true },
     { id: 'interact_prison_keypad', kind: 'prison_keypad', label: '비밀번호 입력기', worldPos: { x: 11.82, y: f2 + 1.38, z: -1.75 }, radius: 1.7, active: true },
     { id: 'interact_prison_vase', kind: 'vase', label: '꽃병 깨뜨리기', worldPos: { x: 23.2, y: f2 + 1.1, z: 0 }, radius: 1.65, active: true },
 

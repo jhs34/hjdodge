@@ -95,8 +95,16 @@ export class TeacherPark {
 
     const hasDom = typeof document !== 'undefined';
     const fallbackTex = hasDom ? createTeacherParkFallbackTexture() : null;
-    const faceMat = new THREE.MeshBasicMaterial(
-      fallbackTex ? { map: fallbackTex } : { color: 0xd1b395 },
+    const faceMat = new THREE.MeshPhongMaterial(
+      fallbackTex
+        ? {
+            map: fallbackTex,
+            emissive: 0xffffff,
+            emissiveMap: fallbackTex,
+            emissiveIntensity: 0.34,
+            shininess: 14,
+          }
+        : { color: 0xd1b395, shininess: 14 },
     );
     const facePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(0.3, 0.32),
@@ -264,7 +272,20 @@ export class TeacherPark {
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();
-        if (!Array.isArray(obj.material)) obj.material.dispose();
+        const disposeMat = (m: THREE.Material) => {
+          if (
+            m instanceof THREE.MeshBasicMaterial ||
+            m instanceof THREE.MeshPhongMaterial
+          ) {
+            m.map?.dispose();
+          }
+          m.dispose();
+        };
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach(disposeMat);
+        } else {
+          disposeMat(obj.material);
+        }
       } else if (obj instanceof THREE.Sprite) {
         obj.material.map?.dispose();
         obj.material.dispose();

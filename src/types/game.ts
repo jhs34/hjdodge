@@ -172,4 +172,7 @@ export interface HudSnapshot {
   inBloodyBathroom: boolean;
   hidingMode: HidingType | 'none';
   interactLabel: string | null;
+  spottedWhileHiding?: boolean;
+  itemAccentHex?: string | null;
+  elapsedSec?: number;
 }

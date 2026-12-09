@@ -15,6 +15,8 @@ export class GrannyVisual {
   private readonly statusRingMat: THREE.MeshBasicMaterial;
   private readonly statusRing: THREE.Mesh;
   private readonly stuckNeedle = new THREE.Group();
+  private readonly chaseEyeMat: THREE.MeshBasicMaterial;
+  private readonly chaseEyes: THREE.Mesh[] = [];
 
   private walkPhase = 0;
 
@@ -135,7 +137,13 @@ export class GrannyVisual {
     this.headGroup.add(hairCap);
 
     const fallbackTex = createGrannyFaceFallbackTexture();
-    const faceMat = new THREE.MeshBasicMaterial({ map: fallbackTex });
+    const faceMat = new THREE.MeshPhongMaterial({
+      map: fallbackTex,
+      emissive: 0xffffff,
+      emissiveMap: fallbackTex,
+      emissiveIntensity: 0.34,
+      shininess: 16,
+    });
     const facePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(0.3, 0.34),
       faceMat,
@@ -143,10 +151,24 @@ export class GrannyVisual {
     facePlane.position.set(0, 0, 0.164);
     this.headGroup.add(facePlane);
 
+    this.chaseEyeMat = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
+    const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
+    for (const ex of [-0.056, 0.056]) {
+      const eye = new THREE.Mesh(eyeGeo, this.chaseEyeMat);
+      eye.position.set(ex, 0.036, 0.168);
+      eye.visible = false;
+      this.headGroup.add(eye);
+      this.chaseEyes.push(eye);
+    }
+
     void loadCustomTextureOrFallback('granny_face', () => fallbackTex).then(
       (tex) => {
         faceMat.map = tex;
+        faceMat.emissiveMap = tex;
         faceMat.needsUpdate = true;
+        if (tex !== fallbackTex) {
+          fallbackTex.dispose();
+        }
       },
     );
 
@@ -175,6 +197,12 @@ export class GrannyVisual {
     this.stuckNeedle.visible = visible;
   }
 
+  public setChasing(chasing: boolean): void {
+    for (const eye of this.chaseEyes) {
+      eye.visible = chasing;
+    }
+  }
+
   public update(
     dt: number,
     pos: Vec3,
@@ -184,6 +212,7 @@ export class GrannyVisual {
   ): void {
     this.root.position.set(pos.x, pos.y, pos.z);
     this.root.rotation.y = yaw;
+    this.setChasing(state === 'CHASE');
 
     if (state === 'STUNNED') {
       // Collapsed forward onto floor for 30s
@@ -242,10 +271,19 @@ export class GrannyVisual {
     this.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();
+        const disposeMat = (m: THREE.Material) => {
+          if (
+            m instanceof THREE.MeshBasicMaterial ||
+            m instanceof THREE.MeshPhongMaterial
+          ) {
+            m.map?.dispose();
+          }
+          m.dispose();
+        };
         if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
+          obj.material.forEach(disposeMat);
         } else {
-          obj.material.dispose();
+          disposeMat(obj.material);
         }
       }
     });

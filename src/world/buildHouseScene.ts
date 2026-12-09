@@ -61,6 +61,9 @@ export interface BuiltHouseScene {
   carTrunkPivot: THREE.Group;
   carHeadlightMat: THREE.MeshBasicMaterial;
   garageShutter: THREE.Mesh;
+  carWheels: THREE.Mesh[];
+  carHeadlightBeam: THREE.Mesh;
+  updateAmbientDust: (dt: number) => void;
   applyRunClues: (
     password: [number, number, number],
     clueSinkIndex: number,
@@ -358,8 +361,9 @@ export function buildFullHouseScene(
   scene: THREE.Scene,
   doors: DoorDef[],
   items: WorldItem[],
+  maxAnisotropy = 1,
 ): BuiltHouseScene {
-  const textures = createHouseTextures();
+  const textures = createHouseTextures(maxAnisotropy);
   const tvStatic = new AnimatedTvStatic();
   const root = new THREE.Group();
   scene.add(root);
@@ -380,27 +384,92 @@ export function buildFullHouseScene(
     drivewayGroup,
   );
 
-  const floorMat = new THREE.MeshPhongMaterial({ map: textures.woodFloor, shininess: 14 });
-  const wallMat = new THREE.MeshPhongMaterial({ map: textures.wallpaper, shininess: 6 });
-  const ceilingMat = new THREE.MeshPhongMaterial({ map: textures.ceiling, shininess: 4 });
-  const woodMat = new THREE.MeshPhongMaterial({ map: textures.walnutWood, shininess: 20 });
-  const fabricMat = new THREE.MeshPhongMaterial({ map: textures.fabric, shininess: 4 });
-  const metalMat = new THREE.MeshPhongMaterial({ map: textures.rustedMetal, shininess: 55 });
-  const bloodTileMat = new THREE.MeshPhongMaterial({ map: textures.bloodTile, shininess: 26 });
-  const prisonStoneMat = new THREE.MeshPhongMaterial({ map: textures.prisonStone, shininess: 8 });
-  const kitchenTileMat = new THREE.MeshPhongMaterial({ map: textures.kitchenTile, shininess: 22 });
-  const concreteFloorMat = new THREE.MeshPhongMaterial({ map: textures.concreteFloor, shininess: 6 });
-  const concreteWallMat = new THREE.MeshPhongMaterial({ map: textures.concreteWall, shininess: 5 });
-  const carpetMat = new THREE.MeshPhongMaterial({ map: textures.carpet, shininess: 3 });
-  const blanketDefaultMat = new THREE.MeshPhongMaterial({ color: 0x3b2824, shininess: 4 });
-  const blanketMasterMat = new THREE.MeshPhongMaterial({ color: 0x48222a, shininess: 4 });
-  const pillowMat = new THREE.MeshPhongMaterial({ color: 0x9b8e7b, shininess: 5 });
-  const porcelainMat = new THREE.MeshPhongMaterial({ color: 0xb0aca4, shininess: 45 });
+  const floorMat = new THREE.MeshPhongMaterial({
+    map: textures.woodFloor,
+    bumpMap: textures.woodFloor,
+    bumpScale: 0.014,
+    shininess: 14,
+  });
+  const wallMat = new THREE.MeshPhongMaterial({
+    map: textures.wallpaper,
+    bumpMap: textures.wallpaper,
+    bumpScale: 0.012,
+    shininess: 6,
+  });
+  const ceilingMat = new THREE.MeshPhongMaterial({
+    map: textures.ceiling,
+    shininess: 4,
+  });
+  const woodMat = new THREE.MeshPhongMaterial({
+    map: textures.walnutWood,
+    bumpMap: textures.walnutWood,
+    bumpScale: 0.012,
+    shininess: 20,
+  });
+  const fabricMat = new THREE.MeshPhongMaterial({
+    map: textures.fabric,
+    shininess: 4,
+  });
+  const metalMat = new THREE.MeshPhongMaterial({
+    map: textures.rustedMetal,
+    shininess: 55,
+  });
+  const bloodTileMat = new THREE.MeshPhongMaterial({
+    map: textures.bloodTile,
+    bumpMap: textures.bloodTile,
+    bumpScale: 0.012,
+    shininess: 26,
+  });
+  const prisonStoneMat = new THREE.MeshPhongMaterial({
+    map: textures.prisonStone,
+    bumpMap: textures.prisonStone,
+    bumpScale: 0.018,
+    shininess: 8,
+  });
+  const kitchenTileMat = new THREE.MeshPhongMaterial({
+    map: textures.kitchenTile,
+    bumpMap: textures.kitchenTile,
+    bumpScale: 0.012,
+    shininess: 22,
+  });
+  const concreteFloorMat = new THREE.MeshPhongMaterial({
+    map: textures.concreteFloor,
+    bumpMap: textures.concreteFloor,
+    bumpScale: 0.014,
+    shininess: 6,
+  });
+  const concreteWallMat = new THREE.MeshPhongMaterial({
+    map: textures.concreteWall,
+    bumpMap: textures.concreteWall,
+    bumpScale: 0.014,
+    shininess: 5,
+  });
+  const carpetMat = new THREE.MeshPhongMaterial({
+    map: textures.carpet,
+    shininess: 3,
+  });
+  const blanketDefaultMat = new THREE.MeshPhongMaterial({
+    color: 0x3b2824,
+    shininess: 4,
+  });
+  const blanketMasterMat = new THREE.MeshPhongMaterial({
+    color: 0x48222a,
+    shininess: 4,
+  });
+  const pillowMat = new THREE.MeshPhongMaterial({
+    color: 0x9b8e7b,
+    shininess: 5,
+  });
+  const porcelainMat = new THREE.MeshPhongMaterial({
+    color: 0xb0aca4,
+    shininess: 45,
+  });
 
   // Brighter horror ambience so every corner & clue stays crisp when searched
   root.add(new THREE.HemisphereLight(0xe6d9c5, 0x5c4f42, 1.45));
 
-  const dynamicClueTextures: THREE.Texture[] = [];
+  const staticBuiltTextures: THREE.Texture[] = [];
+  const runClueTextures: THREE.Texture[] = [];
 
   // =====================================================================
   // 2F EXPANDED BATCHED GEOMETRY
@@ -512,6 +581,24 @@ export function buildFullHouseScene(
   b2.addBathtub(10.75, f2, 5.5, porcelainMat, metalMat);
   b2.addBathtub(10.75, f2, 9.3, porcelainMat, metalMat);
 
+  // 2F batched ceiling fixture rosettes
+  for (const [lx, lz] of [
+    [0, 1.0],
+    [-14.0, -1.2],
+    [18.0, 0],
+    [8.2, 7.2],
+  ] as const) {
+    b2.addBox(0.38, 0.06, 0.38, lx, CEILING_2F_Y - 0.03, lz, metalMat);
+  }
+
+  // Prison Pit vertical stone chute walls down to y = f2 - 2.35
+  const pitDepth = 2.35;
+  const pitMidY = f2 - pitDepth / 2;
+  b2.addBox(0.24, pitDepth, 8.2, 14.12, pitMidY, 0, prisonStoneMat);
+  b2.addBox(0.24, pitDepth, 8.2, 18.48, pitMidY, 0, prisonStoneMat);
+  b2.addBox(4.5, pitDepth, 0.24, 16.3, pitMidY, -4.12, prisonStoneMat);
+  b2.addBox(4.5, pitDepth, 0.24, 16.3, pitMidY, 4.12, prisonStoneMat);
+
   b2.flushInto(floor2Group);
 
   // Master Vanity Drawer fixed cleanly inside dresserRoot at (-15.5, f2, -4.75)
@@ -567,7 +654,7 @@ export function buildFullHouseScene(
 
   // Torn sketch beside Prison Keypad: [Mirror] -> [Faucet] -> [Spider]
   const keypadSketchTex = createKeypadOrderSketchTexture();
-  dynamicClueTextures.push(keypadSketchTex);
+  staticBuiltTextures.push(keypadSketchTex);
   const keypadSketchPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 0.28),
     new THREE.MeshBasicMaterial({ map: keypadSketchTex }),
@@ -626,7 +713,7 @@ export function buildFullHouseScene(
 
   const bloodPuddleTex = createBloodPuddleTexture();
   const bloodDripTex = createBloodDripTexture();
-  dynamicClueTextures.push(bloodPuddleTex, bloodDripTex);
+  staticBuiltTextures.push(bloodPuddleTex, bloodDripTex);
 
   const tubBloodMarks = new THREE.Group();
   tubBloodMarks.position.set(10.75, f2, 5.5);
@@ -850,6 +937,14 @@ export function buildFullHouseScene(
   b1f.addBox(0.08, 0.24, 0.14, 6.86, f1 + 1.35, 7.2, porcelainMat);
   b1f.addBox(0.05, 0.08, 0.05, 6.81, f1 + 1.35, 7.2, metalMat);
 
+  for (const [lx, lz] of [
+    [-16.0, -6.5],
+    [-5.8, 7.5],
+    [3.2, 7.4],
+  ] as const) {
+    b1f.addBox(0.38, 0.06, 0.38, lx, CEILING_1F_Y - 0.03, lz, metalMat);
+  }
+
   b1f.flushInto(floor1Group);
 
   // Kitchen Sink
@@ -872,7 +967,7 @@ export function buildFullHouseScene(
 
   const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 의 불꽃이 막는다']);
   const hintSinkTex = createSubtleHintTexture(['가장 아끼는 씽크대에', '열쇠 1이 떨어지면...']);
-  dynamicClueTextures.push(hint69Tex, hintSinkTex);
+  staticBuiltTextures.push(hint69Tex, hintSinkTex);
 
   const hint69Plane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
@@ -919,6 +1014,9 @@ export function buildFullHouseScene(
   void loadCustomTextureOrFallback('granny_face', () => textures.portraitFallback).then((tex) => {
     portraitMat.map = tex;
     portraitMat.needsUpdate = true;
+    if (tex !== textures.portraitFallback) {
+      staticBuiltTextures.push(tex);
+    }
   });
 
   const emptyBulbMat = new THREE.MeshBasicMaterial({ color: 0x22201d });
@@ -1034,6 +1132,19 @@ export function buildFullHouseScene(
   bb1.addBox(2.05, 0.12, 0.95, 9.4, b1 + 0.5, 11.6, fabricMat);
   bb1.addBox(1.4, 0.78, 1.3, 16.8, b1 + 0.39, 15.2, woodMat);
 
+  // B1 ceiling sockets & Knife Room wall launcher slits
+  for (const [lx, lz] of [
+    [7.5, -5.0],
+    [-2.8, 12.0],
+    [12.6, 11.5],
+  ] as const) {
+    bb1.addBox(0.38, 0.06, 0.38, lx, CEILING_B1_Y - 0.03, lz, metalMat);
+  }
+  for (const sz of [8.4, 11.4, 14.4]) {
+    bb1.addBox(0.06, 0.22, 0.45, -9.36, b1 + 1.05, sz, metalMat);
+    bb1.addBox(0.06, 0.22, 0.45, 3.86, b1 + 1.05, sz, metalMat);
+  }
+
   bb1.flushInto(floorB1Group);
 
   // Escape Car Group at (-4.0, b1, -5.4)
@@ -1045,12 +1156,43 @@ export function buildFullHouseScene(
   addBox(carGroup, 4.9, 0.72, 2.08, 0, 0.58, 0, carBodyMat);
   addBox(carGroup, 2.35, 0.62, 1.88, 0.15, 1.24, 0, carBodyMat);
   addBox(carGroup, 2.42, 0.44, 1.72, 0.15, 1.24, 0, glassMat);
-  for (const [wx, wz] of [[-1.55, -0.96], [-1.55, 0.96], [1.55, -0.96], [1.55, 0.96]]) {
-    addBox(carGroup, 0.68, 0.68, 0.24, wx, 0.34, wz, tireMat);
+  const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14);
+  tireGeo.rotateX(Math.PI / 2);
+  const capGeo = new THREE.BoxGeometry(0.46, 0.08, 0.26);
+  const carWheels: THREE.Mesh[] = [];
+  for (const [wx, wz] of [
+    [-1.55, -0.96],
+    [-1.55, 0.96],
+    [1.55, -0.96],
+    [1.55, 0.96],
+  ]) {
+    const wheel = new THREE.Mesh(tireGeo, tireMat);
+    wheel.position.set(wx, 0.36, wz);
+    const cap = new THREE.Mesh(capGeo, metalMat);
+    wheel.add(cap);
+    carGroup.add(wheel);
+    carWheels.push(wheel);
   }
   const carHeadlightMat = new THREE.MeshBasicMaterial({ color: 0x5c5848 });
   addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, -0.7, carHeadlightMat);
   addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, 0.7, carHeadlightMat);
+  const beamGeo = new THREE.ConeGeometry(1.15, 5.2, 12, 1, true);
+  beamGeo.translate(0, -2.6, 0);
+  beamGeo.rotateZ(-Math.PI / 2);
+  const carHeadlightBeam = new THREE.Mesh(
+    beamGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  carHeadlightBeam.position.set(-2.5, 0.62, 0);
+  carHeadlightBeam.visible = false;
+  carGroup.add(carHeadlightBeam);
+
   const taillightMat = new THREE.MeshBasicMaterial({ color: 0xb82222 });
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat);
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat);
@@ -1193,6 +1335,52 @@ export function buildFullHouseScene(
   const trapsGroup = new THREE.Group();
   root.add(trapsGroup);
 
+  const dustCount = 64;
+  const dustPositions = new Float32Array(dustCount * 3);
+  const dustBaseY = new Float32Array(dustCount);
+  for (let i = 0; i < dustCount; i++) {
+    const band = i % 3;
+    const x =
+      band === 0
+        ? ((i * 73) % 36) - 16
+        : band === 1
+          ? ((i * 53) % 28) - 16
+          : ((i * 41) % 26) - 8;
+    const y =
+      band === 0
+        ? f2 + 0.6 + ((i * 19) % 22) * 0.12
+        : band === 1
+          ? f1 + 0.6 + ((i * 23) % 22) * 0.12
+          : b1 + 0.5 + ((i * 17) % 20) * 0.12;
+    const z = ((i * 37) % 20) - 10;
+    dustPositions[i * 3] = x;
+    dustPositions[i * 3 + 1] = y;
+    dustPositions[i * 3 + 2] = z;
+    dustBaseY[i] = y;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+  const dustMat = new THREE.PointsMaterial({
+    color: 0xe6dac4,
+    size: 0.045,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  root.add(dustPoints);
+  let dustClock = 0;
+  const updateAmbientDust = (dt: number): void => {
+    dustClock += dt;
+    const posAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    for (let i = 0; i < dustCount; i++) {
+      arr[i * 3 + 1] =
+        dustBaseY[i] + Math.sin(dustClock * 0.7 + i * 0.9) * 0.18;
+    }
+    posAttr.needsUpdate = true;
+  };
+
   const applyRunClues = (
     password: [number, number, number],
     clueSinkIndex: number,
@@ -1203,14 +1391,14 @@ export function buildFullHouseScene(
     bathWater.position.set(10.75, f2 + 0.14, deadlyTubZ);
 
     if (typeof document === 'undefined') return;
-    while (dynamicClueTextures.length > 2) {
-      dynamicClueTextures.pop()?.dispose();
+    while (runClueTextures.length > 0) {
+      runClueTextures.pop()?.dispose();
     }
 
     const mTex = createClueMirrorTexture(password[0]);
     mirrorClueMat.map = mTex;
     mirrorClueMat.needsUpdate = true;
-    dynamicClueTextures.push(mTex);
+    runClueTextures.push(mTex);
 
     sinkMirrorMats.forEach((mat, idx) => {
       const tex =
@@ -1219,13 +1407,13 @@ export function buildFullHouseScene(
           : createBlankMirrorTexture();
       mat.map = tex;
       mat.needsUpdate = true;
-      dynamicClueTextures.push(tex);
+      runClueTextures.push(tex);
     });
 
     const sTex = createClueSpiderWallTexture(password[2]);
     spiderClueMat.map = sTex;
     spiderClueMat.needsUpdate = true;
-    dynamicClueTextures.push(sTex);
+    runClueTextures.push(sTex);
   };
 
   let cutsceneMode: 'NONE' | 'ENDING_1' | 'ENDING_2' = 'NONE';
@@ -1239,6 +1427,9 @@ export function buildFullHouseScene(
       stairs21Group.visible = false;
       stairs1BGroup.visible = false;
       drivewayGroup.visible = true;
+      b1Light.intensity = 3.3;
+      knifeRoomLight.intensity = 0;
+      storageRoomLight.intensity = 0;
     } else if (mode === 'ENDING_2') {
       floor2Group.visible = false;
       floor1Group.visible = true;
@@ -1257,11 +1448,11 @@ export function buildFullHouseScene(
     playerZ: number,
   ) => {
     if (cutsceneMode !== 'NONE') return;
-    void playerX;
-    void playerZ;
+    const nearB1Stairs =
+      playerY <= 0.35 && playerX >= 6.5 && playerZ <= -10.5;
     floor2Group.visible = playerY >= -2.2;
     floor1Group.visible = playerY >= -2.6;
-    floorB1Group.visible = playerY <= 0.35;
+    floorB1Group.visible = playerY <= -0.35 || nearB1Stairs;
     stairs21Group.visible = playerY >= -1.4;
     stairs1BGroup.visible = playerY <= 1.2;
     drivewayGroup.visible = false;
@@ -1269,6 +1460,13 @@ export function buildFullHouseScene(
     const upperRoomWeight = Math.max(0, Math.min(1, (playerY - 1.5) / 1.8));
     masterRoomLight.intensity = 3.0 * upperRoomWeight;
     prisonRoomLight.intensity = 2.6 * upperRoomWeight;
+
+    const b1Weight = nearB1Stairs
+      ? 0.85
+      : Math.max(0, Math.min(1, (-0.1 - playerY) / 1.5));
+    b1Light.intensity = 3.3 * b1Weight;
+    knifeRoomLight.intensity = 3.0 * b1Weight;
+    storageRoomLight.intensity = 3.0 * b1Weight;
   };
   updateVisibilityForPlayer(0, FLOOR_2F_Y, 7.2);
 
@@ -1302,13 +1500,16 @@ export function buildFullHouseScene(
     carTrunkPivot,
     carHeadlightMat,
     garageShutter,
+    carWheels,
+    carHeadlightBeam,
+    updateAmbientDust,
     applyRunClues,
     updateVisibilityForPlayer,
     setCutsceneFloorMode,
     dispose: () => {
       root.removeFromParent();
       root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
           obj.geometry.dispose();
           if (Array.isArray(obj.material)) {
             obj.material.forEach((m) => m.dispose());
@@ -1318,7 +1519,8 @@ export function buildFullHouseScene(
         }
       });
       Object.values(textures).forEach((t) => t.dispose());
-      dynamicClueTextures.forEach((t) => t.dispose());
+      staticBuiltTextures.forEach((t) => t.dispose());
+      runClueTextures.forEach((t) => t.dispose());
       tvStatic.texture.dispose();
     },
   };

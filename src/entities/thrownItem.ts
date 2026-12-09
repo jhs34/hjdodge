@@ -16,6 +16,7 @@ export class ThrownItemController {
   private vel: Vec3 = { x: 0, y: 0, z: 0 };
   private mesh: THREE.Group | null = null;
   private age = 0;
+  private startFloorY = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -23,6 +24,10 @@ export class ThrownItemController {
 
   public isActive(): boolean {
     return this.active;
+  }
+
+  public getActiveItemId(): ItemId | null {
+    return this.active ? this.itemId : null;
   }
 
   public launch(
@@ -40,6 +45,8 @@ export class ThrownItemController {
 
     const speed = 5.2 + p * 7.8;
     this.itemId = itemId;
+    this.startFloorY =
+      origin.y >= 3.0 ? 4.0 : origin.y >= -1.0 ? 0.0 : -4.0;
     this.pos = {
       x: origin.x + nx * 0.4,
       y: origin.y - 0.1 + ny * 0.35,
@@ -63,13 +70,19 @@ export class ThrownItemController {
     dt: number,
     walls: readonly WallBox[],
     ramps: readonly RampZone[],
+    prisonBridgeLocked = true,
   ): ThrownLandedResult | null {
     if (!this.active) return null;
     this.age += dt;
     this.vel.y -= 15.5 * dt;
 
     const nextX = this.pos.x + this.vel.x * dt;
-    const nextY = this.pos.y + this.vel.y * dt;
+    const ceilingY = this.startFloorY + 3.45;
+    let nextY = this.pos.y + this.vel.y * dt;
+    if (nextY >= ceilingY) {
+      nextY = ceilingY;
+      if (this.vel.y > 0) this.vel.y *= -0.35;
+    }
     const nextZ = this.pos.z + this.vel.z * dt;
 
     const floorYGuess =
@@ -106,6 +119,17 @@ export class ThrownItemController {
         y: Math.max(-4.0, floorY),
         z: this.pos.z,
       };
+      if (
+        !prisonBridgeLocked &&
+        landedPos.y >= 3.0 &&
+        landedPos.x >= 14.2 &&
+        landedPos.x <= 18.4 &&
+        Math.abs(landedPos.z) <= 4.1
+      ) {
+        landedPos.x = 13.8;
+        landedPos.y = 4.0;
+        landedPos.z = Math.max(-2.6, Math.min(2.6, landedPos.z));
+      }
       const landedId = this.itemId;
       this.clear();
       return { itemId: landedId, pos: landedPos };

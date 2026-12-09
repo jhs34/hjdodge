@@ -27,7 +27,11 @@ export class EndingCutsceneController {
 
     builtScene.setCutsceneFloorMode('ENDING_1');
     builtScene.carHeadlightMat.color.setHex(0xffffd4);
+    builtScene.carHeadlightBeam.visible = true;
     builtScene.carTrunkPivot.rotation.z = 0;
+    for (const wheel of builtScene.carWheels) {
+      wheel.rotation.z = 0;
+    }
 
     grannyVisual.root.visible = true;
     grannyVisual.setStuckNeedleVisible(false);
@@ -108,8 +112,12 @@ export class EndingCutsceneController {
       FLOOR_B1_Y + 1.45 + shutterProgress * 2.85;
 
     const u = Math.max(0, t - 1.3);
-    const carX = -4.0 - (3.8 * u + 0.72 * u * u);
+    const distDriven = 3.8 * u + 0.72 * u * u;
+    const carX = -4.0 - distDriven;
     builtScene.carGroup.position.x = carX;
+    for (const wheel of builtScene.carWheels) {
+      wheel.rotation.z = distDriven / 0.36;
+    }
 
     if (t >= 1.9 && !this.stageFlags.has('granny_chase')) {
       this.stageFlags.add('granny_chase');

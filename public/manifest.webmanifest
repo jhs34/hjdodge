@@ -1,9 +1,25 @@
 {
   "name": "형진할매 피하기",
   "short_name": "형진할매",
+  "description": "폐가에서 형진할매를 피해 단서를 모아 탈출하는 3D 공포 잠입 게임",
   "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
-  "background_color": "#090807",
-  "theme_color": "#090807"
+  "background_color": "#09080a",
+  "theme_color": "#09080a",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

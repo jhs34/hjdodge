@@ -306,16 +306,16 @@ export class GameEngine {
     try {
       const gl = this.renderer.getContext();
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (dbg) {
-        const rendererStr = String(
-          gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '',
-        );
-        return /SwiftShader|llvmpipe|Software/i.test(rendererStr);
-      }
+      const unmasked = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '')
+        : '';
+      const baseRenderer = String(gl.getParameter(gl.RENDERER) ?? '');
+      return /SwiftShader|llvmpipe|Software/i.test(
+        `${unmasked} ${baseRenderer}`,
+      );
     } catch {
-      // Ignore
+      return false;
     }
-    return false;
   }
 
   private async initCustomMedia(): Promise<void> {
@@ -470,6 +470,7 @@ export class GameEngine {
     this.builtScene.garageShutter.position.y = FLOOR_B1_Y + 1.45;
 
     this.builtScene.emptyRoomLight.intensity = 0;
+    this.builtScene.emptyRoomLight.visible = false;
     this.builtScene.emptyBulbMat.color.setHex(0x22201d);
     this.builtScene.spiderRig.position.set(3.2, 3.25, 7.4);
     const switchTarget = this.world.interactables.find(
@@ -989,6 +990,7 @@ export class GameEngine {
     if (target.kind === 'light_switch') {
       target.active = false;
       this.builtScene.emptyBulbMat.color.setHex(0xfff4d2);
+      this.builtScene.emptyRoomLight.visible = true;
       this.builtScene.emptyRoomLight.intensity = 2.4;
       this.sound.playButtonClick();
       this.sound.playSpiderScreech();
@@ -1430,7 +1432,7 @@ export class GameEngine {
       return;
     }
     this.renderAccumulator += dt;
-    if (this.renderAccumulator >= 0.066) {
+    if (this.renderAccumulator >= 0.125) {
       this.renderAccumulator = 0;
       this.renderer.render(this.scene, this.camera);
     }
@@ -1442,14 +1444,19 @@ export class GameEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
+    const upperRoomWeight = Math.max(
+      0,
+      Math.min(1, (this.player.pos.y - 1.5) / 1.8),
+    );
     const hallFlicker =
       Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
         ? 2.1
         : 2.9;
-    this.builtScene.hallLampLight.intensity = hallFlicker;
+    this.builtScene.hallLampLight.intensity =
+      hallFlicker * (0.38 + 0.62 * upperRoomWeight);
     const bathFlicker =
       Math.sin(this.elapsed * 23) > 0.88 ? 1.9 : 2.5;
-    this.builtScene.bathLight.intensity = bathFlicker;
+    this.builtScene.bathLight.intensity = bathFlicker * upperRoomWeight;
 
     this.updateDoorsAndProps(dt);
     this.updateLivingRoomTv(dt);
@@ -2012,6 +2019,20 @@ export class GameEngine {
       this.granny.resetForNewDay(true);
       this.knifeGauntlet.setVisible(true);
       this.teacherPark.setVisible(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      return;
+    }
+
+    if (devScene === 'hall_to_stairs') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.player.resetPosition({ x: 1.8, y: FLOOR_2F_Y, z: 0.2 });
+      this.player.yaw = -1.25;
+      this.player.pitch = -0.05;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
       this.syncWorldItemsVisuals();
       this.syncCameraToPlayer();
       return;

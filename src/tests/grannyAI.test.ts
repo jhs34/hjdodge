@@ -236,4 +236,123 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     ).toBe(true);
     expect(hearingGranny.state).toBe('INVESTIGATE');
   });
+
+  it('descends 2F->1F stairs in CHASE without stair oscillation', () => {
+    const world = createFullHouseWorldSpec();
+    const baseCtx = {
+      playerHidingSpotId: null,
+      playerHidingPos: null,
+      walls: world.walls,
+      ramps: world.ramps,
+      doors: world.doors,
+      traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
+      grannyRoomHeated: false,
+      prisonBridgeLocked: false,
+    };
+
+    const gDesc21 = new GrannyAI();
+    gDesc21.resetForNewDay(false);
+    gDesc21.pos = { x: 8.4, y: FLOOR_2F_Y, z: 0 };
+    gDesc21.state = 'CHASE';
+    const target1F = { x: -2.0, y: FLOOR_1F_Y, z: -12.6 };
+    let prevY21 = gDesc21.pos.y;
+    for (let i = 0; i < 120; i++) {
+      if (i % 15 === 0) gDesc21.hearNoise(target1F, 40);
+      gDesc21.update(0.1, { ...baseCtx, playerPos: target1F });
+      if (gDesc21.pos.z <= -2.8 && gDesc21.pos.z >= -11.6) {
+        expect(gDesc21.pos.y).toBeLessThanOrEqual(prevY21 + 0.05);
+      }
+      prevY21 = gDesc21.pos.y;
+      if (gDesc21.pos.y <= 0.15 && gDesc21.pos.z < -11.5) break;
+    }
+    expect(gDesc21.pos.y).toBeLessThanOrEqual(0.15);
+    expect(gDesc21.pos.z).toBeLessThan(-11.5);
+  });
+
+  it('ascends 1F->2F stairs in CHASE without oscillation', () => {
+    const world = createFullHouseWorldSpec();
+    const baseCtx = {
+      playerHidingSpotId: null,
+      playerHidingPos: null,
+      walls: world.walls,
+      ramps: world.ramps,
+      doors: world.doors,
+      traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
+      grannyRoomHeated: false,
+      prisonBridgeLocked: false,
+    };
+
+    const gAsc12 = new GrannyAI();
+    gAsc12.resetForNewDay(false);
+    gAsc12.pos = { x: 8.8, y: FLOOR_1F_Y, z: -13.6 };
+    gAsc12.state = 'CHASE';
+    const target2F = { x: 0, y: FLOOR_2F_Y, z: 0 };
+    let prevY12 = gAsc12.pos.y;
+    for (let i = 0; i < 120; i++) {
+      if (i % 15 === 0) gAsc12.hearNoise(target2F, 40);
+      gAsc12.update(0.1, { ...baseCtx, playerPos: target2F });
+      if (gAsc12.pos.z <= -2.8 && gAsc12.pos.z >= -11.6) {
+        expect(gAsc12.pos.y).toBeGreaterThanOrEqual(prevY12 - 0.05);
+      }
+      prevY12 = gAsc12.pos.y;
+      if (gAsc12.pos.y >= 3.85 && gAsc12.pos.z > -2.5) break;
+    }
+    expect(gAsc12.pos.y).toBeGreaterThanOrEqual(3.85);
+    expect(gAsc12.pos.z).toBeGreaterThan(-2.5);
+  });
+
+  it('descends 1F->B1 stairs in CHASE without oscillation', () => {
+    const world = createFullHouseWorldSpec();
+    const baseCtx = {
+      playerHidingSpotId: null,
+      playerHidingPos: null,
+      walls: world.walls,
+      ramps: world.ramps,
+      doors: world.doors,
+      traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
+      grannyRoomHeated: false,
+      prisonBridgeLocked: false,
+    };
+
+    const gDesc1B = new GrannyAI();
+    gDesc1B.resetForNewDay(false);
+    gDesc1B.pos = { x: 8.8, y: FLOOR_1F_Y, z: -13.6 };
+    gDesc1B.state = 'CHASE';
+    const targetB1 = { x: 10.0, y: -4.0, z: -9.5 };
+    let maxReachedX = gDesc1B.pos.x;
+    for (let i = 0; i < 140; i++) {
+      if (i % 15 === 0) gDesc1B.hearNoise(targetB1, 40);
+      gDesc1B.update(0.1, { ...baseCtx, playerPos: targetB1 });
+      maxReachedX = Math.max(maxReachedX, gDesc1B.pos.x);
+      if (gDesc1B.pos.y <= -3.85 && maxReachedX > 20.0) break;
+    }
+    expect(gDesc1B.pos.y).toBeLessThanOrEqual(-3.85);
+    expect(maxReachedX).toBeGreaterThan(20.0);
+  });
+
+  it('descends 2F->1F stairs smoothly when player is visible in 1F Living Room instead of bouncing against railing', () => {
+    const world = createFullHouseWorldSpec();
+    const baseCtx = {
+      playerHidingSpotId: null,
+      playerHidingPos: null,
+      walls: world.walls,
+      ramps: world.ramps,
+      doors: world.doors,
+      traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
+      grannyRoomHeated: false,
+      prisonBridgeLocked: false,
+    };
+
+    const gMidStair = new GrannyAI();
+    gMidStair.resetForNewDay(false);
+    gMidStair.pos = { x: 8.4, y: 2.0, z: -7.2 };
+    gMidStair.yaw = -Math.PI + 0.35;
+    gMidStair.state = 'CHASE';
+    const visibleAtriumTarget = { x: 5.5, y: FLOOR_1F_Y, z: -13.0 };
+    for (let i = 0; i < 50; i++) {
+      gMidStair.update(0.1, { ...baseCtx, playerPos: visibleAtriumTarget });
+      if (gMidStair.pos.y <= 0.15) break;
+    }
+    expect(gMidStair.pos.y).toBeLessThanOrEqual(0.15);
+  });
 });

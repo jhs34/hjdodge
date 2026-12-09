@@ -45,9 +45,11 @@ const RAW_NODES: NavNode[] = [
   // =====================================================================
   // STAIRS 2F <-> 1F (X in [7.0, 9.8], Z: -2.8 -> -11.6)
   // =====================================================================
-  { id: 's21_top', x: 8.4, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_e', 's21_mid'] },
-  { id: 's21_mid', x: 8.4, y: 2.0, z: -7.2, room: 'hallway_2f', neighbors: ['s21_top', 's21_bot'] },
-  { id: 's21_bot', x: 8.4, y: 0.0, z: -12.6, room: 'living_room', neighbors: ['s21_mid', 'f1_land'] },
+  { id: 's21_top', x: 8.4, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_e', 's21_u'] },
+  { id: 's21_u', x: 8.4, y: 3.0, z: -5.0, room: 'hallway_2f', neighbors: ['s21_top', 's21_mid'] },
+  { id: 's21_mid', x: 8.4, y: 2.0, z: -7.2, room: 'hallway_2f', neighbors: ['s21_u', 's21_l'] },
+  { id: 's21_l', x: 8.4, y: 1.0, z: -9.4, room: 'hallway_2f', neighbors: ['s21_mid', 's21_bot'] },
+  { id: 's21_bot', x: 8.4, y: 0.0, z: -11.6, room: 'living_room', neighbors: ['s21_l', 'f1_land'] },
 
   // =====================================================================
   // 1F (Y = 0.0) — Living perimeter loop + 2 Kitchen doors
@@ -79,14 +81,17 @@ const RAW_NODES: NavNode[] = [
   // =====================================================================
   // STAIRS 1F <-> B1 (X: 11.0 -> 20.2, Z: -13.6)
   // =====================================================================
-  { id: 's1b_top', x: 11.0, y: 0.0, z: -13.6, room: 'living_room', neighbors: ['f1_land', 's1b_mid'] },
-  { id: 's1b_mid', x: 15.6, y: -2.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_top', 's1b_bot'] },
-  { id: 's1b_bot', x: 21.0, y: -4.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_mid', 'b1_e'] },
+  { id: 's1b_top', x: 11.0, y: 0.0, z: -13.6, room: 'living_room', neighbors: ['f1_land', 's1b_u'] },
+  { id: 's1b_u', x: 13.3, y: -1.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_top', 's1b_mid'] },
+  { id: 's1b_mid', x: 15.6, y: -2.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_u', 's1b_l'] },
+  { id: 's1b_l', x: 17.9, y: -3.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_mid', 's1b_bot'] },
+  { id: 's1b_bot', x: 20.2, y: -4.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_l', 'b1_stair_land'] },
+  { id: 'b1_stair_land', x: 21.2, y: -4.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_bot', 'b1_e'] },
 
   // =====================================================================
   // B1 (Y = -4.0) — Expanded garage, loop around pillars & rooms
   // =====================================================================
-  { id: 'b1_e', x: 20.8, y: -4.0, z: -6.5, room: 'basement_hall', neighbors: ['s1b_bot', 'b1_c_n', 'b1_storage_out'] },
+  { id: 'b1_e', x: 20.8, y: -4.0, z: -6.5, room: 'basement_hall', neighbors: ['b1_stair_land', 'b1_c_n', 'b1_storage_out'] },
   { id: 'b1_c_n', x: 10.0, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_e', 'b1_garage_n', 'b1_c_m'] },
   { id: 'b1_c_m', x: 9.8, y: -4.0, z: -2.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_s', 'b1_storage_out'] },
   { id: 'b1_garage_n', x: 0.5, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_w'] },
@@ -151,6 +156,26 @@ export function findNearestNavNode(
   return best;
 }
 
+function isPointAlongSegment(
+  p: Vec3,
+  a: Vec3,
+  b: Vec3,
+  maxT = 1.05,
+): boolean {
+  const abx = b.x - a.x;
+  const aby = (b.y - a.y) * 1.4;
+  const abz = b.z - a.z;
+  const lenSq = abx * abx + aby * aby + abz * abz;
+  if (lenSq < 1e-6) return false;
+  const t =
+    ((p.x - a.x) * abx + (p.y - a.y) * 1.4 * aby + (p.z - a.z) * abz) / lenSq;
+  if (t <= 0.02 || t >= maxT) return false;
+  const cx = a.x + abx * t;
+  const cy = (a.y * 1.4 + aby * t) / 1.4;
+  const cz = a.z + abz * t;
+  return dist3(p, { x: cx, y: cy, z: cz }) < 1.65;
+}
+
 export function findNavPath(
   fromPos: Vec3,
   toPos: Vec3,
@@ -187,6 +212,23 @@ export function findNavPath(
         const node = NAV_NODES.get(cursor);
         if (node) chain.unshift({ x: node.x, y: node.y, z: node.z });
         cursor = cameFrom.get(cursor);
+      }
+      while (
+        chain.length >= 2 &&
+        isPointAlongSegment(fromPos, chain[0], chain[1], 1.12)
+      ) {
+        chain.shift();
+      }
+      if (
+        chain.length >= 2 &&
+        isPointAlongSegment(
+          toPos,
+          chain[chain.length - 2],
+          chain[chain.length - 1],
+          0.92,
+        )
+      ) {
+        chain.pop();
       }
       return chain;
     }

@@ -418,7 +418,10 @@ export function buildFullHouseScene(
   b2.addBox(7.64, 0.14, 9.04, 8.3, f2 - 0.07, 7.2, bloodTileMat); // Bathroom
   b2.addBox(2.3, 0.14, 8.64, 13.05, f2 - 0.07, 0, prisonStoneMat); // Prison pre-bridge
   b2.addBox(6.8, 0.14, 8.64, 21.7, f2 - 0.07, 0, prisonStoneMat); // Prison far pedestal
-  b2.addBox(48, 0.16, 24, 1.5, CEILING_2F_Y + 0.08, 0.5, ceilingMat);
+  // Non-overlapping 2F ceiling panels stopping cleanly at Living Room atrium & stairwell boundaries
+  b2.addBox(46.5, 0.16, 14.6, 2.0, CEILING_2F_Y + 0.08, 4.5, ceilingMat);
+  b2.addBox(23.87, 0.16, 2.74, -9.315, CEILING_2F_Y + 0.08, -4.17, ceilingMat);
+  b2.addBox(13.4, 0.16, 1.54, 18.55, CEILING_2F_Y + 0.08, -3.57, ceilingMat);
 
   // Start room
   b2.addBox(8.64, h2, 0.24, 0, y2Mid, 10.4, wallMat);
@@ -682,28 +685,20 @@ export function buildFullHouseScene(
   tubBloodMarks.add(sideDrip);
   floor2Group.add(tubBloodMarks);
 
-  const backLoopLight = new THREE.PointLight(0xffe0b5, 2.4, 18.0, 0.95);
-  backLoopLight.position.set(-5.0, CEILING_2F_Y - 0.35, -4.1);
-  floor2Group.add(backLoopLight);
-
-  // 2F Lights
-  const hallLampLight = new THREE.PointLight(0xffd9a0, 2.9, 32.0, 0.95);
-  hallLampLight.position.set(0, CEILING_2F_Y - 0.35, 0);
+  // 2F Lights (consolidated to 4 lights for fast shader performance)
+  const hallLampLight = new THREE.PointLight(0xffd9a0, 3.1, 20.0, 0.95);
+  hallLampLight.position.set(0, CEILING_2F_Y - 0.35, 1.0);
   floor2Group.add(hallLampLight);
 
-  const startRoomLight = new THREE.PointLight(0xffe0b2, 2.6, 16.0, 0.95);
-  startRoomLight.position.set(0, CEILING_2F_Y - 0.35, 6.8);
-  floor2Group.add(startRoomLight);
-
-  const masterRoomLight = new THREE.PointLight(0xffd7a8, 2.8, 19.0, 0.95);
-  masterRoomLight.position.set(-16.5, CEILING_2F_Y - 0.35, 0);
+  const masterRoomLight = new THREE.PointLight(0xffd7a8, 3.0, 20.0, 0.95);
+  masterRoomLight.position.set(-14.0, CEILING_2F_Y - 0.35, -1.2);
   floor2Group.add(masterRoomLight);
 
-  const prisonRoomLight = new THREE.PointLight(0xd9cfc2, 2.6, 22.0, 0.95);
+  const prisonRoomLight = new THREE.PointLight(0xd9cfc2, 2.6, 20.0, 0.95);
   prisonRoomLight.position.set(18.0, CEILING_2F_Y - 0.35, 0);
   floor2Group.add(prisonRoomLight);
 
-  const bathLight = new THREE.PointLight(0xe85a5a, 2.5, 16.0, 0.95);
+  const bathLight = new THREE.PointLight(0xe85a5a, 2.5, 15.0, 0.95);
   bathLight.position.set(8.2, CEILING_2F_Y - 0.35, 7.2);
   floor2Group.add(bathLight);
 
@@ -730,7 +725,7 @@ export function buildFullHouseScene(
       b21.addBox(0.08, 0.96, 0.08, 7.0, sy + 0.48, sz, woodMat);
     }
   }
-  b21.addBox(3.04, 0.16, 9.64, 8.4, CEILING_2F_Y + 0.08, -7.5, ceilingMat);
+  b21.addBox(2.8, 0.16, 9.52, 8.52, CEILING_2F_Y + 0.08, -7.56, ceilingMat);
   b21.flushInto(stairs21Group);
 
   // =====================================================================
@@ -753,21 +748,21 @@ export function buildFullHouseScene(
   b1f.addBox(18.24, 0.16, 9.64, -2.0, CEILING_1F_Y + 0.08, 7.5, ceilingMat);
 
   // Double-height open cathedral ceilings (Y = CEILING_2F_Y) over Living Room Atrium
-  b1f.addBox(18.24, 0.16, 9.84, -2.0, CEILING_2F_Y + 0.08, -10.4, ceilingMat);
-  b1f.addBox(4.64, 0.16, 2.92, 4.8, CEILING_2F_Y + 0.08, -4.14, ceilingMat);
+  b1f.addBox(18.24, 0.16, 9.78, -2.0, CEILING_2F_Y + 0.08, -10.43, ceilingMat);
+  b1f.addBox(4.5, 0.16, 2.74, 4.87, CEILING_2F_Y + 0.08, -4.17, ceilingMat);
 
-  // Atrium perimeter upper/full-height walls & 2F overhang fascia enclosures
+  // Atrium perimeter upper/full-height walls & wood slab-edge trim along 2F overhang (avoids overlapping b2 walls!)
   b1f.addBox(18.24, 7.6, 0.24, -2.0, 3.8, -15.2, wallMat);
   b1f.addBox(4.12, h1, 0.24, 9.06, y1Mid, -15.2, wallMat);
   b1f.addBox(2.92, 4.0, 0.24, 8.46, 5.68, -12.2, wallMat);
   b1f.addBox(0.24, 4.0, 3.12, 7.0, 5.68, -13.76, wallMat);
   b1f.addBox(0.24, 4.0, 9.84, -11.0, 5.68, -10.4, wallMat);
-  b1f.addBox(13.72, 4.0, 0.16, -4.26, 5.68, -5.54, wallMat);
-  b1f.addBox(0.16, 4.0, 2.94, 2.54, 5.68, -4.15, wallMat);
-  b1f.addBox(4.64, 4.0, 0.16, 4.8, 5.68, -2.74, wallMat);
+  b1f.addBox(13.62, 0.4, 0.26, -4.19, 3.8, -5.4, woodMat);
+  b1f.addBox(0.26, 0.4, 2.86, 2.5, 3.8, -4.1, woodMat);
+  b1f.addBox(4.62, 0.4, 0.26, 4.81, 3.8, -2.8, woodMat);
 
   // Split X = +7.0 East wall: solid under 2F landing (Z: -2.8..+2.92), stepped open balustrade under stairs
-  b1f.addBox(0.24, 4.0, 5.72, 7.0, 2.0, 0.06, wallMat);
+  b1f.addBox(0.24, 3.86, 5.72, 7.0, 1.93, 0.06, wallMat);
   const stairRunSegments = 11;
   const segDepth = 8.8 / stairRunSegments;
   for (let s = 0; s < stairRunSegments; s++) {
@@ -780,27 +775,27 @@ export function buildFullHouseScene(
   b1f.addBox(0.24, h1, 0.32, 11.0, y1Mid, -15.16, wallMat);
   b1f.addBox(1.5, h1, 0.24, 10.4, y1Mid, -12.2, wallMat);
 
-  // Double-height Living Room atrium pendant chandelier + warm point light
+  // Double-height Living Room atrium pendant chandelier + warm point light (covers atrium + stairs + landing)
   const atriumCord = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 2.2, 8),
+    new THREE.CylinderGeometry(0.025, 0.025, 2.7, 8),
     metalMat,
   );
-  atriumCord.position.set(-1.0, 6.58, -9.2);
+  atriumCord.position.set(-0.2, 6.33, -8.8);
   floor1Group.add(atriumCord);
   const atriumShade = new THREE.Mesh(
     new THREE.ConeGeometry(0.46, 0.36, 12, 1, true),
     new THREE.MeshPhongMaterial({ color: 0xc99c58, side: THREE.DoubleSide, shininess: 24 }),
   );
-  atriumShade.position.set(-1.0, 5.5, -9.2);
+  atriumShade.position.set(-0.2, 5.0, -8.8);
   floor1Group.add(atriumShade);
   const atriumBulb = new THREE.Mesh(
     new THREE.SphereGeometry(0.14, 10, 10),
     new THREE.MeshBasicMaterial({ color: 0xfff1c9 }),
   );
-  atriumBulb.position.set(-1.0, 5.38, -9.2);
+  atriumBulb.position.set(-0.2, 4.88, -8.8);
   floor1Group.add(atriumBulb);
-  const atriumLight = new THREE.PointLight(0xffe4bd, 3.1, 26.0, 0.88);
-  atriumLight.position.set(-1.0, 5.4, -9.2);
+  const atriumLight = new THREE.PointLight(0xffe2b5, 3.8, 32.0, 0.85);
+  atriumLight.position.set(-0.2, 4.9, -8.8);
   floor1Group.add(atriumLight);
 
   // Living/Kitchen West wall with 2 loop doors (Z = -8.5 and Z = -2.0)
@@ -955,25 +950,18 @@ export function buildFullHouseScene(
   }
   floor1Group.add(spiderRig);
 
-  // 1F Lights (Living/Kitchen/Landing bright & crisp; Empty Room stays pitch dark until switch!)
-  const livingLight = new THREE.PointLight(0xffd7a0, 3.4, 28.0, 0.95);
-  livingLight.position.set(-2.0, CEILING_1F_Y - 0.4, -6.5);
-  floor1Group.add(livingLight);
-
-  const stairLandingLight = new THREE.PointLight(0xffe0b5, 2.8, 20.0, 0.95);
-  stairLandingLight.position.set(6.5, CEILING_1F_Y - 0.35, -13.2);
-  floor1Group.add(stairLandingLight);
-
-  const kitchenLight = new THREE.PointLight(0xffdca8, 3.2, 22.0, 0.95);
+  // 1F Lights (atriumLight covers Living/Stairs; emptyRoomLight hidden until switched on)
+  const kitchenLight = new THREE.PointLight(0xffdca8, 3.2, 21.0, 0.95);
   kitchenLight.position.set(-16.0, CEILING_1F_Y - 0.35, -6.5);
   floor1Group.add(kitchenLight);
 
-  const blanketHeatLight = new THREE.PointLight(0xff8e42, 1.6, 15.0, 1.0);
+  const blanketHeatLight = new THREE.PointLight(0xff8e42, 1.6, 14.0, 1.0);
   blanketHeatLight.position.set(-5.8, CEILING_1F_Y - 0.45, 7.5);
   floor1Group.add(blanketHeatLight);
 
   const emptyRoomLight = new THREE.PointLight(0xfff1cc, 0, 14.0, 1.05);
   emptyRoomLight.position.set(3.2, CEILING_1F_Y - 0.35, 7.4);
+  emptyRoomLight.visible = false;
   floor1Group.add(emptyRoomLight);
 
   // =====================================================================
@@ -1130,20 +1118,16 @@ export function buildFullHouseScene(
   }
   floorB1Group.add(teddyGroup);
 
-  // B1 Lights
-  const b1Light = new THREE.PointLight(0xd0d8c6, 3.0, 28.0, 0.95);
-  b1Light.position.set(3.5, CEILING_B1_Y - 0.35, -4.5);
+  // B1 Lights (consolidated to 3 lights)
+  const b1Light = new THREE.PointLight(0xd0d8c6, 3.3, 32.0, 0.9);
+  b1Light.position.set(7.5, CEILING_B1_Y - 0.35, -5.0);
   floorB1Group.add(b1Light);
 
-  const b1EastLight = new THREE.PointLight(0xd0d8c6, 2.6, 22.0, 0.95);
-  b1EastLight.position.set(17.5, CEILING_B1_Y - 0.35, -4.5);
-  floorB1Group.add(b1EastLight);
-
-  const knifeRoomLight = new THREE.PointLight(0xe0cba8, 3.0, 22.0, 0.95);
+  const knifeRoomLight = new THREE.PointLight(0xe0cba8, 3.0, 20.0, 0.95);
   knifeRoomLight.position.set(-2.8, CEILING_B1_Y - 0.35, 12.0);
   floorB1Group.add(knifeRoomLight);
 
-  const storageRoomLight = new THREE.PointLight(0xe5ce9e, 3.0, 22.0, 0.95);
+  const storageRoomLight = new THREE.PointLight(0xe5ce9e, 3.0, 20.0, 0.95);
   storageRoomLight.position.set(12.6, CEILING_B1_Y - 0.35, 11.5);
   floorB1Group.add(storageRoomLight);
 
@@ -1273,14 +1257,18 @@ export function buildFullHouseScene(
     playerZ: number,
   ) => {
     if (cutsceneMode !== 'NONE') return;
-    floor2Group.visible = playerY >= 1.4;
-    floor1Group.visible =
-      (playerY >= -2.6 && playerY <= 3.92) ||
-      (playerY > 3.92 && playerX > 3.0 && playerZ < 1.5);
+    void playerX;
+    void playerZ;
+    floor2Group.visible = playerY >= -2.2;
+    floor1Group.visible = playerY >= -2.6;
     floorB1Group.visible = playerY <= 0.35;
-    stairs21Group.visible = playerY >= -0.8;
+    stairs21Group.visible = playerY >= -1.4;
     stairs1BGroup.visible = playerY <= 1.2;
     drivewayGroup.visible = false;
+
+    const upperRoomWeight = Math.max(0, Math.min(1, (playerY - 1.5) / 1.8));
+    masterRoomLight.intensity = 3.0 * upperRoomWeight;
+    prisonRoomLight.intensity = 2.6 * upperRoomWeight;
   };
   updateVisibilityForPlayer(0, FLOOR_2F_Y, 7.2);
 

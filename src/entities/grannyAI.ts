@@ -9,6 +9,7 @@ import {
   hasLineOfSight,
   resolveCircleVsWalls,
   sampleFloorHeight,
+  sampleFloorHeightDetailed,
 } from '../world/collision';
 import { FLOOR_1F_Y } from '../world/houseLayout';
 import {
@@ -164,14 +165,29 @@ export class GrannyAI {
       return true;
     }
 
+    const prevTail =
+      this.currentPath.length > 0
+        ? this.currentPath[this.currentPath.length - 1]
+        : null;
+    const sameInvestTarget =
+      this.state === 'INVESTIGATE' &&
+      prevTail !== null &&
+      Math.hypot(
+        prevTail.x - noisePos.x,
+        (prevTail.y - noisePos.y) * 1.35,
+        prevTail.z - noisePos.z,
+      ) < 1.0;
+
     this.state = 'INVESTIGATE';
     this.investigateHoldTimer = 7.5;
     this.searchSweepTimer = 0;
     this.lastKnownPos = { ...noisePos };
-    this.currentPath = appendExactTarget(
-      findNavPath(this.pos, noisePos, options),
-      noisePos,
-    );
+    if (!sameInvestTarget) {
+      this.currentPath = appendExactTarget(
+        findNavPath(this.pos, noisePos, options),
+        noisePos,
+      );
+    }
     return true;
   }
 
@@ -467,17 +483,46 @@ export class GrannyAI {
           : this.lastKnownPos ?? ctx.playerPos;
 
     if (this.state === 'CHASE') {
-      const sameFloor = Math.abs(chaseTarget.y - this.pos.y) < 1.3;
-      const noObstacleBlock = hasLineOfSight(
-        { x: this.pos.x, y: this.pos.y + 0.55, z: this.pos.z },
-        { x: chaseTarget.x, y: chaseTarget.y + 0.55, z: chaseTarget.z },
-        ctx.walls,
+      const grannyRamp = sampleFloorHeightDetailed(
+        this.pos.x,
+        this.pos.z,
+        this.pos.y,
+        ctx.ramps,
       );
+      const onStairs = grannyRamp.rampId !== null;
+      const sameFloor = Math.abs(chaseTarget.y - this.pos.y) < 1.3;
+      const lowFrom = { x: this.pos.x, y: this.pos.y + 0.55, z: this.pos.z };
+      const lowTo = { x: chaseTarget.x, y: chaseTarget.y + 0.55, z: chaseTarget.z };
+      const noObstacleBlock = hasLineOfSight(lowFrom, lowTo, ctx.walls);
+      const structuralWalls = ctx.walls.filter(
+        (w) => !w.id?.startsWith('furniture_'),
+      );
+      const structuralLowClear = hasLineOfSight(lowFrom, lowTo, structuralWalls);
+      const targetOnSameRamp =
+        sampleFloorHeightDetailed(
+          chaseTarget.x,
+          chaseTarget.z,
+          chaseTarget.y,
+          ctx.ramps,
+        ).rampId === grannyRamp.rampId;
+      const canDirectMove =
+        sameFloor &&
+        noObstacleBlock &&
+        this.forceNavTimer <= 0 &&
+        (!onStairs ||
+          Math.abs(chaseTarget.y - this.pos.y) < 0.85 ||
+          targetOnSameRamp);
 
-      if (sameFloor && noObstacleBlock && this.forceNavTimer <= 0) {
+      if (canDirectMove) {
         moveTarget = chaseTarget;
         this.currentPath = [];
-      } else if (sameFloor && canSee && this.forceNavTimer <= 0) {
+      } else if (
+        !onStairs &&
+        sameFloor &&
+        canSee &&
+        structuralLowClear &&
+        this.forceNavTimer <= 0
+      ) {
         // Low obstacle (sofa/table/bed) is between Granny and visible player -> steer cleanly around it
         const steered = this.findLocalSteeredTarget(chaseTarget, ctx.walls);
         if (steered) {
@@ -611,8 +656,8 @@ export class GrannyAI {
 
       if (
         this.currentPath.length > 0 &&
-        Math.hypot(moveTarget.x - this.pos.x, moveTarget.z - this.pos.z) < 0.45 &&
-        Math.abs(dy) < 0.65
+        Math.hypot(moveTarget.x - this.pos.x, moveTarget.z - this.pos.z) < 0.5 &&
+        Math.abs(moveTarget.y - this.pos.y) < 0.9
       ) {
         this.currentPath.shift();
       }

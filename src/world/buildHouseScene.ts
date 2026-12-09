@@ -4,6 +4,8 @@ import { loadCustomTextureOrFallback } from '../assets/customAssets';
 import {
   AnimatedTvStatic,
   createBlankMirrorTexture,
+  createBloodDripTexture,
+  createBloodPuddleTexture,
   createClueFaucetTexture,
   createClueMirrorTexture,
   createClueSpiderWallTexture,
@@ -167,24 +169,27 @@ class StaticBatcher {
     metalMat: THREE.Material,
   ): void {
     const parts: Array<[number, number, number, number, number, number, THREE.Material, number]> = [
-      // Solid back, top, bottom, and left/right sides (local -X is front!)
+      // Solid back, top, bottom, and left/right sides (local -X is front)
       [0.08, 2.15, 1.22, 0.36, 1.075, 0, woodMat, 0],
       [0.82, 0.08, 1.24, 0, 2.11, 0, woodMat, 0],
       [0.82, 0.08, 1.24, 0, 0.04, 0, woodMat, 0],
       [0.8, 2.06, 0.08, 0, 1.075, -0.57, woodMat, 0],
       [0.8, 2.06, 0.08, 0, 1.075, 0.57, woodMat, 0],
-      // Left door leaf (leaves vertical crack along Z in [-0.07, +0.07])
-      [0.045, 1.98, 0.46, -0.37, 1.075, -0.3, woodMat, 0],
-      // Right door leaf slightly ajar outward (-0.22 rad) for natural Granny locker peek gap
-      [0.045, 1.98, 0.46, -0.41, 1.075, 0.29, woodMat, -0.22],
+      // Flush front corner stiles sealing door hinge edges on both sides
+      [0.06, 2.06, 0.09, -0.39, 1.075, -0.545, woodMat, 0],
+      [0.06, 2.06, 0.09, -0.39, 1.075, 0.545, woodMat, 0],
+      // Closed right-hand door leaf (-Z): overlaps -Z stile cleanly, stops at -0.08
+      [0.045, 1.98, 0.48, -0.39, 1.075, -0.32, woodMat, 0],
+      // Ajar left-hand door leaf (+Z): outer hinge pinned flush at (-0.39, +0.545), inner edge swung outward
+      [0.045, 1.98, 0.47, -0.4274, 1.075, 0.313, woodMat, 0.16],
       // Metal handles on door leaves
-      [0.04, 0.18, 0.03, -0.405, 1.05, -0.1, metalMat, 0],
-      [0.04, 0.18, 0.03, -0.445, 1.05, 0.1, metalMat, -0.22],
+      [0.04, 0.18, 0.03, -0.425, 1.05, -0.11, metalMat, 0],
+      [0.04, 0.18, 0.03, -0.484, 1.05, 0.115, metalMat, 0.16],
     ];
-    // Horizontal door louver ribs below & above eye height (leaving y=1.35..1.72 clear!)
+    // Horizontal door louver ribs below & above eye height (leaving y=1.35..1.72 clear)
     for (let i = 0; i < 3; i++) {
-      parts.push([0.055, 0.035, 0.28, -0.38, 1.78 + i * 0.09, -0.3, metalMat, 0]);
-      parts.push([0.055, 0.035, 0.28, -0.42, 1.78 + i * 0.09, 0.29, metalMat, -0.22]);
+      parts.push([0.055, 0.035, 0.28, -0.4, 1.78 + i * 0.09, -0.32, metalMat, 0]);
+      parts.push([0.055, 0.035, 0.28, -0.437, 1.78 + i * 0.09, 0.315, metalMat, 0.16]);
     }
 
     const cos = Math.cos(rotY);
@@ -440,7 +445,10 @@ export function buildFullHouseScene(
   // 2F Hallway + Back Loop
   b2.addBox(11.62, h2, 0.24, -6.31, y2Mid, -2.8, wallMat);
   b2.addBox(2.62, h2 - 2.4, 0.24, 0.8, f2 + 2.4 + (h2 - 2.4) / 2, -2.8, wallMat); // Open Archway header
-  b2.addDoorFrame(0.8, f2, -2.8, 0, woodMat);
+  // Full-width 2.6m wood trim jambs and lintel (replaces narrow 1.3m door frame)
+  b2.addBox(0.11, 2.42, 0.3, -0.46, f2 + 1.21, -2.8, woodMat);
+  b2.addBox(0.11, 2.42, 0.3, 2.06, f2 + 1.21, -2.8, woodMat);
+  b2.addBox(2.68, 0.12, 0.32, 0.8, f2 + 2.42, -2.8, woodMat);
   b2.addBox(4.92, h2, 0.24, 4.55, y2Mid, -2.8, wallMat);
   b2.addBox(2.32, h2, 0.24, 10.96, y2Mid, -2.8, wallMat);
 
@@ -475,7 +483,7 @@ export function buildFullHouseScene(
   b2.addBox(0.24, h2, 10.64, -21.0, y2Mid, -0.2, wallMat);
   b2.addBox(9.24, h2, 0.24, -16.5, y2Mid, -5.4, wallMat);
   b2.addBox(9.24, h2, 0.24, -16.5, y2Mid, 5.0, wallMat);
-  b2.addBed(-18.5, f2, -1.8, Math.PI / 2, 1.15, woodMat, fabricMat, blanketMasterMat, pillowMat);
+  b2.addBed(-19.85, f2, -1.5, -Math.PI / 2, 1.15, woodMat, fabricMat, blanketMasterMat, pillowMat);
   b2.addLocker(-20.2, f2, 3.2, Math.PI, woodMat, metalMat);
   // Vanity mirror outer frame on North wall (X=-15.5, Z=-5.18)
   b2.addBox(1.1, 1.2, 0.07, -15.5, f2 + 1.54, -5.24, woodMat);
@@ -613,13 +621,70 @@ export function buildFullHouseScene(
   bathWater.visible = false;
   floor2Group.add(bathWater);
 
+  const bloodPuddleTex = createBloodPuddleTexture();
+  const bloodDripTex = createBloodDripTexture();
+  dynamicClueTextures.push(bloodPuddleTex, bloodDripTex);
+
   const tubBloodMarks = new THREE.Group();
   tubBloodMarks.position.set(10.75, f2, 5.5);
-  const bloodMat = new THREE.MeshBasicMaterial({ color: 0x7a1212 });
-  addBox(tubBloodMarks, 0.55, 0.012, 1.35, -1.02, 0.008, 0.1, bloodMat);
-  addBox(tubBloodMarks, 0.35, 0.012, 0.45, -1.15, 0.008, -0.75, bloodMat);
-  addBox(tubBloodMarks, 0.02, 0.32, 0.48, -0.76, 0.48, 0.15, bloodMat);
+  const puddleMat = new THREE.MeshBasicMaterial({
+    map: bloodPuddleTex,
+    transparent: true,
+    alphaTest: 0.02,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    side: THREE.DoubleSide,
+  });
+  const mainPuddle = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.45, 2.2),
+    puddleMat,
+  );
+  mainPuddle.rotation.x = -Math.PI / 2;
+  mainPuddle.position.set(-1.1, 0.011, 0.08);
+  tubBloodMarks.add(mainPuddle);
+
+  const innerPool = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.18, 2.3),
+    new THREE.MeshBasicMaterial({
+      map: bloodPuddleTex,
+      color: 0xb8b8b8,
+      transparent: true,
+      opacity: 0.88,
+      alphaTest: 0.02,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.DoubleSide,
+    }),
+  );
+  innerPool.rotation.order = 'YXZ';
+  innerPool.rotation.x = -Math.PI / 2;
+  innerPool.rotation.y = 0.28;
+  innerPool.position.set(-1.18, 0.014, -0.06);
+  tubBloodMarks.add(innerPool);
+
+  const dripMat = new THREE.MeshBasicMaterial({
+    map: bloodDripTex,
+    transparent: true,
+    alphaTest: 0.02,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    side: THREE.DoubleSide,
+  });
+  const sideDrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.65, 0.66),
+    dripMat,
+  );
+  sideDrip.rotation.y = -Math.PI / 2;
+  sideDrip.position.set(-0.765, 0.35, 0.05);
+  tubBloodMarks.add(sideDrip);
   floor2Group.add(tubBloodMarks);
+
+  const backLoopLight = new THREE.PointLight(0xffe0b5, 2.4, 18.0, 0.95);
+  backLoopLight.position.set(-5.0, CEILING_2F_Y - 0.35, -4.1);
+  floor2Group.add(backLoopLight);
 
   // 2F Lights
   const hallLampLight = new THREE.PointLight(0xffd9a0, 2.9, 32.0, 0.95);
@@ -646,8 +711,8 @@ export function buildFullHouseScene(
   // 2F -> 1F WOODEN STAIRS WITH OPEN WOODEN RAILINGS (X: 7.0..9.8, Z: -2.8..-11.6)
   // =====================================================================
   const b21 = new StaticBatcher();
-  // East backing wall along exterior boundary
-  b21.addBox(0.24, 7.6, 9.0, 9.8, 3.8, -7.2, wallMat);
+  // East backing wall along exterior boundary (seals cleanly to Z = -12.32)
+  b21.addBox(0.24, 7.6, 9.64, 9.8, 3.8, -7.5, wallMat);
   // Open staircase west side: low rim stringer + balusters + angled wooden handrail (zero vision block!)
   const stairsDeltaZ = -8.8;
   const stairsDeltaY = FLOOR_1F_Y - f2;
@@ -665,7 +730,7 @@ export function buildFullHouseScene(
       b21.addBox(0.08, 0.96, 0.08, 7.0, sy + 0.48, sz, woodMat);
     }
   }
-  b21.addBox(3.0, 0.16, 9.0, 8.4, CEILING_2F_Y + 0.08, -7.2, ceilingMat);
+  b21.addBox(3.04, 0.16, 9.64, 8.4, CEILING_2F_Y + 0.08, -7.5, ceilingMat);
   b21.flushInto(stairs21Group);
 
   // =====================================================================
@@ -680,16 +745,63 @@ export function buildFullHouseScene(
   b1f.addBox(10.74, 0.14, 14.24, -16.25, f1 - 0.07, -6.5, kitchenTileMat); // Kitchen
   b1f.addBox(18.24, 0.14, 9.64, -2.0, f1 - 0.07, 7.5, floorMat); // Granny bedroom & empty room
 
-  b1f.addBox(18.24, 0.16, 18.24, -2.0, CEILING_1F_Y + 0.08, -6.2, ceilingMat);
-  b1f.addBox(4.4, 0.16, 4.0, 9.0, CEILING_1F_Y + 0.08, -13.4, ceilingMat);
+  // Low 1F ceilings ONLY under 2F Hall, 2F Back Loop overhang, bottom stair alcove, Kitchen, and South rooms
+  b1f.addBox(18.24, 0.16, 5.72, -2.0, CEILING_1F_Y + 0.08, 0.06, ceilingMat);
+  b1f.addBox(13.72, 0.16, 2.92, -4.26, CEILING_1F_Y + 0.08, -4.14, ceilingMat);
+  b1f.addBox(4.32, 0.16, 3.12, 9.04, CEILING_1F_Y + 0.08, -13.76, ceilingMat);
   b1f.addBox(10.74, 0.16, 14.24, -16.25, CEILING_1F_Y + 0.08, -6.5, ceilingMat);
   b1f.addBox(18.24, 0.16, 9.64, -2.0, CEILING_1F_Y + 0.08, 7.5, ceilingMat);
 
-  // Living room walls (INCLUDING previously missing East wall at X = +7.0!)
-  b1f.addBox(22.24, h1, 0.24, 0, y1Mid, -15.2, wallMat);
-  b1f.addBox(0.24, h1, 14.44, 7.0, y1Mid, -4.3, wallMat); // FIXED: Living Room East wall
+  // Double-height open cathedral ceilings (Y = CEILING_2F_Y) over Living Room Atrium
+  b1f.addBox(18.24, 0.16, 9.84, -2.0, CEILING_2F_Y + 0.08, -10.4, ceilingMat);
+  b1f.addBox(4.64, 0.16, 2.92, 4.8, CEILING_2F_Y + 0.08, -4.14, ceilingMat);
+
+  // Atrium perimeter upper/full-height walls & 2F overhang fascia enclosures
+  b1f.addBox(18.24, 7.6, 0.24, -2.0, 3.8, -15.2, wallMat);
+  b1f.addBox(4.12, h1, 0.24, 9.06, y1Mid, -15.2, wallMat);
+  b1f.addBox(2.92, 4.0, 0.24, 8.46, 5.68, -12.2, wallMat);
+  b1f.addBox(0.24, 4.0, 3.12, 7.0, 5.68, -13.76, wallMat);
+  b1f.addBox(0.24, 4.0, 9.84, -11.0, 5.68, -10.4, wallMat);
+  b1f.addBox(13.72, 4.0, 0.16, -4.26, 5.68, -5.54, wallMat);
+  b1f.addBox(0.16, 4.0, 2.94, 2.54, 5.68, -4.15, wallMat);
+  b1f.addBox(4.64, 4.0, 0.16, 4.8, 5.68, -2.74, wallMat);
+
+  // Split X = +7.0 East wall: solid under 2F landing (Z: -2.8..+2.92), stepped open balustrade under stairs
+  b1f.addBox(0.24, 4.0, 5.72, 7.0, 2.0, 0.06, wallMat);
+  const stairRunSegments = 11;
+  const segDepth = 8.8 / stairRunSegments;
+  for (let s = 0; s < stairRunSegments; s++) {
+    const segZ = -11.6 + (s + 0.5) * segDepth;
+    const segH = Math.max(0.26, (s / stairRunSegments) * 3.74);
+    b1f.addBox(0.22, segH, segDepth + 0.02, 7.0, segH / 2, segZ, wallMat);
+  }
+  b1f.addBox(0.26, 0.34, 9.65, 7.0, 1.76, -7.2, woodMat, -0.4266, 0, 0);
+
   b1f.addBox(0.24, h1, 0.32, 11.0, y1Mid, -15.16, wallMat);
   b1f.addBox(1.5, h1, 0.24, 10.4, y1Mid, -12.2, wallMat);
+
+  // Double-height Living Room atrium pendant chandelier + warm point light
+  const atriumCord = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 2.2, 8),
+    metalMat,
+  );
+  atriumCord.position.set(-1.0, 6.58, -9.2);
+  floor1Group.add(atriumCord);
+  const atriumShade = new THREE.Mesh(
+    new THREE.ConeGeometry(0.46, 0.36, 12, 1, true),
+    new THREE.MeshPhongMaterial({ color: 0xc99c58, side: THREE.DoubleSide, shininess: 24 }),
+  );
+  atriumShade.position.set(-1.0, 5.5, -9.2);
+  floor1Group.add(atriumShade);
+  const atriumBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c9 }),
+  );
+  atriumBulb.position.set(-1.0, 5.38, -9.2);
+  floor1Group.add(atriumBulb);
+  const atriumLight = new THREE.PointLight(0xffe4bd, 3.1, 26.0, 0.88);
+  atriumLight.position.set(-1.0, 5.4, -9.2);
+  floor1Group.add(atriumLight);
 
   // Living/Kitchen West wall with 2 loop doors (Z = -8.5 and Z = -2.0)
   b1f.addBox(0.24, h1, 6.2, -11.0, y1Mid, -12.2, wallMat);
@@ -1164,7 +1276,7 @@ export function buildFullHouseScene(
     floor2Group.visible = playerY >= 1.4;
     floor1Group.visible =
       (playerY >= -2.6 && playerY <= 3.92) ||
-      (playerY > 3.92 && playerX > 4.5 && playerZ < 0.0);
+      (playerY > 3.92 && playerX > 3.0 && playerZ < 1.5);
     floorB1Group.visible = playerY <= 0.35;
     stairs21Group.visible = playerY >= -0.8;
     stairs1BGroup.visible = playerY <= 1.2;

@@ -163,8 +163,9 @@ describe('Complete End-to-End Flow Integration (Ending 1, Ending 2, Day 1-5 Loop
     const key2 = world.items.find((i) => i.id === 'key2')!;
     key2.visible = true;
     state.pickupItem('key2', { x: 0, y: FLOOR_2F_Y, z: 0 }, world.items);
+    expect(MAX_PLAYER_HP).toBe(3);
     state.applyDamage(2);
-    expect(state.hp).toBe(3);
+    expect(state.hp).toBe(1);
 
     const dropAt = { x: -2.0, y: FLOOR_1F_Y, z: -6.0 };
     for (let d = 1; d <= 4; d++) {

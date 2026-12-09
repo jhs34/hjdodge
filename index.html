@@ -4,13 +4,21 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="형진할매" />
     <meta
       name="description"
       content="형진할매를 피해 2층 집에서 탈출하는 모바일 우선 1인칭 3D 호러 게임"
     />
     <title>형진할매 피하기</title>
+    <link rel="manifest" href="manifest.webmanifest" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -50,6 +58,9 @@
               조작
             </button>
           </div>
+          <p id="ios-fullscreen-hint" class="title-footnote" hidden>
+            아이폰 Safari 전체화면: 공유 → '홈 화면에 추가' 후 실행
+          </p>
         </div>
       </section>
 
@@ -121,7 +132,7 @@
                 id="hp-bar"
                 class="hp-bar"
                 role="img"
-                aria-label="체력 5칸 중 5칸"
+                aria-label="체력 3칸 중 3칸"
               ></div>
             </div>
             <div class="stamina-row">
@@ -171,18 +182,19 @@
           <div id="interact-prompt" class="interact-prompt" hidden></div>
         </div>
 
+        <!-- Left-Half Roblox-Style Floating Joystick Capture Zone -->
+        <div
+          id="joystick-zone"
+          class="joystick-zone"
+          aria-label="이동 조이스틱"
+        >
+          <div id="joystick-base" class="joystick-base">
+            <div id="joystick-knob" class="joystick-knob"></div>
+          </div>
+        </div>
+
         <!-- Bottom Action Cluster + Compact Bottom Toast -->
         <div class="hud-bottom">
-          <div
-            id="joystick-zone"
-            class="joystick-zone"
-            aria-label="이동 조이스틱"
-          >
-            <div id="joystick-base" class="joystick-base">
-              <div id="joystick-knob" class="joystick-knob"></div>
-            </div>
-          </div>
-
           <div
             id="toast-banner"
             class="toast-banner"

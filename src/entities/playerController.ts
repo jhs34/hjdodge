@@ -16,7 +16,7 @@ export const EYE_HEIGHT = 1.62;
 export const WALK_SPEED_SLOW = 2.45;
 export const WALK_SPEED_FAST = 4.35;
 export const MAX_STAMINA = 100;
-export const MAX_HP = 5;
+export const MAX_HP = 3;
 export const MAX_TRAPS = 2;
 
 export interface MovementInput {

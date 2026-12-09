@@ -157,6 +157,10 @@ export class HudController {
     'note-dialog',
   ) as HTMLDialogElement;
 
+  private readonly iosFullscreenHint = document.getElementById(
+    'ios-fullscreen-hint',
+  ) as HTMLElement | null;
+
   private readonly callbacks: HudCallbacks;
   private heartElements: HTMLSpanElement[] = [];
   private toastTimer: number | null = null;
@@ -165,8 +169,35 @@ export class HudController {
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
-    this.initHpHearts(5);
+    this.initHpHearts(3);
+    this.bindAntiZoomGuards();
     this.bindEvents();
+  }
+
+  private bindAntiZoomGuards(): void {
+    const prevent = (e: Event) => {
+      e.preventDefault();
+    };
+    document.addEventListener('gesturestart', prevent, { passive: false });
+    document.addEventListener('gesturechange', prevent, { passive: false });
+    document.addEventListener('gestureend', prevent, { passive: false });
+    document.addEventListener('dblclick', prevent, { passive: false });
+
+    let lastTouchEnd = 0;
+    document.addEventListener(
+      'touchend',
+      (e) => {
+        const now = Date.now();
+        if (
+          now - lastTouchEnd <= 320 &&
+          !(e.target instanceof HTMLInputElement)
+        ) {
+          e.preventDefault();
+        }
+        lastTouchEnd = now;
+      },
+      { passive: false },
+    );
   }
 
   private initHpHearts(count: number): void {
@@ -188,13 +219,24 @@ export class HudController {
       Math.min(window.innerWidth, window.innerHeight) <= 540;
     if (!isMobileOrTouch) return;
 
+    const docEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+
     try {
-      const req = document.documentElement.requestFullscreen?.();
-      if (req && typeof req.catch === 'function') {
-        void req.catch(() => {});
+      const req =
+        docEl.requestFullscreen?.() ?? docEl.webkitRequestFullscreen?.();
+      if (req && typeof (req as Promise<void>).catch === 'function') {
+        void (req as Promise<void>).catch(() => {});
       }
     } catch {
-      // Ignore restricted browsers
+      // Ignore restricted browsers (e.g., iOS Safari non-PWA)
+    }
+
+    try {
+      window.scrollTo(0, 1);
+    } catch {
+      // Ignore
     }
 
     try {
@@ -333,6 +375,16 @@ export class HudController {
     this.dangerVignette.style.opacity = '0';
     this.hideOverlay.dataset.mode = 'none';
     this.jumpscareOverlay.hidden = true;
+    if (this.iosFullscreenHint) {
+      const isIos =
+        /iP(ad|hone|od)/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        (navigator as unknown as { standalone?: boolean }).standalone === true;
+      this.iosFullscreenHint.hidden = !(isIos && !isStandalone);
+    }
   }
 
   public showDayIntro(day: number, subtitle: string): void {
@@ -498,6 +550,10 @@ export class HudController {
 
     // No fake CSS overlay bars for lockers — only subtle shadow for under-bed peek
     this.hideOverlay.dataset.mode = snap.hidingMode === 'bed' ? 'bed' : 'none';
+    this.joystickZone.classList.toggle(
+      'is-hiding-mode',
+      snap.hidingMode !== 'none',
+    );
 
     this.btnSprint.setAttribute('aria-pressed', String(snap.sprintSelected));
     this.sprintLabel.textContent = snap.exhausted ? '탈진' : '달리기';

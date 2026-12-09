@@ -35,10 +35,11 @@ export const GRANNY_SPAWN: Vec3 = {
 
 export const GRANNY_RADIUS = 0.36;
 export const GRANNY_PATROL_SPEED = 1.9;
-export const GRANNY_INVESTIGATE_SPEED = 2.45;
-export const GRANNY_CHASE_SPEED = 3.0;
+export const GRANNY_INVESTIGATE_SPEED = 2.55;
+export const GRANNY_CHASE_SPEED = 3.15;
 export const GRANNY_TRAP_SECONDS = 10;
 export const GRANNY_STUN_SECONDS = 30;
+export const GRANNY_CHASE_PERSIST_SECONDS = 3.0;
 
 export interface GrannyUpdateContext {
   playerPos: Vec3;
@@ -59,6 +60,18 @@ export interface GrannyUpdateResult {
   blockedByHeat: boolean;
   nearDoorId: string | null;
   currentSpeed: number;
+}
+
+function appendExactTarget(path: Vec3[], exactTarget: Vec3): Vec3[] {
+  const last = path[path.length - 1];
+  if (
+    !last ||
+    Math.hypot(last.x - exactTarget.x, last.z - exactTarget.z) > 0.35 ||
+    Math.abs(last.y - exactTarget.y) > 0.5
+  ) {
+    return [...path, { ...exactTarget }];
+  }
+  return path;
 }
 
 export class GrannyAI {
@@ -82,6 +95,12 @@ export class GrannyAI {
   private stuckTimer = 0;
   private forceNavTimer = 0;
 
+  // Persistent tracking & local obstacle steering around low furniture
+  private chaseGraceTimer = 0;
+  private lastKnownPos: Vec3 | null = null;
+  private searchSweepTimer = 0;
+  private steerSide: 1 | -1 = 1;
+
   public resetForNewDay(startDormant = true): void {
     this.pos = { ...GRANNY_SPAWN };
     this.yaw = 0;
@@ -98,13 +117,21 @@ export class GrannyAI {
     this.investigateHoldTimer = 0;
     this.stuckTimer = 0;
     this.forceNavTimer = 0;
+    this.chaseGraceTimer = 0;
+    this.lastKnownPos = null;
+    this.searchSweepTimer = 0;
+    this.steerSide = 1;
   }
 
   public wakeUp(targetPos: Vec3, options: NavQueryOptions = {}): void {
     if (this.state !== 'DORMANT') return;
     this.state = 'INVESTIGATE';
     this.investigateHoldTimer = 8.0;
-    this.currentPath = findNavPath(this.pos, targetPos, options);
+    this.searchSweepTimer = 0;
+    this.currentPath = appendExactTarget(
+      findNavPath(this.pos, targetPos, options),
+      targetPos,
+    );
   }
 
   public hearNoise(
@@ -116,7 +143,7 @@ export class GrannyAI {
       this.state === 'DORMANT' ||
       this.state === 'TRAPPED' ||
       this.state === 'STUNNED' ||
-      this.state === 'CHASE'
+      this.state === 'HEAT_BLOCKED'
     ) {
       return false;
     }
@@ -128,9 +155,23 @@ export class GrannyAI {
     );
     if (dist > hearingRadius) return false;
 
+    if (this.state === 'CHASE') {
+      // Refresh memory & chase lock when player makes sound while briefly out of sight
+      if (this.chaseGraceTimer < GRANNY_CHASE_PERSIST_SECONDS - 0.1) {
+        this.lastKnownPos = { ...noisePos };
+        this.chaseGraceTimer = Math.max(this.chaseGraceTimer, 2.5);
+      }
+      return true;
+    }
+
     this.state = 'INVESTIGATE';
     this.investigateHoldTimer = 7.5;
-    this.currentPath = findNavPath(this.pos, noisePos, options);
+    this.searchSweepTimer = 0;
+    this.lastKnownPos = { ...noisePos };
+    this.currentPath = appendExactTarget(
+      findNavPath(this.pos, noisePos, options),
+      noisePos,
+    );
     return true;
   }
 
@@ -142,6 +183,9 @@ export class GrannyAI {
     this.sawPlayerHide = false;
     this.spottedHideSpotId = null;
     this.currentPath = [];
+    this.chaseGraceTimer = 0;
+    this.lastKnownPos = null;
+    this.searchSweepTimer = 0;
   }
 
   public recoverNeedle(): boolean {
@@ -160,22 +204,23 @@ export class GrannyAI {
     const dx = targetPos.x - this.pos.x;
     const dz = targetPos.z - this.pos.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 15.5) return false;
+    if (dist > 17.5) return false;
 
-    if (dist > 2.8) {
+    if (dist > 3.0) {
       const fwdX = Math.sin(this.yaw);
       const fwdZ = Math.cos(this.yaw);
       const dot = (dx * fwdX + dz * fwdZ) / dist;
-      if (dot < 0.18) return false;
+      if (dot < 0.05) return false;
     }
 
-    // Walls + tall furniture (pillars, lockers, counters, dividers) block Granny's line-of-sight
+    // Only structural walls, closed doors, and full-height blockers (>=1.95m, e.g. lockers & pillars) block LOS;
+    // low/waist furniture (sofas, tables, counters, beds, CRT TV) remain see-through for Granny!
     const losOccluders = walls.filter(
-      (w) => !w.id?.startsWith('furniture_') || w.maxY - w.minY >= 1.25,
+      (w) => !w.id?.startsWith('furniture_') || w.maxY - w.minY >= 1.95,
     );
     return hasLineOfSight(
-      { x: this.pos.x, y: this.pos.y + 1.45, z: this.pos.z },
-      { x: targetPos.x, y: targetPos.y + 1.35, z: targetPos.z },
+      { x: this.pos.x, y: this.pos.y + 1.52, z: this.pos.z },
+      { x: targetPos.x, y: targetPos.y + 1.45, z: targetPos.z },
       losOccluders,
     );
   }
@@ -186,7 +231,8 @@ export class GrannyAI {
     walls: readonly WallBox[],
   ): boolean {
     const spotted =
-      this.state === 'CHASE' ||
+      (this.state === 'CHASE' &&
+        (this.chaseGraceTimer > 2.2 || this.canSeePosition(playerPos, walls))) ||
       (this.state !== 'DORMANT' &&
         this.state !== 'STUNNED' &&
         this.state !== 'TRAPPED' &&
@@ -195,12 +241,14 @@ export class GrannyAI {
     if (spotted) {
       this.sawPlayerHide = true;
       this.spottedHideSpotId = spotId;
+      this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
       return true;
     }
 
     this.sawPlayerHide = false;
     this.spottedHideSpotId = null;
     if (this.state === 'CHASE') {
+      this.chaseGraceTimer = 0;
       this.state = 'PATROL';
       this.currentPath = [];
     }
@@ -233,6 +281,46 @@ export class GrannyAI {
       pos.z >= 2.4 &&
       pos.z <= 12.3
     );
+  }
+
+  private findLocalSteeredTarget(
+    chaseTarget: Vec3,
+    walls: readonly WallBox[],
+  ): Vec3 | null {
+    const baseAngle = Math.atan2(
+      chaseTarget.x - this.pos.x,
+      chaseTarget.z - this.pos.z,
+    );
+    const s = this.steerSide;
+    const candidateAngles = [
+      s * 38,
+      s * 68,
+      -s * 38,
+      -s * 68,
+      s * 100,
+      -s * 100,
+    ];
+    const probeDist = 0.85;
+
+    for (const deg of candidateAngles) {
+      const ang = baseAngle + (deg * Math.PI) / 180;
+      const probeX = this.pos.x + Math.sin(ang) * probeDist;
+      const probeZ = this.pos.z + Math.cos(ang) * probeDist;
+      const res = resolveCircleVsWalls(
+        probeX,
+        probeZ,
+        GRANNY_RADIUS,
+        this.pos.y,
+        walls,
+      );
+      const moved = Math.hypot(res.x - this.pos.x, res.z - this.pos.z);
+      if (moved >= probeDist * 0.72) {
+        this.steerSide = deg >= 0 ? 1 : -1;
+        return { x: res.x, y: chaseTarget.y, z: res.z };
+      }
+    }
+
+    return null;
   }
 
   public update(dt: number, ctx: GrannyUpdateContext): GrannyUpdateResult {
@@ -289,6 +377,7 @@ export class GrannyAI {
         this.state = 'TRAPPED';
         this.trapTimer = GRANNY_TRAP_SECONDS;
         this.currentPath = [];
+        this.chaseGraceTimer = 0;
         result.steppedTrapId = trap.id;
         return result;
       }
@@ -313,24 +402,51 @@ export class GrannyAI {
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
+          this.chaseGraceTimer = 0;
           result.blockedByHeat = true;
           return result;
         }
       } else {
         this.state = 'CHASE';
+        this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
+        this.lastKnownPos = { ...ctx.playerPos };
+        this.searchSweepTimer = 0;
       }
     } else if (playerHidden && this.sawPlayerHide) {
       this.state = 'CHASE';
+      this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
+      if (ctx.playerHidingPos) {
+        this.lastKnownPos = { ...ctx.playerHidingPos };
+      }
+    } else if (playerHidden && !this.sawPlayerHide) {
+      if (this.state === 'CHASE') {
+        this.chaseGraceTimer = 0;
+        this.state = 'PATROL';
+        this.currentPath = [];
+      }
     } else if (this.state === 'CHASE') {
-      this.state = 'INVESTIGATE';
-      this.investigateHoldTimer = 5.5;
-      this.currentPath = findNavPath(this.pos, ctx.playerPos, navOptions);
+      // Persistent 3s chase lock so weaving behind doors/pillars doesn't immediately drop aggro
+      this.chaseGraceTimer -= dt;
+      if (this.chaseGraceTimer <= 0) {
+        const investTarget = this.lastKnownPos ?? ctx.playerPos;
+        this.state = 'INVESTIGATE';
+        this.investigateHoldTimer = 6.5;
+        this.searchSweepTimer = 0;
+        this.currentPath = appendExactTarget(
+          findNavPath(this.pos, investTarget, navOptions),
+          investTarget,
+        );
+      }
     }
 
     if (this.state === 'INVESTIGATE') {
       this.investigateHoldTimer -= dt;
-      if (this.investigateHoldTimer <= 0 && this.currentPath.length === 0) {
-        this.state = 'PATROL';
+      if (this.searchSweepTimer > 0) {
+        this.searchSweepTimer -= dt;
+        this.yaw += Math.sin(this.searchSweepTimer * 3.8) * 1.9 * dt;
+        if (this.searchSweepTimer <= 0) {
+          this.state = 'PATROL';
+        }
       }
     }
 
@@ -346,32 +462,61 @@ export class GrannyAI {
     const chaseTarget =
       playerHidden && this.sawPlayerHide && ctx.playerHidingPos
         ? ctx.playerHidingPos
-        : ctx.playerPos;
+        : canSee
+          ? ctx.playerPos
+          : this.lastKnownPos ?? ctx.playerPos;
 
     if (this.state === 'CHASE') {
       const sameFloor = Math.abs(chaseTarget.y - this.pos.y) < 1.3;
-      // Direct sight check requires zero obstacles (including furniture!) if pursuing straight-line
       const noObstacleBlock = hasLineOfSight(
         { x: this.pos.x, y: this.pos.y + 0.55, z: this.pos.z },
         { x: chaseTarget.x, y: chaseTarget.y + 0.55, z: chaseTarget.z },
         ctx.walls,
       );
+
       if (sameFloor && noObstacleBlock && this.forceNavTimer <= 0) {
         moveTarget = chaseTarget;
         this.currentPath = [];
+      } else if (sameFloor && canSee && this.forceNavTimer <= 0) {
+        // Low obstacle (sofa/table/bed) is between Granny and visible player -> steer cleanly around it
+        const steered = this.findLocalSteeredTarget(chaseTarget, ctx.walls);
+        if (steered) {
+          moveTarget = steered;
+          this.currentPath = [];
+        } else {
+          this.pathRecalcTimer -= dt;
+          if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
+            this.pathRecalcTimer = 0.5;
+            this.currentPath = appendExactTarget(
+              findNavPath(this.pos, chaseTarget, navOptions),
+              chaseTarget,
+            );
+          }
+          moveTarget = this.currentPath[0] ?? chaseTarget;
+        }
       } else {
         this.pathRecalcTimer -= dt;
         if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
-          this.pathRecalcTimer = 0.55;
-          this.currentPath = findNavPath(this.pos, chaseTarget, navOptions);
+          this.pathRecalcTimer = 0.5;
+          this.currentPath = appendExactTarget(
+            findNavPath(this.pos, chaseTarget, navOptions),
+            chaseTarget,
+          );
         }
         moveTarget = this.currentPath[0] ?? chaseTarget;
       }
-    } else {
+    } else if (this.state === 'INVESTIGATE') {
       if (this.currentPath.length === 0) {
-        if (this.state === 'INVESTIGATE') {
+        if (this.searchSweepTimer <= 0 && this.investigateHoldTimer > 0) {
+          this.searchSweepTimer = 2.0;
+        } else if (this.investigateHoldTimer <= 0) {
           this.state = 'PATROL';
         }
+      } else {
+        moveTarget = this.currentPath[0] ?? null;
+      }
+    } else {
+      if (this.currentPath.length === 0) {
         this.pickNextPatrolPath(navOptions);
       }
       moveTarget = this.currentPath[0] ?? null;
@@ -388,7 +533,7 @@ export class GrannyAI {
         let diff = targetYaw - this.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.yaw += diff * Math.min(1, dt * 8.0);
+        this.yaw += diff * Math.min(1, dt * 8.5);
       }
 
       const stepDist = Math.min(distXZ, speed * dt);
@@ -408,11 +553,11 @@ export class GrannyAI {
           this.state = 'HEAT_BLOCKED';
           this.heatRecoilTimer = 2.4;
           this.currentPath = [];
+          this.chaseGraceTimer = 0;
           result.blockedByHeat = true;
           return result;
         }
 
-        // Resolve Granny against ALL solid walls AND furniture so she never clips through objects!
         const resolved = resolveCircleVsWalls(
           rawNextX,
           rawNextZ,
@@ -425,16 +570,22 @@ export class GrannyAI {
           resolved.z - this.pos.z,
         );
 
-        // If blocked by furniture/wall during chase, trigger A* detour instead of pushing blindly
-        if (this.state === 'CHASE' && stepDist > 0.01 && actualMove < stepDist * 0.35) {
+        if (
+          this.state === 'CHASE' &&
+          stepDist > 0.01 &&
+          actualMove < stepDist * 0.35
+        ) {
           this.stuckTimer += dt;
           if (this.stuckTimer >= 0.16) {
             this.stuckTimer = 0;
-            this.forceNavTimer = 1.25;
-            this.currentPath = findNavPath(
-              { x: resolved.x, y: nextY, z: resolved.z },
+            this.forceNavTimer = 1.1;
+            this.currentPath = appendExactTarget(
+              findNavPath(
+                { x: resolved.x, y: nextY, z: resolved.z },
+                chaseTarget,
+                navOptions,
+              ),
               chaseTarget,
-              navOptions,
             );
           }
         } else {
@@ -476,20 +627,20 @@ export class GrannyAI {
       const doorCenterZ =
         door.axis === 'z' ? door.hingePos.z + door.width / 2 : door.hingePos.z;
       const d = Math.hypot(doorCenterX - this.pos.x, doorCenterZ - this.pos.z);
-      if (d < 1.35) {
+      if (d < 1.5) {
         result.nearDoorId = door.id;
         break;
       }
     }
 
-    // Catch check (respects walls/furniture separation!)
+    // Catch check (respects physical separation by walls/solid furniture)
     if (!playerHidden) {
       const catchDist = Math.hypot(
         ctx.playerPos.x - this.pos.x,
         ctx.playerPos.z - this.pos.z,
       );
       if (
-        catchDist < 1.02 &&
+        catchDist < 1.05 &&
         Math.abs(ctx.playerPos.y - this.pos.y) < 1.35 &&
         hasLineOfSight(
           { x: this.pos.x, y: this.pos.y + 1.1, z: this.pos.z },

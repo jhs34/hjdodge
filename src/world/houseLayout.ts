@@ -120,7 +120,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'master_west', minX: -21.0 - halfT, maxX: -21.0 + halfT, minZ: -5.52, maxZ: 5.12, minY: f2, maxY: c2, solid: true },
     { id: 'master_north', minX: -21.12, maxX: -11.88, minZ: -5.4 - halfT, maxZ: -5.4 + halfT, minY: f2, maxY: c2, solid: true },
     { id: 'master_south', minX: -21.12, maxX: -11.88, minZ: 5.0 - halfT, maxZ: 5.0 + halfT, minY: f2, maxY: c2, solid: true },
-    { id: 'furniture_master_bed', minX: -19.8, maxX: -17.2, minZ: -2.85, maxZ: -0.75, minY: f2, maxY: f2 + 1.1, solid: true },
+    { id: 'furniture_master_bed', minX: -20.9, maxX: -18.75, minZ: -2.42, maxZ: -0.58, minY: f2, maxY: f2 + 1.1, solid: true },
     { id: 'furniture_master_locker', minX: -20.65, maxX: -19.75, minZ: 2.55, maxZ: 3.85, minY: f2, maxY: f2 + 2.15, solid: true },
     { id: 'furniture_master_dresser', minX: -16.45, maxX: -14.55, minZ: -5.25, maxZ: -4.25, minY: f2, maxY: f2 + 1.25, solid: true },
 
@@ -417,10 +417,10 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
       type: 'bed',
       label: '큰 침대 아래 숨기',
       floorY: f2,
-      interactPos: { x: -16.95, y: f2 + 0.55, z: -1.8 },
-      hideCameraPos: { x: -18.4, y: f2 + 0.34, z: -1.8 },
-      hideLookTarget: { x: -13.0, y: f2 + 0.7, z: -0.4 },
-      exitPos: { x: -16.3, y: f2, z: -1.8 },
+      interactPos: { x: -18.6, y: f2 + 0.55, z: -1.5 },
+      hideCameraPos: { x: -19.6, y: f2 + 0.34, z: -1.5 },
+      hideLookTarget: { x: -13.5, y: f2 + 0.7, z: -1.2 },
+      exitPos: { x: -18.1, y: f2, z: -1.5 },
     },
     {
       id: 'master_locker',
@@ -477,16 +477,16 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'interact_storage_door', kind: 'door', label: '창고 문 열기', worldPos: { x: 12.8, y: b1 + 1.45, z: 5.4 }, radius: 1.75, doorId: 'storage_door' },
 
     // Hiding Spots
-    { id: 'interact_start_bed', kind: 'hide', label: '침대 아래 숨기', worldPos: { x: -2.35, y: f2 + 0.55, z: 7.6 }, radius: 1.65, hidingSpotId: 'start_bed' },
+    { id: 'interact_start_bed', kind: 'hide', label: '침대 아래 숨기', worldPos: { x: -2.6, y: f2 + 0.62, z: 7.6 }, radius: 2.2, hidingSpotId: 'start_bed' },
     { id: 'interact_start_locker', kind: 'hide', label: '사물함에 숨기', worldPos: { x: 3.1, y: f2 + 1.25, z: 7.2 }, radius: 1.65, hidingSpotId: 'start_locker' },
-    { id: 'interact_master_bed', kind: 'hide', label: '큰 침대 아래 숨기', worldPos: { x: -17.1, y: f2 + 0.55, z: -1.8 }, radius: 1.75, hidingSpotId: 'master_bed' },
+    { id: 'interact_master_bed', kind: 'hide', label: '큰 침대 아래 숨기', worldPos: { x: -19.1, y: f2 + 0.62, z: -1.5 }, radius: 2.35, hidingSpotId: 'master_bed' },
     { id: 'interact_master_locker', kind: 'hide', label: '안방 사물함에 숨기', worldPos: { x: -19.75, y: f2 + 1.25, z: 3.2 }, radius: 1.75, hidingSpotId: 'master_locker' },
     { id: 'interact_bath_tub_0', kind: 'hide', label: '욕조 숨기', worldPos: { x: 9.95, y: f2 + 0.7, z: 5.5 }, radius: 1.65, hidingSpotId: 'bath_tub_0' },
     { id: 'interact_bath_tub_1', kind: 'hide', label: '욕조 숨기', worldPos: { x: 9.95, y: f2 + 0.7, z: 9.3 }, radius: 1.65, hidingSpotId: 'bath_tub_1' },
 
     // 2F Room Gimmicks
     { id: 'interact_start_note', kind: 'note', label: '낡은 메모 읽기', worldPos: { x: -3.15, y: f2 + 0.92, z: 4.3 }, radius: 1.6 },
-    { id: 'interact_master_dresser', kind: 'dresser', label: '화장대 서랍 열기', worldPos: { x: -15.5, y: f2 + 1.0, z: -4.45 }, radius: 1.7, active: true },
+    { id: 'interact_master_dresser', kind: 'dresser', label: '화장대 서랍 열기', worldPos: { x: -15.5, y: f2 + 0.68, z: -4.25 }, radius: 1.55, active: true },
     { id: 'interact_prison_keypad', kind: 'prison_keypad', label: '비밀번호 입력기', worldPos: { x: 11.82, y: f2 + 1.38, z: -1.75 }, radius: 1.7, active: true },
     { id: 'interact_prison_vase', kind: 'vase', label: '꽃병 깨뜨리기', worldPos: { x: 23.2, y: f2 + 1.1, z: 0 }, radius: 1.65, active: true },
 

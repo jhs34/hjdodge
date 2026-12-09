@@ -6,7 +6,7 @@ import {
 } from '../types/game';
 
 export const MAX_DAYS = 5;
-export const MAX_PLAYER_HP = 5;
+export const MAX_PLAYER_HP = 3;
 export const HEAT_BARRIER_SECONDS = 45;
 export const NEEDLE_REUSE_COOLDOWN_SECONDS = 90;
 

@@ -1169,7 +1169,19 @@ export class GameEngine {
 
       const dot =
         (dx * lookDir.x + dy * lookDir.y + dz * lookDir.z) / dist;
-      const minDot = dist < 1.15 ? 0.54 : 0.72;
+      const isBedHide =
+        item.kind === 'hide' && Boolean(item.hidingSpotId?.includes('bed'));
+      let minDot = isBedHide
+        ? dist < 1.6
+          ? 0.42
+          : 0.62
+        : dist < 1.15
+          ? 0.54
+          : 0.72;
+      if (item.kind === 'dresser') {
+        if (lookDir.y >= -0.14) continue;
+        minDot = Math.max(minDot, 0.88);
+      }
       if (dot < minDot) continue;
 
       const ownWallId = item.doorId
@@ -1560,9 +1572,7 @@ export class GameEngine {
           this.alertGrannyNoise(this.player.pos, 14.5);
         } else {
           this.sound.playFootstep(events.fastStep);
-          if (events.fastStep) {
-            this.alertGrannyNoise(this.player.pos, 16.0);
-          }
+          this.alertGrannyNoise(this.player.pos, events.fastStep ? 16.0 : 6.0);
         }
       }
 
@@ -2002,6 +2012,62 @@ export class GameEngine {
       this.granny.resetForNewDay(true);
       this.knifeGauntlet.setVisible(true);
       this.teacherPark.setVisible(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      return;
+    }
+
+    if (devScene === 'stairs_atrium') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.player.resetPosition({ x: 8.15, y: 2.95, z: -4.9 });
+      this.player.yaw = Math.PI / 2 + 0.35;
+      this.player.pitch = -0.14;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      return;
+    }
+
+    if (devScene === 'b1_stairs') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.player.resetPosition({ x: 8.2, y: FLOOR_1F_Y, z: -13.6 });
+      this.player.yaw = -2.35;
+      this.player.pitch = -0.08;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      return;
+    }
+
+    if (devScene === 'hall_arch') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.player.resetPosition({ x: 0.8, y: FLOOR_2F_Y, z: -0.6 });
+      this.player.yaw = 0.28;
+      this.player.pitch = -0.02;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      return;
+    }
+
+    if (devScene === 'locker_hide') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      const locker = this.world.hidingSpots.find((s) => s.id === 'start_locker');
+      if (locker) {
+        this.player.enterHiding(locker);
+      }
+      this.granny.resetForNewDay(true);
       this.syncWorldItemsVisuals();
       this.syncCameraToPlayer();
       return;

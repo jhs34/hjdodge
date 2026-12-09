@@ -13,6 +13,7 @@ export interface TouchControlCallbacks {
 
 export class InputController {
   private readonly joystickZone: HTMLElement;
+  private readonly joystickBase: HTMLElement | null;
   private readonly joystickKnob: HTMLElement;
   private readonly canvasHost: HTMLElement;
   private readonly callbacks: TouchControlCallbacks;
@@ -38,6 +39,7 @@ export class InputController {
     callbacks: TouchControlCallbacks,
   ) {
     this.joystickZone = joystickZone;
+    this.joystickBase = joystickZone.querySelector('#joystick-base');
     this.joystickKnob = joystickKnob;
     this.canvasHost = canvasHost;
     this.callbacks = callbacks;
@@ -119,6 +121,12 @@ export class InputController {
     this.joyVecY = 0;
     this.joystickZone.classList.remove('active');
     this.joystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+    if (this.joystickBase) {
+      this.joystickBase.style.left = '';
+      this.joystickBase.style.top = '';
+      this.joystickBase.style.bottom = '';
+      this.joystickBase.style.transform = '';
+    }
   }
 
   private bindJoystick(): void {
@@ -149,10 +157,31 @@ export class InputController {
 
       this.joyPointerId = e.pointerId;
       const rect = this.joystickZone.getBoundingClientRect();
-      this.joyOriginX = rect.left + rect.width / 2;
-      this.joyOriginY = rect.top + rect.height / 2;
+      const pad = 44;
+      const localX = Math.max(
+        pad,
+        Math.min(Math.max(pad, rect.width - pad), e.clientX - rect.left),
+      );
+      const localY = Math.max(
+        pad,
+        Math.min(Math.max(pad, rect.height - pad), e.clientY - rect.top),
+      );
+
+      if (this.joystickBase) {
+        this.joystickBase.style.left = `${localX}px`;
+        this.joystickBase.style.top = `${localY}px`;
+        this.joystickBase.style.bottom = 'auto';
+        this.joystickBase.style.transform = 'translate(-50%, -50%)';
+      }
+
+      this.joyOriginX = rect.left + localX;
+      this.joyOriginY = rect.top + localY;
       this.joystickZone.classList.add('active');
-      this.joystickZone.setPointerCapture(e.pointerId);
+      try {
+        this.joystickZone.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
       updateStick(e.clientX, e.clientY);
     });
 

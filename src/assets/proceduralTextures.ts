@@ -796,34 +796,160 @@ export function createEnding2FallbackDataUrl(): string {
   return canvas.toDataURL('image/png');
 }
 
+export function createBloodPuddleTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(3301);
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Outer wet blood stain lobes (organic silhouette)
+  const lobes = [
+    [122, 128, 78, 62, 0.25],
+    [82, 92, 46, 36, -0.4],
+    [164, 152, 54, 42, 0.55],
+    [146, 82, 34, 28, -0.2],
+    [92, 174, 42, 30, 0.3],
+  ];
+  for (const [cx, cy, rx, ry, rot] of lobes) {
+    const grad = ctx.createRadialGradient(cx, cy, rx * 0.15, cx, cy, Math.max(rx, ry));
+    grad.addColorStop(0, 'rgba(68, 4, 6, 0.96)');
+    grad.addColorStop(0.55, 'rgba(116, 10, 12, 0.88)');
+    grad.addColorStop(0.85, 'rgba(138, 18, 18, 0.48)');
+    grad.addColorStop(1, 'rgba(90, 8, 8, 0)');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Dark coagulated core + streaks + scattered blood droplets
+  const core = ctx.createRadialGradient(120, 126, 6, 120, 126, 48);
+  core.addColorStop(0, 'rgba(38, 2, 3, 0.95)');
+  core.addColorStop(1, 'rgba(85, 6, 8, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(60, 60, 130, 140);
+
+  for (let i = 0; i < 42; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = 55 + rand() * 58;
+    const sx = 126 + Math.cos(a) * d;
+    const sy = 128 + Math.sin(a) * d;
+    const r = 1.8 + rand() * 5.2;
+    ctx.fillStyle = `rgba(${78 + Math.floor(rand() * 48)}, 7, 9, ${0.42 + rand() * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle wet specular highlights
+  ctx.fillStyle = 'rgba(220, 120, 120, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(106, 112, 16, 6, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createBloodDripTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(4417);
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Upper smear rim near bathtub edge
+  const rimGrad = ctx.createLinearGradient(0, 0, 0, 52);
+  rimGrad.addColorStop(0, 'rgba(92, 6, 8, 0.92)');
+  rimGrad.addColorStop(0.5, 'rgba(116, 12, 14, 0.65)');
+  rimGrad.addColorStop(1, 'rgba(92, 6, 8, 0)');
+  ctx.fillStyle = rimGrad;
+  ctx.fillRect(18, 0, 220, 52);
+
+  // Irregular dripping rivulets of varying lengths & thicknesses
+  for (let i = 0; i < 24; i++) {
+    const x = 22 + rand() * 212;
+    const len = 38 + rand() * 195;
+    const w = 2.5 + rand() * 7.5;
+    const g = ctx.createLinearGradient(x, 6, x, len);
+    g.addColorStop(0, 'rgba(72, 4, 6, 0.94)');
+    g.addColorStop(0.65, 'rgba(118, 10, 12, 0.85)');
+    g.addColorStop(1, 'rgba(105, 8, 10, 0.15)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, 4, w, len, w * 0.5);
+    ctx.fill();
+
+    // Rounded heavy droplet tip
+    ctx.fillStyle = 'rgba(54, 3, 5, 0.92)';
+    ctx.beginPath();
+    ctx.arc(x, 4 + len, w * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return configureTexture(canvas, 1, 1);
+}
+
 export function createClueMirrorTexture(digit: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(5502);
   const g = ctx.createLinearGradient(0, 0, 256, 256);
-  g.addColorStop(0, '#5a6168');
-  g.addColorStop(0.5, '#3b4248');
-  g.addColorStop(1, '#262b30');
+  g.addColorStop(0, '#4f555b');
+  g.addColorStop(0.5, '#353a3f');
+  g.addColorStop(1, '#202428');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
 
-  // Diagonal reflection sheen + grime
-  ctx.fillStyle = 'rgba(220, 230, 240, 0.14)';
+  // Diagonal aged glass reflection
+  ctx.fillStyle = 'rgba(215, 224, 232, 0.10)';
   ctx.beginPath();
-  ctx.moveTo(25, 0);
-  ctx.lineTo(110, 0);
+  ctx.moveTo(22, 0);
+  ctx.lineTo(106, 0);
   ctx.lineTo(256, 175);
   ctx.lineTo(256, 235);
   ctx.closePath();
   ctx.fill();
 
-  // Eerie condensation & digit written in bottom-right mirror corner
-  ctx.fillStyle = 'rgba(235, 225, 210, 0.88)';
-  ctx.font = 'bold 74px serif';
+  // Frosted condensation / dust mist backing behind finger-traced digit
+  const fog = ctx.createRadialGradient(178, 178, 10, 178, 178, 68);
+  fog.addColorStop(0, 'rgba(182, 190, 196, 0.22)');
+  fog.addColorStop(1, 'rgba(50, 54, 58, 0)');
+  ctx.fillStyle = fog;
+  ctx.fillRect(90, 90, 166, 166);
+
+  // Hand-traced blurred digit in dust/condensation
+  ctx.save();
+  ctx.translate(182, 180);
+  ctx.rotate(-0.07);
+  ctx.shadowColor = 'rgba(205, 214, 222, 0.35)';
+  ctx.shadowBlur = 7;
+  ctx.fillStyle = 'rgba(216, 224, 230, 0.44)';
+  ctx.font = 'bold 68px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(digit), 184, 184);
+  ctx.fillText(String(digit), 0, 0);
+  ctx.restore();
 
-  // Subtle tiny mirror frame scratch
-  ctx.strokeStyle = 'rgba(200, 175, 140, 0.55)';
+  // Heavy dust & smudge filter overlay ON TOP of the digit & glass
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = `rgba(98, 92, 82, ${0.05 + rand() * 0.11})`;
+    ctx.beginPath();
+    ctx.arc(rand() * 256, rand() * 256, 6 + rand() * 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 240; i++) {
+    ctx.fillStyle = `rgba(210, 200, 186, ${0.04 + rand() * 0.12})`;
+    ctx.fillRect(rand() * 256, rand() * 256, 1.5, 1.5);
+  }
+
+  // Oxidized mirror vignette & dark corner grime
+  const vig = ctx.createRadialGradient(128, 128, 56, 128, 128, 165);
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vig.addColorStop(1, 'rgba(18, 16, 14, 0.52)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(155, 138, 114, 0.42)';
   ctx.lineWidth = 3;
   ctx.strokeRect(18, 18, 220, 220);
 
@@ -832,15 +958,22 @@ export function createClueMirrorTexture(digit: number): THREE.CanvasTexture {
 
 export function createBlankMirrorTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
+  const rand = mulberry32(5509);
   const g = ctx.createLinearGradient(0, 0, 256, 256);
-  g.addColorStop(0, '#50575d');
-  g.addColorStop(1, '#272c30');
+  g.addColorStop(0, '#4a5056');
+  g.addColorStop(1, '#22262a');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.fillStyle = 'rgba(220, 230, 240, 0.12)';
+  ctx.fillStyle = 'rgba(220, 230, 240, 0.09)';
   ctx.fillRect(36, 0, 42, 256);
-  ctx.strokeStyle = 'rgba(120, 24, 24, 0.38)';
+  for (let i = 0; i < 45; i++) {
+    ctx.fillStyle = `rgba(92, 86, 78, ${0.06 + rand() * 0.1})`;
+    ctx.beginPath();
+    ctx.arc(rand() * 256, rand() * 256, 8 + rand() * 20, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(120, 24, 24, 0.34)';
   ctx.lineWidth = 4;
   ctx.strokeRect(14, 14, 228, 228);
   return configureTexture(canvas, 1, 1);
@@ -848,42 +981,56 @@ export function createBlankMirrorTexture(): THREE.CanvasTexture {
 
 export function createClueFaucetTexture(digit: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#333b40';
+  const rand = mulberry32(6103);
+  ctx.fillStyle = '#2d3439';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Foggy steam blotch + blood-tinted faucet drip droplet + digit
-  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 118);
-  grad.addColorStop(0, 'rgba(180, 195, 205, 0.28)');
-  grad.addColorStop(1, 'rgba(25, 28, 32, 0.1)');
+  // Foggy steam blotch + blood-tinted faucet drip droplet + smeared digit
+  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 122);
+  grad.addColorStop(0, 'rgba(170, 182, 192, 0.26)');
+  grad.addColorStop(1, 'rgba(20, 22, 26, 0.28)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
   // Faucet icon top-left
-  ctx.fillStyle = '#9aa6b0';
+  ctx.fillStyle = '#8b96a0';
   ctx.fillRect(42, 46, 48, 12);
   ctx.fillRect(78, 46, 12, 28);
-  ctx.fillStyle = '#b82e2e';
+  ctx.fillStyle = '#a62626';
   ctx.beginPath();
   ctx.arc(84, 90, 8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Digit in bloody smear
-  ctx.fillStyle = '#d94848';
-  ctx.font = 'bold 84px serif';
+  // Softly faded blood-smeared digit behind bathroom mist
+  ctx.save();
+  ctx.shadowColor = 'rgba(165, 34, 34, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.fillStyle = 'rgba(196, 56, 56, 0.56)';
+  ctx.font = 'bold 78px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(digit), 152, 154);
+  ctx.restore();
+
+  // Grime & condensation overlay
+  for (let i = 0; i < 45; i++) {
+    ctx.fillStyle = `rgba(115, 118, 122, ${0.06 + rand() * 0.1})`;
+    ctx.beginPath();
+    ctx.arc(rand() * 256, rand() * 256, 8 + rand() * 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   return configureTexture(canvas, 1, 1);
 }
 
 export function createClueSpiderWallTexture(digit: number): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#241e1a';
+  const rand = mulberry32(7207);
+  ctx.fillStyle = '#201b17';
   ctx.fillRect(0, 0, 256, 256);
 
   // Faint spider chalk/scratch silhouette
-  ctx.strokeStyle = 'rgba(218, 204, 180, 0.72)';
+  ctx.strokeStyle = 'rgba(208, 194, 170, 0.54)';
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(76, 86, 16, 0, Math.PI * 2);
@@ -897,12 +1044,23 @@ export function createClueSpiderWallTexture(digit: number): THREE.CanvasTexture 
     }
   }
 
-  // Third digit scratched prominently next to spider
-  ctx.fillStyle = '#e8dcc6';
-  ctx.font = 'bold 90px serif';
+  // Faint chalk digit scratched next to spider
+  ctx.save();
+  ctx.shadowColor = 'rgba(220, 208, 186, 0.3)';
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = 'rgba(218, 205, 184, 0.52)';
+  ctx.font = 'bold 82px serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(digit), 166, 148);
+  ctx.restore();
+
+  for (let i = 0; i < 55; i++) {
+    ctx.fillStyle = `rgba(42, 34, 28, ${0.12 + rand() * 0.16})`;
+    ctx.beginPath();
+    ctx.arc(rand() * 256, rand() * 256, 8 + rand() * 24, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   return configureTexture(canvas, 1, 1);
 }

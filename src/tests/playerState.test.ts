@@ -59,6 +59,7 @@ describe('PlayerController Movement, Hiding Clamps & Traps', () => {
     const world = createFullHouseWorldSpec();
     const player = new PlayerController(PLAYER_START_SPAWN);
 
+    expect(player.hp).toBe(3);
     expect(player.trapsRemaining).toBe(MAX_TRAPS);
     expect(player.placeTrap(world.walls)).not.toBeNull();
     expect(player.placeTrap(world.walls)).not.toBeNull();

@@ -182,4 +182,58 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     expect(granny.hearNoise({ x: 3.5, y: FLOOR_1F_Y, z: -4.0 }, 28.0)).toBe(true);
     expect(granny.state).toBe('INVESTIGATE');
   });
+
+  it('sees across low sofa furniture, keeps chase for 3s on brief LOS loss, and hears 6m walking from behind', () => {
+    const world = createFullHouseWorldSpec();
+    const granny = new GrannyAI();
+    granny.resetForNewDay(false);
+
+    // Waist-height Living Room sofa does NOT block Granny line of sight
+    granny.pos = { x: -2.0, y: FLOOR_1F_Y, z: -2.0 };
+    granny.yaw = Math.PI; // looking -Z across sofa
+    expect(
+      granny.canSeePosition({ x: -2.0, y: FLOOR_1F_Y, z: -5.5 }, world.walls),
+    ).toBe(true);
+
+    // Acquire CHASE in Living Room then step behind a structural wall (2F bathroom wall) -> persists ~3s
+    const chaseCtx = {
+      playerPos: { x: -2.0, y: FLOOR_1F_Y, z: -5.5 },
+      playerHidingSpotId: null,
+      playerHidingPos: null,
+      walls: world.walls,
+      ramps: world.ramps,
+      doors: world.doors,
+      traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
+      grannyRoomHeated: false,
+      prisonBridgeLocked: false,
+    };
+    granny.update(0.1, chaseCtx);
+    expect(granny.state).toBe('CHASE');
+
+    // Break LOS behind Kitchen wall -> still CHASE during first 2.5s
+    const hiddenCtx = {
+      ...chaseCtx,
+      playerPos: { x: -16.0, y: FLOOR_1F_Y, z: -6.0 },
+    };
+    for (let i = 0; i < 15; i++) {
+      granny.update(0.1, hiddenCtx);
+    }
+    expect(granny.state).toBe('CHASE');
+
+    // After > 3.0s grace expires, switches to INVESTIGATE sweep
+    for (let i = 0; i < 20; i++) {
+      granny.update(0.1, hiddenCtx);
+    }
+    expect(granny.state).toBe('INVESTIGATE');
+
+    // Normal walking noise (6m) triggers even directly behind Granny's back
+    const hearingGranny = new GrannyAI();
+    hearingGranny.resetForNewDay(false);
+    hearingGranny.pos = { x: -2.0, y: FLOOR_1F_Y, z: -6.0 };
+    hearingGranny.yaw = 0; // facing +Z, noise at -Z behind her
+    expect(
+      hearingGranny.hearNoise({ x: -2.0, y: FLOOR_1F_Y, z: -11.4 }, 6.0),
+    ).toBe(true);
+    expect(hearingGranny.state).toBe('INVESTIGATE');
+  });
 });

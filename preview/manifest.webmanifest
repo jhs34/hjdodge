@@ -1,0 +1,9 @@
+{
+  "name": "형진할매 피하기",
+  "short_name": "형진할매",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#090807",
+  "theme_color": "#090807"
+}

@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-CC6xrqWG.js"></script>
-    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-CaM0K0YI.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-CUMRwhPA.css">
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-hSPV-49B.js"></script>
+    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-DuJZSm9i.js">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-FD1vi5gY.css">
   </head>
   <body>
     <div id="game-root">
@@ -56,6 +56,9 @@
         <div id="jumpscare-overlay" hidden>
           <img id="jumpscare-img" alt="형진할매" />
         </div>
+        <div id="death-blackout" hidden>
+          <p id="death-blackout-text" hidden></p>
+        </div>
 
         <header id="hud-top">
           <div id="hud-top-left">
@@ -87,14 +90,15 @@
               <span id="day-text">DAY 1</span>
               <span id="timer-text" class="day-subtime">00:00</span>
             </div>
-            <div id="heat-pill" class="hud-pill is-heat" hidden>
-              <span>🔥</span>
-              <span>69°C</span>
-              <span id="heat-sec"></span>
-            </div>
-            <div id="stun-pill" class="hud-pill is-stun" hidden>
-              <span>💫</span>
-              <span id="stun-sec"></span>
+            <div id="hud-center-status">
+              <div id="heat-pill" class="hud-pill is-heat" hidden>
+                <span id="heat-icon">🔥</span>
+                <span id="heat-sec"></span>
+              </div>
+              <div id="stun-pill" class="hud-pill is-stun" hidden>
+                <span>💫</span>
+                <span id="stun-sec"></span>
+              </div>
             </div>
           </div>
 

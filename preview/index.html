@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-obW2ABzq.js"></script>
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-C5lI_5kA.js"></script>
     <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-SvR6lrG2.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-4Oz8Gx2B.css">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-C1RdXMbF.css">
   </head>
   <body>
     <div id="game-root">
@@ -122,26 +122,30 @@
           </div>
 
           <div id="action-buttons">
-            <button id="btn-sprint" type="button" class="action-btn">
-              <span>달리기</span>
-              <kbd>Shift</kbd>
-            </button>
-            <button id="btn-interact" type="button" class="action-btn is-primary">
+            <button id="btn-interact" type="button" class="action-btn is-primary" hidden>
               <span id="interact-label">상호작용</span>
               <kbd>E</kbd>
             </button>
-            <button id="btn-use-item" type="button" class="action-btn is-needle" hidden>
-              <span>바늘 쏘기</span>
-              <kbd>F</kbd>
-            </button>
-            <button id="btn-drop" type="button" class="action-btn" hidden>
-              <span>놓기/던지기</span>
-              <kbd>G</kbd>
-            </button>
-            <button id="btn-trap" type="button" class="action-btn">
-              <span>덫 <strong id="btn-trap-badge">2</strong></span>
-              <kbd>T</kbd>
-            </button>
+            <div id="action-row-item" class="action-row" hidden>
+              <button id="btn-use-item" type="button" class="action-btn is-needle" hidden>
+                <span>바늘 쏘기</span>
+                <kbd>F</kbd>
+              </button>
+              <button id="btn-drop" type="button" class="action-btn" hidden>
+                <span>놓기/던지기</span>
+                <kbd>G</kbd>
+              </button>
+            </div>
+            <div id="action-row-base" class="action-row">
+              <button id="btn-sprint" type="button" class="action-btn">
+                <span>달리기</span>
+                <kbd>Shift</kbd>
+              </button>
+              <button id="btn-trap" type="button" class="action-btn">
+                <span>덫 <strong id="btn-trap-badge">2</strong></span>
+                <kbd>T</kbd>
+              </button>
+            </div>
             <button id="btn-hide-exit" type="button" class="action-btn is-warn" hidden>
               <span>나가기</span>
               <kbd>E</kbd>

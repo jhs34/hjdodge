@@ -96,6 +96,8 @@ export class HudController {
 
   private readonly btnStart: HTMLButtonElement;
   private readonly btnMenu: HTMLButtonElement;
+  private readonly actionRowItem: HTMLElement;
+  private readonly actionRowBase: HTMLElement;
   private readonly btnSprint: HTMLButtonElement;
   private readonly btnInteract: HTMLButtonElement;
   private readonly interactLabel: HTMLElement;
@@ -193,6 +195,8 @@ export class HudController {
 
     this.btnStart = getEl('btn-start');
     this.btnMenu = getEl('btn-menu');
+    this.actionRowItem = getEl('action-row-item');
+    this.actionRowBase = getEl('action-row-base');
     this.btnSprint = getEl('btn-sprint');
     this.btnInteract = getEl('btn-interact');
     this.interactLabel = getEl('interact-label');
@@ -899,6 +903,7 @@ export class HudController {
 
     const isHiding = snapshot.hidingMode !== 'none';
     this.joystickZone.hidden = isHiding;
+    this.actionRowBase.hidden = isHiding;
     this.btnSprint.hidden = isHiding;
     this.btnTrap.hidden = isHiding;
     this.btnHideExit.hidden = !isHiding;
@@ -910,8 +915,11 @@ export class HudController {
       this.btnInteract.hidden = true;
     }
 
-    this.btnUseItem.hidden = !snapshot.canFireNeedle || isHiding;
-    this.btnDrop.hidden = !snapshot.hasHeldItem || isHiding;
+    const showUseItem = snapshot.canFireNeedle && !isHiding;
+    const showDrop = snapshot.hasHeldItem && !isHiding;
+    this.btnUseItem.hidden = !showUseItem;
+    this.btnDrop.hidden = !showDrop;
+    this.actionRowItem.hidden = !showUseItem && !showDrop;
 
     this.dangerVignette.style.setProperty(
       '--danger-alpha',

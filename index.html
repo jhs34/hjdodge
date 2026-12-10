@@ -54,7 +54,24 @@
           <img id="jumpscare-img" alt="형진할매" />
         </div>
         <div id="death-blackout" hidden>
-          <p id="death-blackout-text" hidden></p>
+          <video
+            id="death-blackout-video"
+            playsinline
+            webkit-playsinline
+            preload="auto"
+            disablepictureinpicture
+            disableremoteplayback
+            aria-hidden="true"
+          ></video>
+          <div id="death-blackout-stage" aria-live="assertive">
+            <div id="death-blackout-text-wrap" hidden>
+              <p id="death-blackout-text" class="vhs-death-text"></p>
+              <span id="death-blackout-ghost-r" class="vhs-death-ghost is-red" aria-hidden="true"></span>
+              <span id="death-blackout-ghost-c" class="vhs-death-ghost is-cyan" aria-hidden="true"></span>
+              <span id="death-blackout-glitch-slice" class="vhs-death-ghost is-slice" aria-hidden="true"></span>
+            </div>
+          </div>
+          <div id="death-blackout-scanlines" aria-hidden="true"></div>
         </div>
 
         <header id="hud-top">

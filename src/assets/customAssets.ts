@@ -11,17 +11,18 @@ export async function loadCustomAssetManifest(): Promise<CustomAssetManifest> {
   try {
     const res = await fetch(url, { cache: 'no-cache' });
     if (!res.ok) {
-      cachedManifest = { images: {}, audio: {} };
+      cachedManifest = { images: {}, audio: {}, video: {} };
       return cachedManifest;
     }
     const parsed = (await res.json()) as CustomAssetManifest;
     cachedManifest = {
       images: parsed.images ?? {},
       audio: parsed.audio ?? {},
+      video: parsed.video ?? {},
       generatedAt: parsed.generatedAt,
     };
   } catch {
-    cachedManifest = { images: {}, audio: {} };
+    cachedManifest = { images: {}, audio: {}, video: {} };
   }
   return cachedManifest;
 }

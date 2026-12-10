@@ -190,6 +190,7 @@ export interface CustomAssetManifest {
   generatedAt?: string;
   images: Record<string, string>;
   audio: Record<string, string>;
+  video?: Record<string, string>;
 }
 
 export interface HudSnapshot {

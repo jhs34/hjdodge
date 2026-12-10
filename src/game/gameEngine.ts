@@ -55,6 +55,10 @@ import {
   type FullHouseWorldSpec,
 } from '../world/houseLayout';
 import { EndingCutsceneController } from './cutscenes';
+import {
+  computeDeathVhsState,
+  DEATH_VIDEO_TOTAL_SEC,
+} from './deathSequenceTiming';
 import { GameState, MAX_PLAYER_HP } from './gameState';
 import {
   loadEndingsProgress,
@@ -164,9 +168,12 @@ export class GameEngine {
   // Active death sequence animation state
   private deathSeq: {
     kind: DeathSequenceKind;
-    stage: 'EFFECT' | 'BLACKOUT' | 'TEXT';
+    stage: 'EFFECT' | 'VIDEO';
     stageElapsed: number;
     effectDuration: number;
+    videoFallbackElapsed: number;
+    lastVideoTime: number;
+    videoStallSec: number;
     cause: string;
     blackoutMessage: string;
     startPitch: number;
@@ -394,6 +401,9 @@ export class GameEngine {
     });
 
     this.syncCameraToPlayer();
+    this.hud.setDeathVideoSrc(
+      resolveAssetUrl('assets/custom/video/death_blackout.mp4'),
+    );
     void this.initCustomMedia();
     this.hud.showTitle(loadEndingsProgress());
     if (import.meta.env.DEV) {
@@ -407,6 +417,7 @@ export class GameEngine {
     this.settings = saveSettings(next);
     this.sound.setMuted(this.settings.muted);
     this.sound.setMasterVolume(this.settings.volume);
+    this.hud.setDeathVideoAudio(this.settings.volume, this.settings.muted);
     this.input.setSensitivityMultiplier(this.settings.sensitivity);
     this.applyShadowQuality(this.settings.shadowQuality);
     this.hud.syncSettings(this.settings);
@@ -476,6 +487,9 @@ export class GameEngine {
   private handleVisibilityChange(): void {
     if (document.hidden) {
       this.sound.setPaused(true);
+      if (this.phase === 'DYING' && this.deathSeq?.stage === 'VIDEO') {
+        this.hud.setDeathVideoPaused(true);
+      }
       this.lastTime = performance.now();
       if (
         (this.phase === 'PLAYING' || this.phase === 'HIDING') &&
@@ -485,6 +499,9 @@ export class GameEngine {
       }
     } else {
       this.sound.setPaused(false);
+      if (this.phase === 'DYING' && this.deathSeq?.stage === 'VIDEO') {
+        this.hud.setDeathVideoPaused(false);
+      }
       this.lastTime = performance.now();
       if (this.phase === 'PLAYING' || this.phase === 'HIDING') {
         void this.requestWakeLock();
@@ -516,6 +533,7 @@ export class GameEngine {
     }
     this.phase = 'TITLE';
     this.deathSeq = null;
+    this.hud.hideDeathBlackout();
     this.teacherKnockback = null;
     this.throwHoldActive = false;
     this.throwHoldElapsed = 0;
@@ -608,6 +626,9 @@ export class GameEngine {
         resolveAssetUrl(manifest.audio.granny_footstep),
       );
     }
+    if (manifest.video?.death_blackout) {
+      this.hud.setDeathVideoSrc(resolveAssetUrl(manifest.video.death_blackout));
+    }
   }
 
   private computeVerticalFov(width: number, height: number): number {
@@ -641,6 +662,7 @@ export class GameEngine {
 
   private startNewRun(): void {
     this.sound.unlock();
+    this.hud.unlockDeathVideo();
     this.sound.playUiTap();
 
     this.clearTrapMeshes();
@@ -846,7 +868,7 @@ export class GameEngine {
     }
     this.dayIntroTimer = window.setTimeout(() => {
       this.finishDayIntro();
-    }, 1500);
+    }, this.state.day === 1 ? 1500 : 2000);
   }
 
   private finishDayIntro(): void {
@@ -1136,14 +1158,16 @@ export class GameEngine {
       targetPitch = Math.max(-0.45, Math.min(1.05, Math.atan2(dy, hDist)));
     }
 
-    const blackoutMessage =
-      kind === 'granny' ? pickRandomGrannyDeathMessage() : cause;
+    const blackoutMessage = pickRandomGrannyDeathMessage();
 
     this.deathSeq = {
       kind,
       stage: 'EFFECT',
       stageElapsed: 0,
       effectDuration: kind === 'granny' ? 0.4 : duration,
+      videoFallbackElapsed: 0,
+      lastVideoTime: 0,
+      videoStallSec: 0,
       cause,
       blackoutMessage,
       startPitch: this.camera.rotation.x,
@@ -1937,24 +1961,54 @@ export class GameEngine {
       }
 
       if (seq.stageElapsed >= seq.effectDuration) {
-        seq.stage = 'BLACKOUT';
+        seq.stage = 'VIDEO';
         seq.stageElapsed = 0;
+        seq.videoFallbackElapsed = 0;
+        seq.lastVideoTime = 0;
+        seq.videoStallSec = 0;
+        this.sound.updateTensionHeartbeat(0, 0, false);
+        this.sound.setTvStaticVolume(false);
         this.hud.showJumpscare(false);
-        this.hud.showDeathBlackout(null);
+        this.hud.startDeathBlackoutVideo(
+          this.settings.volume,
+          this.settings.muted,
+        );
       }
       return;
     }
 
-    if (seq.stage === 'BLACKOUT') {
-      if (seq.stageElapsed >= 1.5) {
-        seq.stage = 'TEXT';
-        seq.stageElapsed = 0;
-        this.hud.showDeathBlackout(seq.blackoutMessage);
+    const status = this.hud.getDeathVideoStatus();
+    seq.videoFallbackElapsed += dt;
+
+    let playbackTime = seq.videoFallbackElapsed;
+    if (!status.errored && status.readyState >= 2 && !status.paused) {
+      if (status.currentTime > seq.lastVideoTime + 0.001) {
+        seq.lastVideoTime = status.currentTime;
+        seq.videoStallSec = 0;
+      } else {
+        seq.videoStallSec += dt;
       }
-      return;
+      playbackTime =
+        seq.videoStallSec < 1.5
+          ? status.currentTime
+          : Math.max(status.currentTime, seq.videoFallbackElapsed);
+    } else if (!status.errored && seq.videoFallbackElapsed <= 1.2) {
+      playbackTime = status.currentTime;
     }
 
-    if (seq.stageElapsed >= 3.0) {
+    const vhs = computeDeathVhsState(playbackTime);
+    this.hud.updateDeathBlackoutText(vhs.showText ? seq.blackoutMessage : null, {
+      enteringGlitch: vhs.enteringGlitch,
+      trackingGlitch: vhs.trackingGlitch,
+      burnProgress: vhs.burnProgress,
+    });
+
+    if (
+      status.ended ||
+      (status.errored && vhs.shouldComplete) ||
+      playbackTime >= DEATH_VIDEO_TOTAL_SEC + 0.15 ||
+      seq.videoFallbackElapsed >= DEATH_VIDEO_TOTAL_SEC + 2.5
+    ) {
       this.completeDeathSequence(seq.cause);
     }
   }
@@ -3138,11 +3192,42 @@ export class GameEngine {
       this.hud.hudRoot.hidden = false;
       this.input.setEnabled(false);
       this.hud.showJumpscare(false);
-      this.hud.showDeathBlackout('형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.');
+      this.hud.seekDeathBlackoutPreview(
+        3.2,
+        '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+        { enteringGlitch: false, trackingGlitch: false, burnProgress: 0 },
+      );
       cancelAnimationFrame(this.rafId);
       window.requestAnimationFrame(() => {
         cancelAnimationFrame(this.rafId);
       });
+      return;
+    }
+
+    if (devScene === 'death_vhs_burn') {
+      this.phase = 'DYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.hud.showJumpscare(false);
+      this.hud.seekDeathBlackoutPreview(
+        8.75,
+        '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+        { enteringGlitch: false, trackingGlitch: false, burnProgress: 0.5 },
+      );
+      cancelAnimationFrame(this.rafId);
+      window.requestAnimationFrame(() => {
+        cancelAnimationFrame(this.rafId);
+      });
+      return;
+    }
+
+    if (devScene === 'death_vhs_live') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      void this.initCustomMedia();
+      this.hud.showJumpscare(true, true);
+      this.beginDeathSequence('granny', 0.4, '형진할매에게 붙잡혔다.');
       return;
     }
 

@@ -90,7 +90,12 @@ export class HudController {
   private readonly jumpscareOverlay: HTMLElement;
   private readonly jumpscareImg: HTMLImageElement;
   private readonly deathBlackout: HTMLElement;
+  private readonly deathBlackoutVideo: HTMLVideoElement;
+  private readonly deathBlackoutTextWrap: HTMLElement;
   private readonly deathBlackoutText: HTMLElement;
+  private readonly deathBlackoutGhostR: HTMLElement;
+  private readonly deathBlackoutGhostC: HTMLElement;
+  private readonly deathBlackoutGlitchSlice: HTMLElement;
   private readonly crosshair: HTMLElement;
   private readonly throwBar: HTMLElement;
   private readonly throwFill: HTMLElement;
@@ -160,6 +165,14 @@ export class HudController {
   private pauseOpenedAt = 0;
   private noteOpenedAt = 0;
 
+  private deathVideoUrl = '';
+  private deathVideoUnlocked = false;
+  private deathVideoEnded = false;
+  private deathVideoError = false;
+  private deathVideoVolume = DEFAULT_GAME_SETTINGS.volume;
+  private deathVideoMuted = DEFAULT_GAME_SETTINGS.muted;
+  private lastDeathMessage: string | null = null;
+
   constructor(private readonly callbacks: HudCallbacks) {
     this.canvasHost = getEl('canvas-host');
     this.hudRoot = getEl('hud');
@@ -200,7 +213,12 @@ export class HudController {
     this.jumpscareOverlay = getEl('jumpscare-overlay');
     this.jumpscareImg = getEl('jumpscare-img');
     this.deathBlackout = getEl('death-blackout');
+    this.deathBlackoutVideo = getEl('death-blackout-video');
+    this.deathBlackoutTextWrap = getEl('death-blackout-text-wrap');
     this.deathBlackoutText = getEl('death-blackout-text');
+    this.deathBlackoutGhostR = getEl('death-blackout-ghost-r');
+    this.deathBlackoutGhostC = getEl('death-blackout-ghost-c');
+    this.deathBlackoutGlitchSlice = getEl('death-blackout-glitch-slice');
     this.crosshair = getEl('crosshair');
     this.throwBar = getEl('throw-reticle-bar');
     this.throwFill = getEl('throw-reticle-fill');
@@ -251,6 +269,13 @@ export class HudController {
     this.endingImage = getEl('ending-image');
     this.endingSummary = getEl('ending-summary');
     this.endingStats = getEl('ending-stats');
+
+    this.deathBlackoutVideo.addEventListener('ended', () => {
+      this.deathVideoEnded = true;
+    });
+    this.deathBlackoutVideo.addEventListener('error', () => {
+      this.deathVideoError = true;
+    });
 
     this.bindEvents();
     this.bindAntiZoomGuards();
@@ -1068,21 +1093,228 @@ export class HudController {
     }
   }
 
-  public showDeathBlackout(message: string | null): void {
-    this.deathBlackout.hidden = false;
-    if (message) {
-      this.deathBlackoutText.textContent = message;
-      this.deathBlackoutText.hidden = false;
-    } else {
-      this.deathBlackoutText.textContent = '';
-      this.deathBlackoutText.hidden = true;
+  public setDeathVideoSrc(url: string): void {
+    if (!url || url === this.deathVideoUrl) return;
+    this.deathVideoUrl = url;
+    this.deathVideoError = false;
+    this.deathVideoEnded = false;
+    this.deathBlackoutVideo.src = url;
+    this.deathBlackoutVideo.load();
+  }
+
+  public setDeathVideoAudio(volume: number, muted: boolean): void {
+    const clampedVol = Number.isFinite(volume)
+      ? Math.max(0, Math.min(1, volume))
+      : 1;
+    this.deathVideoVolume = clampedVol;
+    this.deathVideoMuted = muted || clampedVol <= 0;
+    this.deathBlackoutVideo.volume = clampedVol;
+    this.deathBlackoutVideo.muted = this.deathVideoMuted;
+  }
+
+  public unlockDeathVideo(): void {
+    if (
+      this.deathVideoUnlocked ||
+      !this.deathVideoUrl ||
+      !this.deathBlackout.hidden
+    ) {
+      return;
+    }
+    this.deathVideoUnlocked = true;
+    const vid = this.deathBlackoutVideo;
+    const targetMuted = this.deathVideoMuted;
+    const targetVolume = this.deathVideoVolume;
+    vid.muted = true;
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (this.deathBlackout.hidden) {
+            vid.pause();
+            try {
+              vid.currentTime = 0;
+            } catch {
+              // Ignore seek errors before metadata load
+            }
+          }
+          vid.volume = targetVolume;
+          vid.muted = targetMuted;
+        })
+        .catch(() => {
+          this.deathVideoUnlocked = false;
+          vid.volume = targetVolume;
+          vid.muted = targetMuted;
+        });
     }
   }
 
+  public startDeathBlackoutVideo(volume: number, muted: boolean): void {
+    this.deathBlackout.hidden = false;
+    this.updateDeathBlackoutText(null, {
+      enteringGlitch: false,
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
+    this.deathVideoEnded = false;
+    this.deathVideoError = false;
+    this.setDeathVideoAudio(volume, muted);
+
+    const vid = this.deathBlackoutVideo;
+    try {
+      vid.currentTime = 0;
+    } catch {
+      // Ignore if not seekable yet
+    }
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err: unknown) => {
+        const errName =
+          typeof err === 'object' && err && 'name' in err
+            ? String((err as { name?: string }).name)
+            : '';
+        if (errName === 'NotAllowedError' && !vid.muted) {
+          vid.muted = true;
+          void vid.play().catch(() => {
+            this.deathVideoError = true;
+          });
+        } else if (errName !== 'AbortError') {
+          this.deathVideoError = true;
+        }
+      });
+    }
+  }
+
+  public updateDeathBlackoutText(
+    message: string | null,
+    opts: {
+      enteringGlitch: boolean;
+      trackingGlitch: boolean;
+      burnProgress: number;
+    },
+  ): void {
+    const wrap = this.deathBlackoutTextWrap;
+    if (!message) {
+      wrap.hidden = true;
+      wrap.classList.remove('is-entering', 'is-tracking-glitch');
+      if (this.lastDeathMessage !== null) {
+        this.lastDeathMessage = null;
+        this.deathBlackoutText.textContent = '';
+        this.deathBlackoutGhostR.textContent = '';
+        this.deathBlackoutGhostC.textContent = '';
+        this.deathBlackoutGlitchSlice.textContent = '';
+      }
+      wrap.style.setProperty('--vhs-burn-opacity', '1');
+      wrap.style.setProperty('--vhs-burn-blur', '0.45px');
+      wrap.style.setProperty('--vhs-burn-bright', '1');
+      wrap.style.setProperty('--vhs-burn-scalex', '1');
+      return;
+    }
+
+    if (this.lastDeathMessage !== message) {
+      this.lastDeathMessage = message;
+      this.deathBlackoutText.textContent = message;
+      this.deathBlackoutGhostR.textContent = message;
+      this.deathBlackoutGhostC.textContent = message;
+      this.deathBlackoutGlitchSlice.textContent = message;
+    }
+    wrap.hidden = false;
+    wrap.classList.toggle('is-entering', opts.enteringGlitch);
+    wrap.classList.toggle('is-tracking-glitch', opts.trackingGlitch);
+
+    const p = Math.max(0, Math.min(1, opts.burnProgress));
+    const ease = p * p;
+    wrap.style.setProperty('--vhs-burn-opacity', (1 - ease).toFixed(3));
+    wrap.style.setProperty(
+      '--vhs-burn-blur',
+      `${(0.45 + ease * 7.5).toFixed(2)}px`,
+    );
+    wrap.style.setProperty('--vhs-burn-bright', (1 + p * 2.4).toFixed(2));
+    wrap.style.setProperty('--vhs-burn-scalex', (1 + ease * 0.08).toFixed(3));
+  }
+
+  public getDeathVideoStatus(): {
+    currentTime: number;
+    readyState: number;
+    ended: boolean;
+    errored: boolean;
+    paused: boolean;
+  } {
+    const vid = this.deathBlackoutVideo;
+    return {
+      currentTime: Number.isFinite(vid.currentTime) ? vid.currentTime : 0,
+      readyState: vid.readyState,
+      ended: this.deathVideoEnded || vid.ended,
+      errored: this.deathVideoError || vid.error !== null,
+      paused: vid.paused,
+    };
+  }
+
+  public setDeathVideoPaused(paused: boolean): void {
+    if (this.deathBlackout.hidden) return;
+    const vid = this.deathBlackoutVideo;
+    if (paused) {
+      if (!vid.paused) vid.pause();
+    } else if (vid.paused && !this.deathVideoEnded) {
+      void vid.play().catch(() => {});
+    }
+  }
+
+  public seekDeathBlackoutPreview(
+    timeSec: number,
+    message: string | null,
+    opts: {
+      enteringGlitch: boolean;
+      trackingGlitch: boolean;
+      burnProgress: number;
+    },
+  ): void {
+    this.deathBlackout.hidden = false;
+    this.deathVideoEnded = false;
+    this.updateDeathBlackoutText(message, opts);
+    const vid = this.deathBlackoutVideo;
+    vid.muted = true;
+    vid.pause();
+    const applySeek = () => {
+      try {
+        vid.currentTime = Math.max(0, timeSec);
+      } catch {
+        // Ignore seek failure
+      }
+    };
+    if (vid.readyState >= 1) {
+      applySeek();
+    } else {
+      vid.addEventListener('loadedmetadata', applySeek, { once: true });
+      if (this.deathVideoUrl) {
+        vid.load();
+      }
+    }
+  }
+
+  public showDeathBlackout(message: string | null): void {
+    this.deathBlackout.hidden = false;
+    this.updateDeathBlackoutText(message, {
+      enteringGlitch: Boolean(message),
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
+  }
+
   public hideDeathBlackout(): void {
+    const vid = this.deathBlackoutVideo;
+    vid.pause();
+    try {
+      vid.currentTime = 0;
+    } catch {
+      // Ignore reset errors before metadata load
+    }
+    this.deathVideoEnded = false;
     this.deathBlackout.hidden = true;
-    this.deathBlackoutText.textContent = '';
-    this.deathBlackoutText.hidden = true;
+    this.updateDeathBlackoutText(null, {
+      enteringGlitch: false,
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
   }
 
   public flashHitmarker(): void {

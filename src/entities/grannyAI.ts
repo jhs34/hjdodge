@@ -29,7 +29,8 @@ export type GrannyState =
   | 'CHASE'
   | 'TRAPPED'
   | 'STUNNED'
-  | 'HEAT_BLOCKED';
+  | 'RUSH_TO_BED'
+  | 'SLEEPING';
 
 export const GRANNY_SPAWN: Vec3 = {
   x: -2.0,
@@ -37,10 +38,28 @@ export const GRANNY_SPAWN: Vec3 = {
   z: -6.2,
 };
 
+export const GRANNY_BED_APPROACH: Vec3 = {
+  x: -5.9,
+  y: FLOOR_1F_Y,
+  z: 8.6,
+};
+
+export const GRANNY_BED_SLEEP_POS: Vec3 = {
+  x: -7.8,
+  y: FLOOR_1F_Y,
+  z: 8.6,
+};
+
 export const GRANNY_RADIUS = 0.36;
 export const GRANNY_PATROL_SPEED = 1.9;
 export const GRANNY_INVESTIGATE_SPEED = 2.55;
 export const GRANNY_CHASE_SPEED = 3.15;
+export const GRANNY_RUSH_BED_SPEED = 4.6;
+export const GRANNY_SLEEP_SECONDS = 60;
+export const GRANNY_GROGGY_SECONDS = 30;
+export const GRANNY_GROGGY_PATROL_SPEED = 1.65;
+export const GRANNY_GROGGY_INVESTIGATE_SPEED = 2.25;
+export const GRANNY_GROGGY_CHASE_SPEED = 2.75;
 export const GRANNY_TRAP_SECONDS = 10;
 export const GRANNY_STUN_SECONDS = 30;
 export const GRANNY_CHASE_PERSIST_SECONDS = 3.0;
@@ -62,7 +81,6 @@ export interface GrannyUpdateContext {
   ramps: readonly RampZone[];
   doors: readonly DoorDef[];
   traps: PlacedTrap[];
-  grannyRoomHeated: boolean;
   prisonBridgeLocked: boolean;
   litSwitches?: readonly GrannyLightSwitchInfo[];
 }
@@ -71,7 +89,8 @@ export interface GrannyUpdateResult {
   caughtPlayer: boolean;
   stepped: boolean;
   steppedTrapId: string | null;
-  blockedByHeat: boolean;
+  arrivedAtBed: boolean;
+  wokeFromSleep: boolean;
   nearDoorId: string | null;
   turnedOffSwitchId: RoomLightId | null;
   currentSpeed: number;
@@ -112,7 +131,8 @@ export class GrannyAI {
 
   public trapTimer = 0;
   public stunTimer = 0;
-  public heatRecoilTimer = 0;
+  public sleepTimer = 0;
+  public groggyTimer = 0;
   public hasStuckNeedle = false;
 
   public sawPlayerHide = false;
@@ -145,7 +165,8 @@ export class GrannyAI {
     this.state = startDormant ? 'DORMANT' : 'PATROL';
     this.trapTimer = 0;
     this.stunTimer = 0;
-    this.heatRecoilTimer = 0;
+    this.sleepTimer = 0;
+    this.groggyTimer = 0;
     this.hasStuckNeedle = false;
     this.sawPlayerHide = false;
     this.spottedHideSpotId = null;
@@ -186,6 +207,32 @@ export class GrannyAI {
     );
   }
 
+  public triggerBlanketSleepRush(options: NavQueryOptions = {}): void {
+    if (this.state === 'SLEEPING') return;
+    this.state = 'RUSH_TO_BED';
+    this.trapTimer = 0;
+    this.stunTimer = 0;
+    this.sleepTimer = 0;
+    this.sawPlayerHide = false;
+    this.spottedHideSpotId = null;
+    this.chaseGraceTimer = 0;
+    this.lastKnownPos = null;
+    this.searchSweepTimer = 0;
+    this.targetLightSwitchId = null;
+    this.localSteerTimer = 0;
+    this.localSteerTarget = null;
+    this.forceNavTimer = 0;
+    this.stuckTimer = 0;
+    this.progressAnchor = { ...this.pos };
+    this.noProgressTimer = 0;
+    this.recoveryStage = 0;
+    this.currentPath = appendExactTarget(
+      findNavPath(this.pos, GRANNY_BED_APPROACH, options),
+      GRANNY_BED_APPROACH,
+      options.walls,
+    );
+  }
+
   public hearNoise(
     noisePos: Vec3,
     hearingRadius: number,
@@ -195,7 +242,8 @@ export class GrannyAI {
       this.state === 'DORMANT' ||
       this.state === 'TRAPPED' ||
       this.state === 'STUNNED' ||
-      this.state === 'HEAT_BLOCKED'
+      this.state === 'RUSH_TO_BED' ||
+      this.state === 'SLEEPING'
     ) {
       return false;
     }
@@ -249,7 +297,14 @@ export class GrannyAI {
     return true;
   }
 
-  public applyNeedleHit(): void {
+  public applyNeedleHit(): boolean {
+    if (
+      this.state === 'DORMANT' ||
+      this.state === 'RUSH_TO_BED' ||
+      this.state === 'SLEEPING'
+    ) {
+      return false;
+    }
     this.state = 'STUNNED';
     this.stunTimer = GRANNY_STUN_SECONDS;
     this.trapTimer = 0;
@@ -265,6 +320,7 @@ export class GrannyAI {
     this.noProgressTimer = 0;
     this.recoveryStage = 0;
     this.targetLightSwitchId = null;
+    return true;
   }
 
   public recoverNeedle(): boolean {
@@ -313,7 +369,8 @@ export class GrannyAI {
       this.state === 'DORMANT' ||
       this.state === 'STUNNED' ||
       this.state === 'TRAPPED' ||
-      this.state === 'HEAT_BLOCKED'
+      this.state === 'RUSH_TO_BED' ||
+      this.state === 'SLEEPING'
     ) {
       this.sawPlayerHide = false;
       this.spottedHideSpotId = null;
@@ -392,17 +449,6 @@ export class GrannyAI {
     );
   }
 
-  private isInsideGrannyBedroomZone(pos: Vec3): boolean {
-    return (
-      pos.y >= -0.6 &&
-      pos.y <= 2.2 &&
-      pos.x >= -11.1 &&
-      pos.x <= -0.4 &&
-      pos.z >= 2.4 &&
-      pos.z <= 12.3
-    );
-  }
-
   private findLocalSteeredTarget(
     chaseTarget: Vec3,
     walls: readonly WallBox[],
@@ -465,7 +511,6 @@ export class GrannyAI {
       if (!sw.isOn) continue;
       if (this.switchCooldowns.has(sw.id)) continue;
       if (Math.abs(sw.standPos.y - this.pos.y) > 1.5) continue;
-      if (ctx.grannyRoomHeated && sw.room === 'granny_bedroom') continue;
       if (!ctx.prisonBridgeLocked && sw.room === 'prison') continue;
 
       const distXZ = Math.hypot(
@@ -510,7 +555,8 @@ export class GrannyAI {
       caughtPlayer: false,
       stepped: false,
       steppedTrapId: null,
-      blockedByHeat: false,
+      arrivedAtBed: false,
+      wokeFromSleep: false,
       nearDoorId: null,
       turnedOffSwitchId: null,
       currentSpeed: 0,
@@ -533,6 +579,31 @@ export class GrannyAI {
       this.forceNavTimer = Math.max(0, this.forceNavTimer - dt);
     }
 
+    if (
+      this.groggyTimer > 0 &&
+      this.state !== 'SLEEPING' &&
+      this.state !== 'RUSH_TO_BED'
+    ) {
+      this.groggyTimer = Math.max(0, this.groggyTimer - dt);
+    }
+
+    if (this.state === 'SLEEPING') {
+      this.pos = { ...GRANNY_BED_SLEEP_POS };
+      this.yaw = Math.PI;
+      this.sleepTimer = Math.max(0, this.sleepTimer - dt);
+      if (this.sleepTimer <= 0) {
+        this.pos = { ...GRANNY_BED_APPROACH };
+        this.state = 'PATROL';
+        this.groggyTimer = GRANNY_GROGGY_SECONDS;
+        this.currentPath = [];
+        this.progressAnchor = { ...this.pos };
+        this.noProgressTimer = 0;
+        this.recoveryStage = 0;
+        result.wokeFromSleep = true;
+      }
+      return result;
+    }
+
     if (this.state === 'STUNNED') {
       this.stunTimer = Math.max(0, this.stunTimer - dt);
       if (this.stunTimer <= 0) {
@@ -551,69 +622,297 @@ export class GrannyAI {
       return result;
     }
 
-    if (this.state === 'HEAT_BLOCKED') {
-      this.heatRecoilTimer = Math.max(0, this.heatRecoilTimer - dt);
-      if (this.heatRecoilTimer <= 0) {
-        this.state = 'PATROL';
-        this.currentPath = [];
-      }
-      return result;
-    }
-
-    // Check bear traps placed by player
-    for (const trap of ctx.traps) {
-      if (trap.triggered) continue;
-      const dist = Math.hypot(trap.x - this.pos.x, trap.z - this.pos.z);
-      if (dist < 0.76 && Math.abs(trap.y - this.pos.y) < 0.9) {
-        trap.triggered = true;
-        this.state = 'TRAPPED';
-        this.trapTimer = GRANNY_TRAP_SECONDS;
-        this.currentPath = [];
-        this.chaseGraceTimer = 0;
-        this.targetLightSwitchId = null;
-        result.steppedTrapId = trap.id;
-        return result;
-      }
-    }
-
     const navOptions: NavQueryOptions = {
-      blockGrannyBedroom: ctx.grannyRoomHeated,
       allowPrisonBridge: ctx.prisonBridgeLocked,
       walls: ctx.walls,
     };
 
     const playerHidden = ctx.playerHidingSpotId !== null;
+    const isRushingToBed = this.state === 'RUSH_TO_BED';
+
+    // Check bear traps placed by player (ignored during RUSH_TO_BED)
+    if (!isRushingToBed) {
+      for (const trap of ctx.traps) {
+        if (trap.triggered) continue;
+        const dist = Math.hypot(trap.x - this.pos.x, trap.z - this.pos.z);
+        if (dist < 0.76 && Math.abs(trap.y - this.pos.y) < 0.9) {
+          trap.triggered = true;
+          this.state = 'TRAPPED';
+          this.trapTimer = GRANNY_TRAP_SECONDS;
+          this.currentPath = [];
+          this.chaseGraceTimer = 0;
+          this.targetLightSwitchId = null;
+          result.steppedTrapId = trap.id;
+          return result;
+        }
+      }
+    }
+
+    if (isRushingToBed) {
+      const bedApproachDist = Math.hypot(
+        GRANNY_BED_APPROACH.x - this.pos.x,
+        GRANNY_BED_APPROACH.z - this.pos.z,
+      );
+      if (
+        bedApproachDist <= 0.65 &&
+        Math.abs(this.pos.y - GRANNY_BED_APPROACH.y) < 0.85
+      ) {
+        this.pos = { ...GRANNY_BED_SLEEP_POS };
+        this.yaw = Math.PI;
+        this.state = 'SLEEPING';
+        this.sleepTimer = GRANNY_SLEEP_SECONDS;
+        this.currentPath = [];
+        this.chaseGraceTimer = 0;
+        this.lastKnownPos = null;
+        this.targetLightSwitchId = null;
+        this.localSteerTimer = 0;
+        this.localSteerTarget = null;
+        this.noProgressTimer = 0;
+        this.recoveryStage = 0;
+        result.arrivedAtBed = true;
+        return result;
+      }
+
+      const canDirectRush =
+        Math.abs(GRANNY_BED_APPROACH.y - this.pos.y) < 1.3 &&
+        this.forceNavTimer <= 0 &&
+        hasLineOfSight(
+          { x: this.pos.x, y: this.pos.y + 0.55, z: this.pos.z },
+          {
+            x: GRANNY_BED_APPROACH.x,
+            y: GRANNY_BED_APPROACH.y + 0.55,
+            z: GRANNY_BED_APPROACH.z,
+          },
+          ctx.walls,
+        );
+      let rushGoal: Vec3;
+      if (canDirectRush) {
+        rushGoal = GRANNY_BED_APPROACH;
+        this.currentPath = [];
+      } else {
+        this.pathRecalcTimer -= dt;
+        if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
+          this.pathRecalcTimer = 0.6;
+          this.currentPath = appendExactTarget(
+            findNavPath(this.pos, GRANNY_BED_APPROACH, navOptions),
+            GRANNY_BED_APPROACH,
+            ctx.walls,
+          );
+        }
+        rushGoal = this.currentPath[0] ?? GRANNY_BED_APPROACH;
+      }
+      const rushSpeed = GRANNY_RUSH_BED_SPEED;
+      result.currentSpeed = rushSpeed;
+
+      const currentRamp = sampleFloorHeightDetailed(
+        this.pos.x,
+        this.pos.z,
+        this.pos.y,
+        ctx.ramps,
+      );
+      const onStairs = currentRamp.rampId !== null;
+      if (onStairs) {
+        this.localSteerTimer = 0;
+        this.localSteerTarget = null;
+      } else if (this.localSteerTimer > 0 && this.localSteerTarget) {
+        this.localSteerTimer = Math.max(0, this.localSteerTimer - dt);
+        if (
+          Math.hypot(
+            this.localSteerTarget.x - this.pos.x,
+            this.localSteerTarget.z - this.pos.z,
+          ) < 0.25 ||
+          this.localSteerTimer <= 0
+        ) {
+          this.localSteerTimer = 0;
+          this.localSteerTarget = null;
+        }
+      }
+
+      const activeGoal =
+        !onStairs && this.localSteerTimer > 0 && this.localSteerTarget
+          ? this.localSteerTarget
+          : rushGoal;
+      const dx = activeGoal.x - this.pos.x;
+      const dy = activeGoal.y - this.pos.y;
+      const dz = activeGoal.z - this.pos.z;
+      const distXZ = Math.hypot(dx, dz);
+
+      if (distXZ > 0.02) {
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, dt * 10.5);
+      }
+
+      const stepDist = Math.min(distXZ, rushSpeed * dt);
+      if (distXZ > 0.001) {
+        const rawNextX = this.pos.x + (dx / distXZ) * stepDist;
+        const rawNextZ = this.pos.z + (dz / distXZ) * stepDist;
+        const nextY =
+          Math.abs(dy) > 0.01 && distXZ > 0.01
+            ? this.pos.y + (dy / distXZ) * stepDist
+            : this.pos.y;
+        const resolved = resolveCircleVsWalls(
+          rawNextX,
+          rawNextZ,
+          GRANNY_RADIUS,
+          nextY,
+          ctx.walls,
+        );
+        const actualMove = Math.hypot(
+          resolved.x - this.pos.x,
+          resolved.z - this.pos.z,
+        );
+        this.pos.x = resolved.x;
+        this.pos.z = resolved.z;
+        const rampY = sampleFloorHeight(
+          this.pos.x,
+          this.pos.z,
+          nextY,
+          ctx.ramps,
+        );
+        this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
+
+        this.stepAccumulator += actualMove;
+        if (this.stepAccumulator >= 0.82) {
+          this.stepAccumulator -= 0.82;
+          result.stepped = true;
+        }
+
+        if (stepDist > 0.01 && actualMove < stepDist * 0.45) {
+          this.stuckTimer += dt;
+          if (!onStairs && this.localSteerTimer <= 0) {
+            const steered = this.findLocalSteeredTarget(rushGoal, ctx.walls);
+            if (steered) {
+              this.localSteerTarget = steered;
+              this.localSteerTimer = 0.35;
+            }
+          }
+          if (this.stuckTimer >= 0.22) {
+            this.stuckTimer = 0;
+            this.currentPath = appendExactTarget(
+              findNavPath(this.pos, GRANNY_BED_APPROACH, navOptions),
+              GRANNY_BED_APPROACH,
+              ctx.walls,
+            );
+          }
+        } else {
+          this.stuckTimer = 0;
+        }
+
+        const netDist = Math.hypot(
+          this.pos.x - this.progressAnchor.x,
+          this.pos.z - this.progressAnchor.z,
+        );
+        const netDy = Math.abs(this.pos.y - this.progressAnchor.y);
+        if (netDist >= 0.45 || netDy >= 0.35) {
+          this.progressAnchor = { ...this.pos };
+          this.noProgressTimer = 0;
+          this.recoveryStage = 0;
+        } else {
+          this.noProgressTimer += dt;
+          if (this.noProgressTimer >= 0.65 && this.recoveryStage === 0) {
+            this.recoveryStage = 1;
+            this.steerSide = this.steerSide === 1 ? -1 : 1;
+            this.localSteerTimer = 0;
+            this.localSteerTarget = null;
+            this.currentPath = appendExactTarget(
+              findNavPath(this.pos, GRANNY_BED_APPROACH, navOptions),
+              GRANNY_BED_APPROACH,
+              ctx.walls,
+            );
+          } else if (this.noProgressTimer >= 1.4 && this.recoveryStage === 1) {
+            this.recoveryStage = 2;
+            const safeNode = findNearestNavNode(this.pos, navOptions);
+            this.currentPath = [
+              { x: safeNode.x, y: safeNode.y, z: safeNode.z },
+              ...this.currentPath,
+            ];
+          } else if (this.noProgressTimer >= 2.2) {
+            const safeNode = findNearestNavNode(this.pos, navOptions);
+            this.pos = { x: safeNode.x, y: safeNode.y, z: safeNode.z };
+            this.progressAnchor = { ...this.pos };
+            this.noProgressTimer = 0;
+            this.recoveryStage = 0;
+            this.stuckTimer = 0;
+            this.localSteerTimer = 0;
+            this.localSteerTarget = null;
+            this.currentPath = appendExactTarget(
+              findNavPath(this.pos, GRANNY_BED_APPROACH, navOptions),
+              GRANNY_BED_APPROACH,
+              ctx.walls,
+            );
+          }
+        }
+      }
+
+      if (
+        this.currentPath.length > 0 &&
+        Math.hypot(
+          this.currentPath[0].x - this.pos.x,
+          this.currentPath[0].z - this.pos.z,
+        ) < 0.5 &&
+        Math.abs(this.currentPath[0].y - this.pos.y) < 0.9
+      ) {
+        this.currentPath.shift();
+        this.localSteerTimer = 0;
+        this.localSteerTarget = null;
+      }
+
+      // Open closed doors along her sprint path
+      const rFwdX = Math.sin(this.yaw);
+      const rFwdZ = Math.cos(this.yaw);
+      for (const door of ctx.doors) {
+        if (door.isOpen) continue;
+        if (Math.abs(door.hingePos.y - this.pos.y) > 1.5) continue;
+        const doorCenterX =
+          door.axis === 'x' ? door.hingePos.x + door.width / 2 : door.hingePos.x;
+        const doorCenterZ =
+          door.axis === 'z' ? door.hingePos.z + door.width / 2 : door.hingePos.z;
+        const toDoorX = doorCenterX - this.pos.x;
+        const toDoorZ = doorCenterZ - this.pos.z;
+        const d = Math.hypot(toDoorX, toDoorZ);
+        if (d < 1.85) {
+          const dot = d > 0.001 ? (toDoorX * rFwdX + toDoorZ * rFwdZ) / d : 1;
+          if (d < 0.75 || dot > 0.15) {
+            result.nearDoorId = door.id;
+            break;
+          }
+        }
+      }
+
+      // Still kills unprotected player on contact while sprinting to bed
+      if (!playerHidden) {
+        const catchDist = Math.hypot(
+          ctx.playerPos.x - this.pos.x,
+          ctx.playerPos.z - this.pos.z,
+        );
+        if (
+          catchDist < 1.05 &&
+          Math.abs(ctx.playerPos.y - this.pos.y) < 1.35 &&
+          hasLineOfSight(
+            { x: this.pos.x, y: this.pos.y + 1.1, z: this.pos.z },
+            { x: ctx.playerPos.x, y: ctx.playerPos.y + 1.1, z: ctx.playerPos.z },
+            ctx.walls,
+          )
+        ) {
+          result.caughtPlayer = true;
+        }
+      }
+
+      return result;
+    }
+
     const canSee =
       !playerHidden && this.canSeePosition(ctx.playerPos, ctx.walls);
 
     if (canSee) {
-      if (ctx.grannyRoomHeated && this.isInsideGrannyBedroomZone(ctx.playerPos)) {
-        if (
-          this.isInsideGrannyBedroomZone(this.pos) ||
-          Math.hypot(this.pos.x - -5.6, this.pos.z - 2.5) < 1.3
-        ) {
-          this.pos.x = -5.6;
-          this.pos.z = 2.15;
-          this.state = 'HEAT_BLOCKED';
-          this.heatRecoilTimer = 2.4;
-          this.currentPath = [];
-          this.chaseGraceTimer = 0;
-          this.stuckTimer = 0;
-          this.noProgressTimer = 0;
-          this.recoveryStage = 0;
-          this.localSteerTimer = 0;
-          this.localSteerTarget = null;
-          this.targetLightSwitchId = null;
-          result.blockedByHeat = true;
-          return result;
-        }
-      } else {
-        this.state = 'CHASE';
-        this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
-        this.lastKnownPos = { ...ctx.playerPos };
-        this.searchSweepTimer = 0;
-        this.targetLightSwitchId = null;
-      }
+      this.state = 'CHASE';
+      this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
+      this.lastKnownPos = { ...ctx.playerPos };
+      this.searchSweepTimer = 0;
+      this.targetLightSwitchId = null;
     } else if (playerHidden && this.sawPlayerHide) {
       this.state = 'CHASE';
       this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
@@ -655,12 +954,19 @@ export class GrannyAI {
       }
     }
 
+    const isGroggy = this.groggyTimer > 0;
     const speed =
       this.state === 'CHASE'
-        ? GRANNY_CHASE_SPEED
+        ? isGroggy
+          ? GRANNY_GROGGY_CHASE_SPEED
+          : GRANNY_CHASE_SPEED
         : this.state === 'INVESTIGATE'
-          ? GRANNY_INVESTIGATE_SPEED
-          : GRANNY_PATROL_SPEED;
+          ? isGroggy
+            ? GRANNY_GROGGY_INVESTIGATE_SPEED
+            : GRANNY_INVESTIGATE_SPEED
+          : isGroggy
+            ? GRANNY_GROGGY_PATROL_SPEED
+            : GRANNY_PATROL_SPEED;
     result.currentSpeed = speed;
 
     let moveTarget: Vec3 | null = null;
@@ -769,7 +1075,6 @@ export class GrannyAI {
           targetSw !== undefined &&
           targetSw.isOn &&
           Math.abs(targetSw.standPos.y - this.pos.y) < 1.5 &&
-          !(ctx.grannyRoomHeated && targetSw.room === 'granny_bedroom') &&
           !(!ctx.prisonBridgeLocked && targetSw.room === 'prison');
 
         if (!stillValid) {
@@ -855,26 +1160,6 @@ export class GrannyAI {
           Math.abs(dy) > 0.01 && distXZ > 0.01
             ? this.pos.y + (dy / distXZ) * stepDist
             : this.pos.y;
-
-        if (
-          ctx.grannyRoomHeated &&
-          this.isInsideGrannyBedroomZone({ x: rawNextX, y: nextY, z: rawNextZ })
-        ) {
-          this.pos.x = -5.6;
-          this.pos.z = 2.15;
-          this.state = 'HEAT_BLOCKED';
-          this.heatRecoilTimer = 2.4;
-          this.currentPath = [];
-          this.chaseGraceTimer = 0;
-          this.stuckTimer = 0;
-          this.noProgressTimer = 0;
-          this.recoveryStage = 0;
-          this.localSteerTimer = 0;
-          this.localSteerTarget = null;
-          this.targetLightSwitchId = null;
-          result.blockedByHeat = true;
-          return result;
-        }
 
         const resolved = resolveCircleVsWalls(
           rawNextX,

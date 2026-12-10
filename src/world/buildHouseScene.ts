@@ -1112,6 +1112,18 @@ export function buildFullHouseScene(
   b1f.addBox(0.08, 0.24, 0.14, 6.86, f1 + 1.35, 7.2, porcelainMat);
   b1f.addBox(0.05, 0.08, 0.05, 6.81, f1 + 1.35, 7.2, metalMat);
 
+  // 1F Living Room East Wardrobe + 1F Empty Room Dusty Table (new hiding spots)
+  b1f.addLocker(6.35, f1, 0, 0, woodMat, metalMat);
+  b1f.addBox(1.8, 0.08, 2.1, 0.55, f1 + 0.78, 8.4, woodMat);
+  b1f.addBox(1.84, 0.02, 2.14, 0.55, f1 + 0.825, 8.4, fabricMat);
+  b1f.addBox(1.84, 0.22, 0.025, 0.55, f1 + 0.65, 7.34, fabricMat);
+  b1f.addBox(1.84, 0.22, 0.025, 0.55, f1 + 0.65, 9.46, fabricMat);
+  b1f.addBox(0.025, 0.22, 2.14, -0.36, f1 + 0.65, 8.4, fabricMat);
+  b1f.addBox(0.025, 0.22, 2.14, 1.46, f1 + 0.65, 8.4, fabricMat);
+  for (const [tx, tz] of [[-0.78, -0.9], [0.78, -0.9], [-0.78, 0.9], [0.78, 0.9]]) {
+    b1f.addBox(0.08, 0.76, 0.08, 0.55 + tx, f1 + 0.38, 8.4 + tz, woodMat);
+  }
+
   b1f.flushInto(floor1Group);
 
   // Kitchen Sink
@@ -1138,7 +1150,7 @@ export function buildFullHouseScene(
   spiderClueMesh.receiveShadow = true;
   floor1Group.add(spiderClueMesh);
 
-  const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 의 불꽃이 막는다']);
+  const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 로 데우면 잠이 든다']);
   const hintSinkTex = createSubtleHintTexture(['가장 아끼는 씽크대에', '열쇠 1이 떨어지면...']);
   staticBuiltTextures.push(hint69Tex, hintSinkTex);
 
@@ -1317,6 +1329,7 @@ export function buildFullHouseScene(
   bb1.addBox(2.2, 0.45, 1.05, 9.4, b1 + 0.23, 11.6, woodMat);
   bb1.addBox(2.05, 0.12, 0.95, 9.4, b1 + 0.5, 11.6, fabricMat);
   bb1.addBox(1.4, 0.78, 1.3, 16.8, b1 + 0.39, 15.2, woodMat);
+  bb1.addLocker(18.55, b1, 9.2, 0, metalMat, metalMat);
 
   // Knife Room wall launcher slits
   for (const sz of [8.4, 11.4, 14.4]) {
@@ -1637,7 +1650,7 @@ export function buildFullHouseScene(
   for (const bat of batteries) {
     const mesh = createBatteryPickupMesh();
     mesh.position.set(bat.x, bat.y, bat.z);
-    mesh.visible = !bat.collected;
+    mesh.visible = !bat.collected && bat.visible !== false;
     root.add(mesh);
     batteryMeshes.set(bat.id, mesh);
   }

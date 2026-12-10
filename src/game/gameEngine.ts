@@ -66,6 +66,30 @@ import {
 
 type DeathSequenceKind = 'pit' | 'drown' | 'spider' | 'hp' | 'granny';
 
+const GRANNY_CAUGHT_DEATH_MESSAGES = [
+  '착한 어린이는 밤에 돌아다니지 않습니다.',
+  '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+  '벌써 갈려고? 밥먹고 가렴',
+  '아직 살아있습니다. 일어나세요.',
+  '할아버지는 어디에 계실까요?',
+  '더 먹으십시오.',
+  '아직 한참 남았습니다.',
+  '콜라를 마신 줄 알았으나 간장이였습니다.',
+  '반찬 투정하면 못 씁니다.',
+  '현관문은 아직 잠겨 있단다.',
+  '방 안에서 조용히 자고 있었으면 좋았을 걸.',
+  '숭늉 한 사발 더 뜨고 가려무나.',
+  '내일 아침까지는 꼭 집에 있어야 해.',
+  '할매 눈은 어둠 속에서도 다 보인단다.',
+  '어디 도망갈 데가 있다고 뛰니?',
+  '손자야, 아직 후식도 안 먹었잖니.',
+] as const;
+
+function pickRandomGrannyDeathMessage(): string {
+  const idx = Math.floor(Math.random() * GRANNY_CAUGHT_DEATH_MESSAGES.length);
+  return GRANNY_CAUGHT_DEATH_MESSAGES[idx] ?? GRANNY_CAUGHT_DEATH_MESSAGES[0];
+}
+
 const FLASHLIGHT_ON_INTENSITY = 11.2;
 const NEAR_LIGHT_BASE_INTENSITY = 0.3;
 const NEAR_LIGHT_BASE_DISTANCE = 4.4;
@@ -140,9 +164,18 @@ export class GameEngine {
   // Active death sequence animation state
   private deathSeq: {
     kind: DeathSequenceKind;
-    elapsed: number;
-    duration: number;
+    stage: 'EFFECT' | 'BLACKOUT' | 'TEXT';
+    stageElapsed: number;
+    effectDuration: number;
     cause: string;
+    blackoutMessage: string;
+    startPitch: number;
+    startYaw: number;
+    targetPitch: number;
+    targetYaw: number;
+    spiderDropX: number;
+    spiderDropZ: number;
+    spiderDropY: number;
   } | null = null;
 
   // One-time visual animation targets
@@ -735,7 +768,10 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.teacherKnockback = null;
     this.teacherGraceTimer = 0;
+    this.deathSeq = null;
     this.hud.showJumpscare(false);
+    this.hud.hideDeathBlackout();
+    this.syncBatteriesVisuals();
     this.builtScene.carHeadlightBeam.visible = false;
 
     // Clear all placed traps on death/new day and refill 2/2
@@ -848,6 +884,23 @@ export class GameEngine {
     }
   }
 
+  private syncBatteriesVisuals(): void {
+    for (const bat of this.world.batteries) {
+      const visible = bat.visible !== false && !bat.collected;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.position.set(bat.x, bat.y, bat.z);
+        mesh.visible = visible;
+      }
+      const interact = this.world.interactables.find(
+        (t) => t.id === `pickup_${bat.id}`,
+      );
+      if (interact) {
+        interact.active = visible;
+      }
+    }
+  }
+
   private getSafeDropPosition(): Vec3 {
     const forwardX = -Math.sin(this.player.yaw);
     const forwardZ = -Math.cos(this.player.yaw);
@@ -865,7 +918,6 @@ export class GameEngine {
 
   private getNavOptions() {
     return {
-      blockGrannyBedroom: this.state.isGrannyRoomHeated(),
       allowPrisonBridge: this.state.prisonBridgeLocked,
       walls: this.world.walls,
     };
@@ -1008,7 +1060,7 @@ export class GameEngine {
     if (this.phase !== 'PLAYING' || this.hud.isModalOpen()) return;
     this.sound.unlock();
 
-    const trap = this.player.placeTrap(this.world.walls);
+    const trap = this.player.placeTrap(this.world.walls, this.world.ramps);
     if (!trap) {
       this.hud.showToast('더 이상 덫이 없다.', 1800);
       return;
@@ -1016,6 +1068,7 @@ export class GameEngine {
 
     const mesh = createBearTrapMesh(this.builtScene.textures);
     mesh.position.set(trap.x, trap.y, trap.z);
+    mesh.rotation.set(trap.rotX ?? 0, 0, trap.rotZ ?? 0);
     mesh.userData.trapId = trap.id;
     this.trapMeshes.push(mesh);
     this.builtScene.trapsGroup.add(mesh);
@@ -1032,7 +1085,16 @@ export class GameEngine {
     this.sound.playThermostatConfirm(res === 'ACTIVATED');
 
     if (res === 'ACTIVATED') {
-      this.hud.showToast('69°C 설정 — 45초간 할머니 접근 차단', 3200);
+      if (this.granny.state === 'DORMANT') {
+        this.granny.wakeUp(this.player.pos, this.getNavOptions());
+      }
+      this.granny.triggerBlanketSleepRush(this.getNavOptions());
+      this.hud.showToast(
+        '69°C 설정! 할머니가 침대로 뛰어간다! (1회용 회로 소손)',
+        3200,
+      );
+    } else if (res === 'BURNED_OUT') {
+      this.hud.showToast('전기장판 회로가 타버려 더 이상 작동하지 않는다.', 2400);
     } else if (res === 'OVERHEAT') {
       this.hud.showToast(`${tempC}°C 과열로 차단되었다.`, 2400);
     } else {
@@ -1051,12 +1113,53 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.teacherKnockback = null;
     this.input.setEnabled(false);
-    this.deathSeq = { kind, elapsed: 0, duration, cause };
+
+    let spiderDropX = 3.2;
+    let spiderDropZ = 7.4;
+    const spiderDropY = Math.max(FLOOR_1F_Y + 0.9, this.camera.position.y - 0.12);
+    let targetPitch = this.camera.rotation.x;
+    let targetYaw = this.camera.rotation.y;
+
+    if (kind === 'spider') {
+      const fwdX = -Math.sin(this.camera.rotation.y);
+      const fwdZ = -Math.cos(this.camera.rotation.y);
+      const idealX = this.camera.position.x + fwdX * 0.72;
+      const idealZ = this.camera.position.z + fwdZ * 0.72;
+      spiderDropX = Math.max(0.15, Math.min(6.45, idealX));
+      spiderDropZ = Math.max(3.35, Math.min(11.65, idealZ));
+
+      const dx = spiderDropX - this.camera.position.x;
+      const dy = spiderDropY - this.camera.position.y;
+      const dz = spiderDropZ - this.camera.position.z;
+      const hDist = Math.max(0.2, Math.hypot(dx, dz));
+      targetYaw = Math.atan2(-dx, -dz);
+      targetPitch = Math.max(-0.45, Math.min(1.05, Math.atan2(dy, hDist)));
+    }
+
+    const blackoutMessage =
+      kind === 'granny' ? pickRandomGrannyDeathMessage() : cause;
+
+    this.deathSeq = {
+      kind,
+      stage: 'EFFECT',
+      stageElapsed: 0,
+      effectDuration: kind === 'granny' ? 0.4 : duration,
+      cause,
+      blackoutMessage,
+      startPitch: this.camera.rotation.x,
+      startYaw: this.camera.rotation.y,
+      targetPitch,
+      targetYaw,
+      spiderDropX,
+      spiderDropZ,
+      spiderDropY,
+    };
   }
 
   private completeDeathSequence(cause: string): void {
     this.deathSeq = null;
     this.hud.showJumpscare(false);
+    this.hud.hideDeathBlackout();
     this.recoverLostItemsTo(this.lastSafePos);
     const outcome = this.state.advanceDayOrGameOver(
       cause,
@@ -1212,7 +1315,9 @@ export class GameEngine {
           : spot.type === 'bed'
             ? '침대 아래에 숨었다.'
             : spot.type === 'table'
-              ? '식탁 아래에 숨었다.'
+              ? spot.id === 'empty_table'
+                ? '낡은 테이블 아래에 숨었다.'
+                : '식탁 아래에 숨었다.'
               : spot.type === 'tub'
                 ? '욕조 안에 몸을 숙였다.'
                 : '문 틈 사이로 밖을 살핀다.',
@@ -1235,13 +1340,13 @@ export class GameEngine {
       this.state.dresserOpened = true;
       this.dresserTargetZ = 0.34;
       target.active = false;
-      const key1 = this.world.items.find((i) => i.id === 'key1');
-      if (key1) {
-        key1.visible = true;
-        this.syncWorldItemsVisuals();
+      const bat2f = this.world.batteries.find((b) => b.id === 'battery_2f');
+      if (bat2f) {
+        bat2f.visible = true;
+        this.syncBatteriesVisuals();
       }
       this.sound.playDoorCreak(true);
-      this.hud.showToast('[열쇠 1]을 발견했다!', 2600);
+      this.hud.showToast('서랍에서 [배터리]를 발견했다!', 2600);
       return;
     }
 
@@ -1267,14 +1372,14 @@ export class GameEngine {
       target.active = false;
       this.builtScene.vaseIntact.visible = false;
       this.builtScene.vaseShards.visible = true;
-      const needle = this.world.items.find((i) => i.id === 'needle');
-      if (needle) {
-        needle.visible = true;
+      const key1 = this.world.items.find((i) => i.id === 'key1');
+      if (key1) {
+        key1.visible = true;
         this.syncWorldItemsVisuals();
       }
       this.sound.playVaseShatter();
       this.alertGrannyNoise(target.worldPos, 20.0);
-      this.hud.showToast('꽃병이 깨지며 [바늘]이 나왔다!', 2800);
+      this.hud.showToast('꽃병이 깨지며 [열쇠 1]이 나왔다!', 2800);
       return;
     }
 
@@ -1333,6 +1438,11 @@ export class GameEngine {
     }
 
     if (target.kind === 'electric_blanket') {
+      if (this.state.electricBlanketUsed) {
+        this.sound.playUiTap();
+        this.hud.showToast('전기장판 회로가 타버려 더 이상 작동하지 않는다.', 2400);
+        return;
+      }
       this.pauseForModal();
       this.hud.deferModalOpen(() => {
         const dlg = document.getElementById('thermostat-dialog');
@@ -1440,13 +1550,13 @@ export class GameEngine {
         teddyWall.minX = -2.35;
         teddyWall.maxX = -1.15;
       }
-      const key2 = this.world.items.find((i) => i.id === 'key2');
-      if (key2) {
-        key2.visible = true;
+      const needle = this.world.items.find((i) => i.id === 'needle');
+      if (needle) {
+        needle.visible = true;
         this.syncWorldItemsVisuals();
       }
       this.sound.playTeddySlide();
-      this.hud.showToast('[열쇠 2]를 발견했다!', 2600);
+      this.hud.showToast('[바늘]을 발견했다!', 2600);
       return;
     }
 
@@ -1757,7 +1867,7 @@ export class GameEngine {
     }
 
     for (const bat of this.world.batteries) {
-      if (bat.collected) continue;
+      if (bat.collected || bat.visible === false) continue;
       const mesh = this.builtScene.batteryMeshes.get(bat.id);
       if (mesh) {
         mesh.position.y = bat.y + Math.sin(this.elapsed * 2.5 + 1.2) * 0.035;
@@ -1765,7 +1875,10 @@ export class GameEngine {
       }
     }
 
-    if (this.state.isGrannyRoomHeated()) {
+    if (
+      this.granny.state === 'RUSH_TO_BED' ||
+      this.granny.state === 'SLEEPING'
+    ) {
       this.builtScene.blanketHeatLight.intensity =
         1.8 + Math.sin(this.elapsed * 4) * 0.3;
       this.builtScene.blanketMat.emissive.setHex(0x8c2808);
@@ -1777,35 +1890,72 @@ export class GameEngine {
   }
 
   private updateDeathSequence(dt: number): void {
-    if (!this.deathSeq) return;
-    this.deathSeq.elapsed += dt;
-    const t = Math.min(1, this.deathSeq.elapsed / this.deathSeq.duration);
+    const seq = this.deathSeq;
+    if (!seq) return;
+    seq.stageElapsed += dt;
 
-    if (this.deathSeq.kind === 'pit') {
-      this.builtScene.prisonPlanks.rotation.x = t * 0.85;
-      this.builtScene.prisonPlanks.position.y = FLOOR_2F_Y - 0.04 - t * 2.6;
-      this.camera.position.y = FLOOR_2F_Y + 1.62 - t * 3.1;
-      this.camera.rotation.x = -0.35 - t * 0.6;
-    } else if (this.deathSeq.kind === 'drown') {
-      const deadlyTubZ = this.state.safeTubIndex === 0 ? 9.3 : 5.5;
-      this.camera.position.set(10.75, FLOOR_2F_Y + 0.55 - t * 0.25, deadlyTubZ);
-      this.camera.rotation.x = 0.28;
-      this.builtScene.bathWater.position.y = FLOOR_2F_Y + 0.14 + t * 0.52;
-    } else if (this.deathSeq.kind === 'spider') {
-      const targetY = this.camera.position.y - 0.1;
-      const startY = 3.25;
-      this.builtScene.spiderRig.position.set(
-        this.camera.position.x,
-        startY + (targetY - startY) * Math.min(1, t * 1.4),
-        this.camera.position.z - 0.6,
-      );
-      this.camera.rotation.x = 0.2 + Math.sin(t * 25) * 0.06;
-    } else if (this.deathSeq.kind !== 'granny') {
-      this.camera.rotation.x = -0.45 * t;
+    if (seq.stage === 'EFFECT') {
+      const t = Math.min(1, seq.stageElapsed / Math.max(0.01, seq.effectDuration));
+
+      if (seq.kind === 'pit') {
+        this.builtScene.prisonPlanks.rotation.x = t * 0.85;
+        this.builtScene.prisonPlanks.position.y = FLOOR_2F_Y - 0.04 - t * 2.6;
+        this.camera.position.y = FLOOR_2F_Y + 1.62 - t * 3.1;
+        this.camera.rotation.x = -0.35 - t * 0.6;
+      } else if (seq.kind === 'drown') {
+        const deadlyTubZ = this.state.safeTubIndex === 0 ? 9.3 : 5.5;
+        this.camera.position.set(10.75, FLOOR_2F_Y + 0.55 - t * 0.25, deadlyTubZ);
+        this.camera.rotation.x = 0.28;
+        this.builtScene.bathWater.position.y = FLOOR_2F_Y + 0.14 + t * 0.52;
+      } else if (seq.kind === 'spider') {
+        const s = Math.min(1, t / 0.72);
+        const ease = 1 - Math.pow(1 - s, 3);
+        const sx = 3.2 + (seq.spiderDropX - 3.2) * ease;
+        const sy = 3.25 + (seq.spiderDropY - 3.25) * ease;
+        const sz = 7.4 + (seq.spiderDropZ - 7.4) * ease;
+        this.builtScene.spiderRig.position.set(sx, sy, sz);
+
+        const curDx = sx - this.camera.position.x;
+        const curDy = sy - this.camera.position.y;
+        const curDz = sz - this.camera.position.z;
+        const curHDist = Math.max(0.25, Math.hypot(curDx, curDz));
+        const goalYaw = Math.atan2(-curDx, -curDz);
+        const goalPitch = Math.max(
+          -0.55,
+          Math.min(1.05, Math.atan2(curDy, curHDist)),
+        );
+        let yawDiff = goalYaw - seq.startYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        this.camera.rotation.y = seq.startYaw + yawDiff * ease;
+        const shake = t > 0.72 ? Math.sin((t - 0.72) * 48) * 0.055 : 0;
+        this.camera.rotation.x =
+          seq.startPitch + (goalPitch - seq.startPitch) * ease + shake;
+      } else if (seq.kind !== 'granny') {
+        this.camera.rotation.x =
+          seq.startPitch + (-0.45 - seq.startPitch) * t;
+      }
+
+      if (seq.stageElapsed >= seq.effectDuration) {
+        seq.stage = 'BLACKOUT';
+        seq.stageElapsed = 0;
+        this.hud.showJumpscare(false);
+        this.hud.showDeathBlackout(null);
+      }
+      return;
     }
 
-    if (this.deathSeq.elapsed >= this.deathSeq.duration) {
-      this.completeDeathSequence(this.deathSeq.cause);
+    if (seq.stage === 'BLACKOUT') {
+      if (seq.stageElapsed >= 1.5) {
+        seq.stage = 'TEXT';
+        seq.stageElapsed = 0;
+        this.hud.showDeathBlackout(seq.blackoutMessage);
+      }
+      return;
+    }
+
+    if (seq.stageElapsed >= 3.0) {
+      this.completeDeathSequence(seq.cause);
     }
   }
 
@@ -1998,10 +2148,7 @@ export class GameEngine {
       if (this.teacherGraceTimer > 0) {
         this.teacherGraceTimer = Math.max(0, this.teacherGraceTimer - dt);
       }
-      const heatJustExpired = this.state.tickTimers(dt);
-      if (heatJustExpired) {
-        this.hud.showToast('전기장판이 식었다! (69°C 재설정 필요)', 2600);
-      }
+      this.state.tickTimers(dt);
 
       if (this.throwHoldActive) {
         if (!this.state.heldItem || this.phase !== 'PLAYING') {
@@ -2062,7 +2209,7 @@ export class GameEngine {
         this.beginDeathSequence(
           'pit',
           1.35,
-          '비밀번호를 입력하지 않아 감옥 앞 부서진 나무 바닥으로 떨어졌다.',
+          '감옥 앞 부서진 나무 바닥으로 떨어졌다.',
         );
         this.renderIfReady(dt);
         return;
@@ -2243,20 +2390,49 @@ export class GameEngine {
         dt,
         this.world.walls,
         this.granny.pos,
-        this.granny.state !== 'DORMANT' && this.granny.state !== 'STUNNED',
+        this.granny.state !== 'DORMANT' &&
+          this.granny.state !== 'STUNNED' &&
+          this.granny.state !== 'SLEEPING',
       );
       if (needleRes.outcome === 'HIT_GRANNY') {
-        this.granny.applyNeedleHit();
-        this.grannyVisual.setStuckNeedleVisible(true);
-        this.hud.flashHitmarker();
-        const hitSpatial = computeSpatialAudio(
-          this.granny.pos,
-          this.player.pos,
-          this.player.yaw,
-          24,
-        );
-        this.sound.playNeedleHit(hitSpatial.pan);
-        this.hud.showToast('명중! 형진할매 30초 기절', 3000);
+        const stunned = this.granny.applyNeedleHit();
+        if (stunned) {
+          this.grannyVisual.setStuckNeedleVisible(true);
+          this.hud.flashHitmarker();
+          const hitSpatial = computeSpatialAudio(
+            this.granny.pos,
+            this.player.pos,
+            this.player.yaw,
+            24,
+          );
+          this.sound.playNeedleHit(hitSpatial.pan);
+          this.hud.showToast('명중! 형진할매 30초 기절', 3000);
+        } else {
+          const resolvedDrop = resolveCircleVsWalls(
+            needleRes.impactPos.x,
+            needleRes.impactPos.z,
+            0.24,
+            this.granny.pos.y,
+            this.world.walls,
+          );
+          const needleItem = this.world.items.find((i) => i.id === 'needle');
+          if (needleItem) {
+            needleItem.x = resolvedDrop.x;
+            needleItem.y = this.granny.pos.y + 0.14;
+            needleItem.z = resolvedDrop.z;
+            needleItem.visible = true;
+            needleItem.pickedUp = false;
+          }
+          this.syncWorldItemsVisuals();
+          const missSpatial = computeSpatialAudio(
+            needleRes.impactPos,
+            this.player.pos,
+            this.player.yaw,
+            22,
+          );
+          this.sound.playNeedleMiss(missSpatial.pan);
+          this.hud.showToast('잠을 자러 가는 중이라 바늘이 튕겨나갔다!', 2600);
+        }
       } else if (needleRes.outcome === 'MISSED') {
         const needleItem = this.world.items.find((i) => i.id === 'needle');
         if (needleItem) {
@@ -2287,7 +2463,6 @@ export class GameEngine {
         ramps: this.world.ramps,
         doors: this.world.doors,
         traps: this.player.placedTraps,
-        grannyRoomHeated: this.state.isGrannyRoomHeated(),
         prisonBridgeLocked: this.state.prisonBridgeLocked,
         litSwitches: Array.from(this.builtScene.roomLights.values())
           .filter((rig) => rig.isOn)
@@ -2358,9 +2533,18 @@ export class GameEngine {
         );
       }
 
-      if (grannyRes.blockedByHeat) {
-        this.sound.playGrannyHeatRecoil(grannySpatial.pan);
-        this.hud.showToast('열기 때문에 할머니가 뒷걸음질쳤다!', 2600);
+      if (grannyRes.arrivedAtBed) {
+        this.hud.showToast(
+          '형진할매가 침대에 누워 60초간 깊은 잠에 빠졌다!',
+          3200,
+        );
+      }
+      if (grannyRes.wokeFromSleep) {
+        this.sound.playGrannyAlertGrunt(grannySpatial.pan);
+        this.hud.showToast(
+          '형진할매가 잠에서 깼다! (30초간 비몽사몽)',
+          3000,
+        );
       }
 
       const distToGranny = Math.hypot(
@@ -2386,9 +2570,9 @@ export class GameEngine {
       );
 
       if (grannyRes.caughtPlayer) {
-        this.hud.showJumpscare(true);
+        this.hud.showJumpscare(true, true);
         this.sound.playGrannyJumpscare(this.customJumpscareAudioUrl);
-        this.beginDeathSequence('granny', 1.35, '형진할매에게 붙잡혔다.');
+        this.beginDeathSequence('granny', 0.4, '형진할매에게 붙잡혔다.');
         this.renderIfReady(dt);
         return;
       }
@@ -2443,6 +2627,7 @@ export class GameEngine {
         (this.granny.state !== 'DORMANT' &&
           this.granny.state !== 'STUNNED' &&
           this.granny.state !== 'TRAPPED' &&
+          this.granny.state !== 'SLEEPING' &&
           distToGranny < 10.5)
           ? Math.max(0.18, Math.min(0.85, (11 - distToGranny) / 9))
           : 0;
@@ -2488,7 +2673,20 @@ export class GameEngine {
         throwCharge,
         trapsRemaining: this.player.trapsRemaining,
         maxTraps: MAX_TRAPS,
-        heatTimerSec: this.state.electricBlanketTimerSec,
+        blanketStatus:
+          this.granny.state === 'RUSH_TO_BED'
+            ? 'rushing'
+            : this.granny.state === 'SLEEPING'
+              ? 'sleeping'
+              : this.granny.groggyTimer > 0
+                ? 'groggy'
+                : 'none',
+        blanketSec:
+          this.granny.state === 'SLEEPING'
+            ? this.granny.sleepTimer
+            : this.granny.groggyTimer > 0
+              ? this.granny.groggyTimer
+              : 0,
         grannyTrapSec: this.granny.trapTimer,
         grannyStunSec: this.granny.stunTimer,
         needleCooldownSec: this.state.needleCooldownSec,
@@ -2920,10 +3118,11 @@ export class GameEngine {
       this.granny.resetForNewDay(true);
       this.syncCameraToPlayer();
       void this.initCustomMedia().then(() => {
-        this.hud.showJumpscare(true);
+        this.hud.showJumpscare(true, false);
         const img = document.getElementById('jumpscare-img');
         if (img) {
           img.style.animation = 'none';
+          img.style.transform = 'scale(1.04)';
         }
         this.renderScenePasses();
         cancelAnimationFrame(this.rafId);
@@ -2931,6 +3130,117 @@ export class GameEngine {
           cancelAnimationFrame(this.rafId);
         });
       });
+      return;
+    }
+
+    if (devScene === 'death_text') {
+      this.phase = 'DYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.hud.showJumpscare(false);
+      this.hud.showDeathBlackout('형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.');
+      cancelAnimationFrame(this.rafId);
+      window.requestAnimationFrame(() => {
+        cancelAnimationFrame(this.rafId);
+      });
+      return;
+    }
+
+    if (devScene === 'granny_sleep') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('granny_bedroom', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.openDoorById('granny_door', true);
+      this.player.resetPosition({ x: -5.3, y: FLOOR_1F_Y, z: 6.4 });
+      this.player.yaw = 2.29;
+      this.player.pitch = -0.22;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(false);
+      this.granny.pos = { x: -7.8, y: FLOOR_1F_Y, z: 8.6 };
+      this.granny.yaw = Math.PI;
+      this.granny.state = 'SLEEPING';
+      this.granny.sleepTimer = 58;
+      this.grannyVisual.root.visible = true;
+      this.grannyVisual.update(0.1, this.granny.pos, this.granny.yaw, 'SLEEPING', 0);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'stair_trap') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.builtScene.setRoomLightState('living_room', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.resetPosition({ x: 8.4, y: 2.3, z: -6.2 });
+      this.player.yaw = 0;
+      this.player.pitch = -0.35;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.handlePlaceTrap();
+      this.player.resetPosition({ x: 8.4, y: 3.15, z: -4.2 });
+      this.player.yaw = 0;
+      this.player.pitch = -0.45;
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'empty_room_key2') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.openDoorById('empty_door', true);
+      this.player.resetPosition({ x: 2.3, y: FLOOR_1F_Y, z: 7.4 });
+      this.player.yaw = -2.35;
+      this.player.pitch = -0.32;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'storage_cabinet') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('storage_room', true);
+      this.openDoorById('storage_door', true);
+      this.player.resetPosition({ x: 15.6, y: FLOOR_B1_Y, z: 9.2 });
+      this.player.yaw = -Math.PI / 2;
+      this.player.pitch = -0.08;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.knifeGauntlet.setVisible(true);
+      this.teacherPark.setVisible(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
     }
   }
 

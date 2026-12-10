@@ -86,6 +86,9 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
 
     expect(switchInteractables).toHaveLength(11);
     expect(batteryInteractables).toHaveLength(3);
+    expect(world.batteries.find((b) => b.id === 'battery_2f')?.visible).toBe(false);
+    expect(batteryInteractables.find((b) => b.batteryId === 'battery_2f')?.active).toBe(false);
+    expect(batteryInteractables.find((b) => b.batteryId === 'battery_1f')?.active).toBe(true);
     expect(spiderTrap?.kind).toBe('light_switch');
   });
 
@@ -108,7 +111,6 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
         ramps: world.ramps,
         doors: world.doors,
         traps: [],
-        grannyRoomHeated: false,
         prisonBridgeLocked: true,
         litSwitches: [
           {
@@ -152,7 +154,6 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
         ramps: world.ramps,
         doors: world.doors,
         traps: [],
-        grannyRoomHeated: false,
         prisonBridgeLocked: true,
         litSwitches: [
           {
@@ -179,7 +180,6 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: false,
       prisonBridgeLocked: true,
       litSwitches: [
         {
@@ -203,7 +203,6 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: false,
       prisonBridgeLocked: true,
       litSwitches: [
         {

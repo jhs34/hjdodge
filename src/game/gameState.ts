@@ -7,7 +7,6 @@ import {
 
 export const MAX_DAYS = 5;
 export const MAX_PLAYER_HP = 3;
-export const HEAT_BARRIER_SECONDS = 45;
 export const NEEDLE_REUSE_COOLDOWN_SECONDS = 90;
 export const FLASHLIGHT_MAX_BATTERY = 100;
 export const FLASHLIGHT_DRAIN_DURATION_SEC = 300;
@@ -36,7 +35,7 @@ export class GameState {
   public waterLoaded = false;
   public tvActive = false;
   public tvCooldownSec = 0;
-  public electricBlanketTimerSec = 0;
+  public electricBlanketUsed = false;
   public needleCooldownSec = 0;
   public lastDeathReason = '';
 
@@ -64,23 +63,13 @@ export class GameState {
   }
 
   public tickTimers(dt: number): boolean {
-    let heatJustExpired = false;
-    if (this.electricBlanketTimerSec > 0) {
-      this.electricBlanketTimerSec = Math.max(
-        0,
-        this.electricBlanketTimerSec - dt,
-      );
-      if (this.electricBlanketTimerSec === 0) {
-        heatJustExpired = true;
-      }
-    }
     if (this.tvCooldownSec > 0) {
       this.tvCooldownSec = Math.max(0, this.tvCooldownSec - dt);
     }
     if (this.needleCooldownSec > 0) {
       this.needleCooldownSec = Math.max(0, this.needleCooldownSec - dt);
     }
-    return heatJustExpired;
+    return false;
   }
 
   public toggleFlashlight(): 'ON' | 'OFF' | 'EMPTY' {
@@ -119,10 +108,6 @@ export class GameState {
 
   public startNeedleRecoveryCooldown(): void {
     this.needleCooldownSec = NEEDLE_REUSE_COOLDOWN_SECONDS;
-  }
-
-  public isGrannyRoomHeated(): boolean {
-    return this.electricBlanketTimerSec > 0;
   }
 
   public applyDamage(amount: number): { died: boolean } {
@@ -172,9 +157,12 @@ export class GameState {
 
   public setElectricBlanketTemp(
     tempC: number,
-  ): 'ACTIVATED' | 'OVERHEAT' | 'TOO_COOL' {
+  ): 'ACTIVATED' | 'OVERHEAT' | 'TOO_COOL' | 'BURNED_OUT' {
+    if (this.electricBlanketUsed) {
+      return 'BURNED_OUT';
+    }
     if (tempC === 69) {
-      this.electricBlanketTimerSec = HEAT_BARRIER_SECONDS;
+      this.electricBlanketUsed = true;
       return 'ACTIVATED';
     }
     return tempC > 69 ? 'OVERHEAT' : 'TOO_COOL';

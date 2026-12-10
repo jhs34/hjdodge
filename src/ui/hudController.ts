@@ -77,6 +77,7 @@ export class HudController {
   private readonly needleCdValue: HTMLElement;
   private readonly hidingPill: HTMLElement;
   private readonly heatPill: HTMLElement;
+  private readonly heatIcon: HTMLElement;
   private readonly heatSec: HTMLElement;
   private readonly stunPill: HTMLElement;
   private readonly stunSec: HTMLElement;
@@ -88,6 +89,8 @@ export class HudController {
   private readonly bloodOverlay: HTMLElement;
   private readonly jumpscareOverlay: HTMLElement;
   private readonly jumpscareImg: HTMLImageElement;
+  private readonly deathBlackout: HTMLElement;
+  private readonly deathBlackoutText: HTMLElement;
   private readonly crosshair: HTMLElement;
   private readonly throwBar: HTMLElement;
   private readonly throwFill: HTMLElement;
@@ -184,6 +187,7 @@ export class HudController {
     this.needleCdValue = getEl('needle-cd-value');
     this.hidingPill = getEl('hiding-pill');
     this.heatPill = getEl('heat-pill');
+    this.heatIcon = getEl('heat-icon');
     this.heatSec = getEl('heat-sec');
     this.stunPill = getEl('stun-pill');
     this.stunSec = getEl('stun-sec');
@@ -195,6 +199,8 @@ export class HudController {
     this.bloodOverlay = getEl('blood-bath-overlay');
     this.jumpscareOverlay = getEl('jumpscare-overlay');
     this.jumpscareImg = getEl('jumpscare-img');
+    this.deathBlackout = getEl('death-blackout');
+    this.deathBlackoutText = getEl('death-blackout-text');
     this.crosshair = getEl('crosshair');
     this.throwBar = getEl('throw-reticle-bar');
     this.throwFill = getEl('throw-reticle-fill');
@@ -920,6 +926,7 @@ export class HudController {
     return (
       !this.gameoverScreen.hidden ||
       !this.endingScreen.hidden ||
+      !this.deathBlackout.hidden ||
       (!this.dayCurtain.hidden && this.isDayCurtainOpaque)
     );
   }
@@ -940,7 +947,8 @@ export class HudController {
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
     this.cutsceneBanner.hidden = true;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.bloodOverlay.hidden = true;
     this.syncFullscreenUi();
   }
@@ -955,7 +963,8 @@ export class HudController {
     this.endingScreen.hidden = true;
     this.hudRoot.hidden = false;
     this.cutsceneBanner.hidden = true;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
 
     this.dayTitle.textContent = `DAY ${day}`;
     this.daySub.textContent = subtitle;
@@ -988,7 +997,8 @@ export class HudController {
     this.hudRoot.hidden = true;
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.gameoverReason.textContent = cause;
     if (stats) {
       const unlocked =
@@ -1024,6 +1034,8 @@ export class HudController {
     this.closePauseMenu(true);
     this.hudRoot.hidden = true;
     this.cutsceneBanner.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.endingBadge.textContent = `ENDING ${endingNum}`;
     this.endingTitle.textContent = title;
     this.endingSummary.textContent = summary;
@@ -1045,8 +1057,32 @@ export class HudController {
     this.jumpscareImg.src = src;
   }
 
-  public showJumpscare(show: boolean): void {
+  public showJumpscare(show: boolean, replayZoom = true): void {
     this.jumpscareOverlay.hidden = !show;
+    this.jumpscareOverlay.classList.remove('is-zooming');
+    if (show && replayZoom) {
+      this.jumpscareImg.style.animation = '';
+      this.jumpscareImg.style.transform = '';
+      void this.jumpscareOverlay.offsetWidth;
+      this.jumpscareOverlay.classList.add('is-zooming');
+    }
+  }
+
+  public showDeathBlackout(message: string | null): void {
+    this.deathBlackout.hidden = false;
+    if (message) {
+      this.deathBlackoutText.textContent = message;
+      this.deathBlackoutText.hidden = false;
+    } else {
+      this.deathBlackoutText.textContent = '';
+      this.deathBlackoutText.hidden = true;
+    }
+  }
+
+  public hideDeathBlackout(): void {
+    this.deathBlackout.hidden = true;
+    this.deathBlackoutText.textContent = '';
+    this.deathBlackoutText.hidden = true;
   }
 
   public flashHitmarker(): void {
@@ -1107,9 +1143,21 @@ export class HudController {
       this.needleCdPill.hidden = true;
     }
 
-    if (snapshot.heatTimerSec > 0.1) {
+    this.heatPill.classList.remove('is-sleep', 'is-groggy');
+    if (snapshot.blanketStatus === 'rushing') {
       this.heatPill.hidden = false;
-      this.heatSec.textContent = `${Math.ceil(snapshot.heatTimerSec)}s`;
+      this.heatIcon.textContent = '🔥';
+      this.heatSec.textContent = '취침 이동';
+    } else if (snapshot.blanketStatus === 'sleeping') {
+      this.heatPill.hidden = false;
+      this.heatPill.classList.add('is-sleep');
+      this.heatIcon.textContent = '😴';
+      this.heatSec.textContent = `${Math.ceil(snapshot.blanketSec)}s`;
+    } else if (snapshot.blanketStatus === 'groggy') {
+      this.heatPill.hidden = false;
+      this.heatPill.classList.add('is-groggy');
+      this.heatIcon.textContent = '💤';
+      this.heatSec.textContent = `비몽사몽 ${Math.ceil(snapshot.blanketSec)}s`;
     } else {
       this.heatPill.hidden = true;
     }

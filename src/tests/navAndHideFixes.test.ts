@@ -4,7 +4,6 @@ import { PLAYER_RADIUS, PlayerController } from '../entities/playerController';
 import { resolveCircleVsWalls } from '../world/collision';
 import {
   createFullHouseWorldSpec,
-  FLOOR_1F_Y,
   FLOOR_2F_Y,
   getRoomAtPosition,
   PLAYER_START_SPAWN,
@@ -78,7 +77,6 @@ describe('NavGraph Clearance, Granny Anti-Stuck, Looser Hide & Kitchen Table Spo
         ramps: world.ramps,
         doors: world.doors,
         traps: [],
-        grannyRoomHeated: false,
         prisonBridgeLocked: true,
       });
 
@@ -133,7 +131,6 @@ describe('NavGraph Clearance, Granny Anti-Stuck, Looser Hide & Kitchen Table Spo
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     });
     expect(grannyBehindWall.state).toBe('CHASE');
@@ -188,40 +185,47 @@ describe('NavGraph Clearance, Granny Anti-Stuck, Looser Hide & Kitchen Table Spo
     expect(grannyFront.state).toBe('CHASE');
   });
 
-  it('adds collision-free 1F kitchen dining table hiding spot and interacts properly', () => {
+  it('adds collision-free hiding spots in 1F Kitchen, Living Room, Empty Room & B1 Storage Room', () => {
     const world = createFullHouseWorldSpec();
-    const tableSpot = world.hidingSpots.find((s) => s.id === 'kitchen_table');
-    expect(tableSpot).toBeDefined();
-    expect(tableSpot!.type).toBe('table');
-    expect(tableSpot!.floorY).toBe(FLOOR_1F_Y);
+    for (const [spotId, interactId, expectedType] of [
+      ['kitchen_table', 'interact_kitchen_table', 'table'],
+      ['living_locker', 'interact_living_locker', 'locker'],
+      ['empty_table', 'interact_empty_table', 'table'],
+      ['storage_locker', 'interact_storage_locker', 'locker'],
+    ] as const) {
+      const spot = world.hidingSpots.find((s) => s.id === spotId);
+      expect(spot).toBeDefined();
+      expect(spot!.type).toBe(expectedType);
 
-    const tableInteract = world.interactables.find(
-      (i) => i.id === 'interact_kitchen_table',
-    );
-    expect(tableInteract).toBeDefined();
-    expect(tableInteract!.kind).toBe('hide');
-    expect(tableInteract!.hidingSpotId).toBe('kitchen_table');
+      const interact = world.interactables.find((i) => i.id === interactId);
+      expect(interact).toBeDefined();
+      expect(interact!.kind).toBe('hide');
+      expect(interact!.hidingSpotId).toBe(spotId);
 
-    // exitPos must be completely free of table/wall collisions
-    const exitResolved = resolveCircleVsWalls(
-      tableSpot!.exitPos.x,
-      tableSpot!.exitPos.z,
-      PLAYER_RADIUS,
-      tableSpot!.exitPos.y,
-      world.walls,
-    );
-    expect(exitResolved.x).toBeCloseTo(tableSpot!.exitPos.x, 4);
-    expect(exitResolved.z).toBeCloseTo(tableSpot!.exitPos.z, 4);
+      // exitPos must be completely free of furniture/wall collisions
+      const exitResolved = resolveCircleVsWalls(
+        spot!.exitPos.x,
+        spot!.exitPos.z,
+        PLAYER_RADIUS,
+        spot!.exitPos.y,
+        world.walls,
+      );
+      expect(exitResolved.x).toBeCloseTo(spot!.exitPos.x, 4);
+      expect(exitResolved.z).toBeCloseTo(spot!.exitPos.z, 4);
 
-    // PlayerController enters under tabletop (y < 0.74) and exits cleanly beside table
-    const player = new PlayerController(PLAYER_START_SPAWN);
-    player.pos = { ...tableSpot!.exitPos };
-    player.enterHiding(tableSpot!);
-    const hidePose = player.getCameraPose();
-    expect(hidePose.pos.y).toBeLessThan(FLOOR_1F_Y + 0.74);
+      const player = new PlayerController(PLAYER_START_SPAWN);
+      player.pos = { ...spot!.exitPos };
+      player.enterHiding(spot!);
+      const hidePose = player.getCameraPose();
+      if (expectedType === 'table') {
+        expect(hidePose.pos.y).toBeLessThan(spot!.floorY + 0.74);
+      } else {
+        expect(hidePose.pos.y).toBeCloseTo(spot!.hideCameraPos.y, 2);
+      }
 
-    player.exitHiding();
-    expect(player.hidingSpot).toBeNull();
-    expect(player.pos).toEqual(tableSpot!.exitPos);
+      player.exitHiding();
+      expect(player.hidingSpot).toBeNull();
+      expect(player.pos).toEqual(spot!.exitPos);
+    }
   });
 });

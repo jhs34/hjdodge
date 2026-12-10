@@ -30,28 +30,53 @@ describe('gameplaySafety upgrades', () => {
     expect(far.gain).toBe(0);
   });
 
-  it('keeps Granny at safe doorway X on heat recoil without warping through wall', () => {
+  it('rushes Granny to bed on 69C blanket activation ignoring traps & chase, sleeps 60s, then wakes groggy', () => {
     const world = createFullHouseWorldSpec();
     const granny = new GrannyAI();
-    granny.state = 'CHASE';
-    granny.pos = { x: -7.5, y: FLOOR_1F_Y, z: 4.5 };
+    granny.resetForNewDay(false);
+    granny.pos = { x: -5.9, y: FLOOR_1F_Y, z: 7.2 };
 
-    const res = granny.update(0.05, {
-      playerPos: { x: -6.5, y: FLOOR_1F_Y, z: 6.5 },
+    // Activate 69C sleep rush
+    granny.triggerBlanketSleepRush({ walls: world.walls });
+    expect(granny.state).toBe('RUSH_TO_BED');
+
+    // Ignores placed traps and needle hits while rushing to bed
+    const trap = { id: 't_rush', x: -5.9, y: FLOOR_1F_Y, z: 7.4, triggered: false };
+    expect(granny.applyNeedleHit()).toBe(false);
+
+    // Move along bed approach -> arrives and sleeps 60s (kills if touching unprotected player while rushing)
+    let arrived = false;
+    for (let i = 0; i < 40 && !arrived; i++) {
+      const r = granny.update(0.1, {
+        playerPos: { x: 0, y: FLOOR_2F_Y, z: 7.2 },
+        playerHidingSpotId: null,
+        playerHidingPos: null,
+        walls: world.walls,
+        ramps: world.ramps,
+        doors: world.doors,
+        traps: [trap],
+        prisonBridgeLocked: false,
+      });
+      if (r.arrivedAtBed) arrived = true;
+    }
+
+    expect(trap.triggered).toBe(false);
+    expect(arrived).toBe(true);
+    expect(granny.state).toBe('SLEEPING');
+    expect(granny.sleepTimer).toBeCloseTo(60, 1);
+
+    // Completely harmless while sleeping even next to player
+    const harmlessRes = granny.update(1.0, {
+      playerPos: { x: -7.6, y: FLOOR_1F_Y, z: 8.5 },
       playerHidingSpotId: null,
       playerHidingPos: null,
       walls: world.walls,
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: true,
       prisonBridgeLocked: false,
     });
-
-    expect(res.blockedByHeat).toBe(true);
-    expect(granny.state).toBe('HEAT_BLOCKED');
-    expect(granny.pos.x).toBeCloseTo(-5.6, 2);
-    expect(granny.pos.z).toBeCloseTo(2.15, 2);
+    expect(harmlessRes.caughtPlayer).toBe(false);
   });
 
   it('opens doors only when Granny approaches head-on and skips stalled patrol nodes', () => {
@@ -72,7 +97,6 @@ describe('gameplaySafety upgrades', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     });
     expect(resAway.nearDoorId).toBeNull();
@@ -89,7 +113,6 @@ describe('gameplaySafety upgrades', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     });
     expect(resToward.nearDoorId).toBe('granny_door');

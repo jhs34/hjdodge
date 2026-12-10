@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   GameState,
-  HEAT_BARRIER_SECONDS,
   NEEDLE_REUSE_COOLDOWN_SECONDS,
 } from '../game/gameState';
 import { createFullHouseWorldSpec } from '../world/houseLayout';
@@ -36,19 +35,17 @@ describe('Stage 2 & Overhaul Puzzle Mechanics', () => {
     expect(dist).toBeGreaterThan(4.5);
   });
 
-  it('tracks 69C electric blanket heat barrier and 90s needle reuse cooldown cleanly', () => {
+  it('tracks single-use 69C electric blanket burnout and 90s needle reuse cooldown cleanly', () => {
     const state = new GameState();
 
     expect(state.setElectricBlanketTemp(68)).toBe('TOO_COOL');
     expect(state.setElectricBlanketTemp(71)).toBe('OVERHEAT');
-    expect(state.setElectricBlanketTemp(69)).toBe('ACTIVATED');
-    expect(state.electricBlanketTimerSec).toBe(HEAT_BARRIER_SECONDS);
-    expect(state.isGrannyRoomHeated()).toBe(true);
+    expect(state.electricBlanketUsed).toBe(false);
 
-    expect(state.tickTimers(44.5)).toBe(false);
-    expect(state.isGrannyRoomHeated()).toBe(true);
-    expect(state.tickTimers(1.0)).toBe(true);
-    expect(state.isGrannyRoomHeated()).toBe(false);
+    expect(state.setElectricBlanketTemp(69)).toBe('ACTIVATED');
+    expect(state.electricBlanketUsed).toBe(true);
+    expect(state.setElectricBlanketTemp(69)).toBe('BURNED_OUT');
+    expect(state.setElectricBlanketTemp(71)).toBe('BURNED_OUT');
 
     expect(NEEDLE_REUSE_COOLDOWN_SECONDS).toBe(90);
     state.startNeedleRecoveryCooldown();

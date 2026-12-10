@@ -163,6 +163,7 @@ export interface BatteryPickupDef {
   y: number;
   z: number;
   collected: boolean;
+  visible?: boolean;
 }
 
 export interface WorldItem {
@@ -180,6 +181,8 @@ export interface PlacedTrap {
   x: number;
   y: number;
   z: number;
+  rotX?: number;
+  rotZ?: number;
   triggered: boolean;
 }
 
@@ -206,7 +209,8 @@ export interface HudSnapshot {
   throwCharge: number;
   trapsRemaining: number;
   maxTraps: number;
-  heatTimerSec: number;
+  blanketStatus: 'none' | 'rushing' | 'sleeping' | 'groggy';
+  blanketSec: number;
   grannyTrapSec: number;
   grannyStunSec: number;
   needleCooldownSec: number;

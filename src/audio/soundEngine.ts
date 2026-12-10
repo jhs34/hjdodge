@@ -611,6 +611,39 @@ export class SoundEngine {
     osc.stop(now + 0.11);
   }
 
+  public playFlashlightClick(on: boolean): void {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(on ? 1550 : 1080, now);
+    osc.frequency.exponentialRampToValueAtTime(on ? 480 : 320, now + 0.045);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(gain);
+    this.connectSfx(gain);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playSwitchClick(on: boolean, distanceGain = 1, pan = 0): void {
+    if (!this.ctx || this.muted) return;
+    const vol = Math.max(0.015, Math.min(1, distanceGain)) * 0.13;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(on ? 920 : 620, now);
+    osc.frequency.exponentialRampToValueAtTime(on ? 240 : 170, now + 0.06);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain);
+    this.connectSfx(gain, pan);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
   public playWoodSnap(): void {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;

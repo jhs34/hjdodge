@@ -532,6 +532,37 @@ button:active {
   color: #fff;
 }
 
+.hud-pill.is-battery {
+  border-color: rgba(201, 166, 107, 0.36);
+}
+
+.hud-pill.is-battery.is-on {
+  border-color: #f3cc7a;
+  background: rgba(66, 48, 20, 0.84);
+  color: #fff2cf;
+}
+
+.hud-pill.is-battery.is-low {
+  border-color: #e89b38;
+  color: #ffe0b0;
+}
+
+.hud-pill.is-battery.is-critical {
+  border-color: #e04646;
+  background: rgba(112, 18, 22, 0.86);
+  color: #ffd6d6;
+}
+
+.hud-pill.is-battery.is-empty {
+  opacity: 0.65;
+  border-color: rgba(180, 60, 60, 0.5);
+  color: #b99999;
+}
+
+#battery-pct {
+  font-variant-numeric: tabular-nums;
+}
+
 #held-item-slot.is-holding {
   border-color: rgba(201, 166, 107, 0.72);
   background: rgba(28, 22, 20, 0.88);
@@ -800,6 +831,22 @@ button:active {
   height: 44px;
   background: rgba(128, 30, 30, 0.9);
   border-color: #e6a06c;
+}
+
+.action-btn.is-flashlight {
+  border-color: rgba(201, 166, 107, 0.42);
+}
+
+.action-btn.is-flashlight.is-on {
+  border-color: rgba(247, 210, 122, 0.92);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 224, 148, 0.3), rgba(44, 34, 18, 0.94));
+  color: #fff2c6;
+  box-shadow: 0 0 14px rgba(247, 206, 114, 0.28);
+}
+
+.action-btn.is-flashlight.is-empty {
+  border-color: rgba(190, 72, 68, 0.72);
+  color: #e89a94;
 }
 
 /* Extended 44px touch targets on coarse pointers */
@@ -1296,9 +1343,32 @@ dialog.is-error .keypad-panel {
   }
 
   .settings-grid {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-    margin-bottom: 6px;
+    gap: 5px 12px;
+    margin-bottom: 5px;
+  }
+
+  .ios-fs-hint {
+    grid-column: 1 / -1;
+  }
+
+  .ios-fs-hint[hidden] {
+    display: none;
+  }
+
+  .setting-row {
+    gap: 6px;
+  }
+
+  .setting-label {
+    font-size: 11px;
+  }
+
+  .btn-compact {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 11.5px;
   }
 
   .settings-grid label {
@@ -1378,28 +1448,37 @@ dialog.is-error .keypad-panel {
   }
 
   #joystick-zone {
-    width: 41vw;
-    height: 36vh;
+    width: 34vw;
+    height: 34vh;
   }
 
   #action-buttons {
-    right: 12px;
+    right: 10px;
     bottom: max(16px, env(safe-area-inset-bottom));
     gap: 7px;
   }
 
   .action-row {
-    gap: 7px;
+    gap: 5px;
   }
 
   .action-btn {
-    min-width: 68px;
+    min-width: 52px;
     height: 40px;
-    padding: 0 10px;
-    font-size: 12px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  #btn-flashlight {
+    min-width: 44px;
+    padding: 0 7px;
+  }
+
+  #btn-flashlight .btn-label-text {
+    display: none;
   }
 
   .action-btn.is-primary {
-    min-width: 112px;
+    min-width: 108px;
   }
 }

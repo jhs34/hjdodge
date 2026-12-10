@@ -190,6 +190,19 @@ export class GrannyVisual {
     this.statusRing.visible = false;
     this.root.add(this.statusRing);
 
+    this.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const isOverlay =
+          obj === this.statusRing ||
+          obj.parent === this.stuckNeedle ||
+          this.chaseEyes.includes(obj);
+        if (!isOverlay) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+        }
+      }
+    });
+
     scene.add(this.root);
   }
 

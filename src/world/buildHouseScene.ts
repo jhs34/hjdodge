@@ -14,7 +14,16 @@ import {
   createSubtleHintTexture,
   type HouseTextureSet,
 } from '../assets/proceduralTextures';
-import type { DoorDef, ItemId, WorldItem } from '../types/game';
+import type {
+  BatteryPickupDef,
+  DoorDef,
+  ItemId,
+  RoomId,
+  RoomLightId,
+  RoomLightSwitchDef,
+  Vec3,
+  WorldItem,
+} from '../types/game';
 import {
   CEILING_1F_Y,
   CEILING_2F_Y,
@@ -31,14 +40,25 @@ export interface DoorVisual {
   targetAngle: number;
 }
 
+export interface RoomLightRig {
+  def: RoomLightSwitchDef;
+  light: THREE.PointLight;
+  bulbMat: THREE.MeshBasicMaterial;
+  rockerMesh: THREE.Mesh;
+  indicatorMat: THREE.MeshBasicMaterial;
+  startGlowLight?: THREE.PointLight;
+  isOn: boolean;
+  savedShadowMapSize: number;
+}
+
 export interface BuiltHouseScene {
   textures: HouseTextureSet;
   tvStatic: AnimatedTvStatic;
   doorVisuals: Map<string, DoorVisual>;
   itemMeshes: Map<ItemId, THREE.Group>;
+  batteryMeshes: Map<string, THREE.Group>;
+  roomLights: Map<RoomLightId, RoomLightRig>;
   trapsGroup: THREE.Group;
-  hallLampLight: THREE.PointLight;
-  bathLight: THREE.PointLight;
   emptyRoomLight: THREE.PointLight;
   emptyBulbMat: THREE.MeshBasicMaterial;
   blanketHeatLight: THREE.PointLight;
@@ -63,6 +83,15 @@ export interface BuiltHouseScene {
   garageShutter: THREE.Mesh;
   carWheels: THREE.Mesh[];
   carHeadlightBeam: THREE.Mesh;
+  setRoomLightState: (id: RoomLightId, on: boolean) => void;
+  resetAllRoomLightsOff: () => void;
+  updateDynamicLightShadows: (
+    playerPos: Vec3,
+    playerRoom: RoomId | null,
+    maxRoomShadowLights: number,
+    mapSize: number,
+    blurRadius: number,
+  ) => void;
   updateAmbientDust: (dt: number) => void;
   applyRunClues: (
     password: [number, number, number],
@@ -75,7 +104,11 @@ export interface BuiltHouseScene {
 }
 
 class StaticBatcher {
-  private readonly buckets = new Map<
+  private readonly castBuckets = new Map<
+    THREE.Material,
+    THREE.BufferGeometry[]
+  >();
+  private readonly noCastBuckets = new Map<
     THREE.Material,
     THREE.BufferGeometry[]
   >();
@@ -91,6 +124,7 @@ class StaticBatcher {
     rotX = 0,
     rotY = 0,
     rotZ = 0,
+    castShadow = true,
   ): void {
     const geo = new THREE.BoxGeometry(w, h, d);
     if (rotX !== 0) geo.rotateX(rotX);
@@ -98,10 +132,11 @@ class StaticBatcher {
     if (rotZ !== 0) geo.rotateZ(rotZ);
     geo.translate(x, y, z);
 
-    let list = this.buckets.get(material);
+    const targetMap = castShadow ? this.castBuckets : this.noCastBuckets;
+    let list = targetMap.get(material);
     if (!list) {
       list = [];
-      this.buckets.set(material, list);
+      targetMap.set(material, list);
     }
     list.push(geo);
   }
@@ -123,7 +158,7 @@ class StaticBatcher {
     for (const [w, h, d, lx, ly, lz] of offsets) {
       const wx = x + lx * cos + lz * sin;
       const wz = z - lx * sin + lz * cos;
-      this.addBox(w, h, d, wx, y + ly, wz, woodMat, 0, rotY, 0);
+      this.addBox(w, h, d, wx, y + ly, wz, woodMat, 0, rotY, 0, true);
     }
   }
 
@@ -155,7 +190,7 @@ class StaticBatcher {
       const sx = lx * scaleX;
       const wx = x + sx * cos + lz * sin;
       const wz = z - sx * sin + lz * cos;
-      this.addBox(w * scaleX, h, d, wx, y + ly, wz, mat, 0, rotY, 0);
+      this.addBox(w * scaleX, h, d, wx, y + ly, wz, mat, 0, rotY, 0, true);
     }
   }
 
@@ -200,7 +235,7 @@ class StaticBatcher {
     for (const [w, h, d, lx, ly, lz, mat, localRotY] of parts) {
       const wx = x + lx * cos + lz * sin;
       const wz = z - lx * sin + lz * cos;
-      this.addBox(w, h, d, wx, y + ly, wz, mat, 0, rotY + localRotY, 0);
+      this.addBox(w, h, d, wx, y + ly, wz, mat, 0, rotY + localRotY, 0, true);
     }
   }
 
@@ -231,8 +266,12 @@ class StaticBatcher {
     this.addBox(0.12, 0.18, 0.18, x - 0.5, y + 0.74, z - 1.08, metalMat);
   }
 
-  public flushInto(target: THREE.Group): void {
-    for (const [material, geometries] of this.buckets.entries()) {
+  private flushBucket(
+    buckets: Map<THREE.Material, THREE.BufferGeometry[]>,
+    target: THREE.Group,
+    castShadow: boolean,
+  ): void {
+    for (const [material, geometries] of buckets.entries()) {
       if (geometries.length === 0) continue;
       const merged =
         geometries.length === 1
@@ -240,13 +279,20 @@ class StaticBatcher {
           : mergeGeometries(geometries, false);
       if (merged) {
         const mesh = new THREE.Mesh(merged, material);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
         target.add(mesh);
       }
       if (geometries.length > 1) {
         for (const g of geometries) g.dispose();
       }
     }
-    this.buckets.clear();
+    buckets.clear();
+  }
+
+  public flushInto(target: THREE.Group): void {
+    this.flushBucket(this.castBuckets, target, true);
+    this.flushBucket(this.noCastBuckets, target, false);
   }
 }
 
@@ -259,9 +305,13 @@ function addBox(
   y: number,
   z: number,
   material: THREE.Material,
+  castShadow = true,
+  receiveShadow = true,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = receiveShadow;
   parent.add(mesh);
   return mesh;
 }
@@ -296,6 +346,13 @@ export function createBearTrapMesh(textures: HouseTextureSet): THREE.Group {
     group.add(spike);
   }
 
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+
   return group;
 }
 
@@ -308,7 +365,7 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     const mat = new THREE.MeshPhongMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.24,
       shininess: 65,
     });
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.018, 6, 12), mat);
@@ -318,14 +375,11 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     addBox(grp, 0.025, 0.02, 0.16, 0, 0, 0.03, mat);
     addBox(grp, 0.045, 0.02, 0.025, 0.025, 0, 0.09, mat);
     addBox(grp, 0.035, 0.02, 0.022, 0.02, 0, 0.055, mat);
-    return grp;
-  }
-
-  if (itemId === 'needle') {
+  } else if (itemId === 'needle') {
     const mat = new THREE.MeshPhongMaterial({
       color: 0xd0e2ea,
       emissive: 0x3b6e82,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.3,
       shininess: 80,
     });
     const body = new THREE.Mesh(
@@ -338,22 +392,68 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     tip.rotation.z = -Math.PI / 2;
     tip.position.x = 0.15;
     grp.add(tip);
-    return grp;
+  } else {
+    const jugMat = new THREE.MeshPhongMaterial({
+      color: 0x3c7fb5,
+      emissive: 0x163854,
+      emissiveIntensity: 0.25,
+      shininess: 40,
+    });
+    addBox(grp, 0.24, 0.34, 0.18, 0, 0.17, 0, jugMat);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8),
+      new THREE.MeshPhongMaterial({ color: 0xe6e0d4, shininess: 30 }),
+    );
+    cap.position.set(0.04, 0.36, 0);
+    grp.add(cap);
   }
 
-  const jugMat = new THREE.MeshPhongMaterial({
-    color: 0x3c7fb5,
-    emissive: 0x163854,
-    emissiveIntensity: 0.35,
+  grp.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  return grp;
+}
+
+export function createBatteryPickupMesh(): THREE.Group {
+  const grp = new THREE.Group();
+  const bodyMat = new THREE.MeshPhongMaterial({
+    color: 0x1f242c,
     shininess: 40,
   });
-  addBox(grp, 0.24, 0.34, 0.18, 0, 0.17, 0, jugMat);
-  const cap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8),
-    new THREE.MeshPhongMaterial({ color: 0xe6e0d4, shininess: 30 }),
-  );
-  cap.position.set(0.04, 0.36, 0);
+  const brassMat = new THREE.MeshPhongMaterial({
+    color: 0xd4a44a,
+    emissive: 0x6b4b14,
+    emissiveIntensity: 0.42,
+    shininess: 75,
+  });
+  const capMat = new THREE.MeshPhongMaterial({
+    color: 0xdfe4ea,
+    emissive: 0x3d4854,
+    emissiveIntensity: 0.28,
+    shininess: 90,
+  });
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 12), bodyMat);
+  body.position.y = 0.085;
+  grp.add(body);
+
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.057, 0.05, 12), brassMat);
+  ring.position.y = 0.14;
+  grp.add(ring);
+
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.026, 10), capMat);
+  cap.position.y = 0.178;
   grp.add(cap);
+
+  grp.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
   return grp;
 }
 
@@ -361,6 +461,8 @@ export function buildFullHouseScene(
   scene: THREE.Scene,
   doors: DoorDef[],
   items: WorldItem[],
+  lightSwitches: readonly RoomLightSwitchDef[] = [],
+  batteries: readonly BatteryPickupDef[] = [],
   maxAnisotropy = 1,
 ): BuiltHouseScene {
   const textures = createHouseTextures(maxAnisotropy);
@@ -465,8 +567,8 @@ export function buildFullHouseScene(
     shininess: 45,
   });
 
-  // Brighter horror ambience so every corner & clue stays crisp when searched
-  root.add(new THREE.HemisphereLight(0xe6d9c5, 0x5c4f42, 1.45));
+  // Darkened horror ambience so unlit rooms rely on flashlight and room light switches
+  root.add(new THREE.HemisphereLight(0x7c869c, 0x221d1a, 0.22));
 
   const staticBuiltTextures: THREE.Texture[] = [];
   const runClueTextures: THREE.Texture[] = [];
@@ -479,18 +581,18 @@ export function buildFullHouseScene(
   const h2 = CEILING_2F_Y - f2;
   const y2Mid = f2 + h2 / 2;
 
-  // Floors & Ceiling
-  b2.addBox(8.64, 0.14, 7.84, 0, f2 - 0.07, 6.6, floorMat); // Start room
-  b2.addBox(24.24, 0.14, 5.84, 0, f2 - 0.07, 0, floorMat); // Main hall
-  b2.addBox(14.74, 0.14, 2.84, -4.75, f2 - 0.07, -4.1, floorMat); // Back loop passage
-  b2.addBox(9.24, 0.14, 10.64, -16.5, f2 - 0.07, -0.2, floorMat); // Master bedroom
-  b2.addBox(7.64, 0.14, 9.04, 8.3, f2 - 0.07, 7.2, bloodTileMat); // Bathroom
-  b2.addBox(2.3, 0.14, 8.64, 13.05, f2 - 0.07, 0, prisonStoneMat); // Prison pre-bridge
-  b2.addBox(6.8, 0.14, 8.64, 21.7, f2 - 0.07, 0, prisonStoneMat); // Prison far pedestal
+  // Floors & Ceiling (receive shadows only; castShadow = false)
+  b2.addBox(8.64, 0.14, 7.84, 0, f2 - 0.07, 6.6, floorMat, 0, 0, 0, false); // Start room
+  b2.addBox(24.24, 0.14, 5.84, 0, f2 - 0.07, 0, floorMat, 0, 0, 0, false); // Main hall
+  b2.addBox(14.74, 0.14, 2.84, -4.75, f2 - 0.07, -4.1, floorMat, 0, 0, 0, false); // Back loop passage
+  b2.addBox(9.24, 0.14, 10.64, -16.5, f2 - 0.07, -0.2, floorMat, 0, 0, 0, false); // Master bedroom
+  b2.addBox(7.64, 0.14, 9.04, 8.3, f2 - 0.07, 7.2, bloodTileMat, 0, 0, 0, false); // Bathroom
+  b2.addBox(2.3, 0.14, 8.64, 13.05, f2 - 0.07, 0, prisonStoneMat, 0, 0, 0, false); // Prison pre-bridge
+  b2.addBox(6.8, 0.14, 8.64, 21.7, f2 - 0.07, 0, prisonStoneMat, 0, 0, 0, false); // Prison far pedestal
   // Non-overlapping 2F ceiling panels stopping cleanly at Living Room atrium & stairwell boundaries
-  b2.addBox(46.5, 0.16, 14.6, 2.0, CEILING_2F_Y + 0.08, 4.5, ceilingMat);
-  b2.addBox(23.87, 0.16, 2.74, -9.315, CEILING_2F_Y + 0.08, -4.17, ceilingMat);
-  b2.addBox(13.4, 0.16, 1.54, 18.55, CEILING_2F_Y + 0.08, -3.57, ceilingMat);
+  b2.addBox(46.5, 0.16, 14.6, 2.0, CEILING_2F_Y + 0.08, 4.5, ceilingMat, 0, 0, 0, false);
+  b2.addBox(23.87, 0.16, 2.74, -9.315, CEILING_2F_Y + 0.08, -4.17, ceilingMat, 0, 0, 0, false);
+  b2.addBox(13.4, 0.16, 1.54, 18.55, CEILING_2F_Y + 0.08, -3.57, ceilingMat, 0, 0, 0, false);
 
   // Start room
   b2.addBox(8.64, h2, 0.24, 0, y2Mid, 10.4, wallMat);
@@ -549,7 +651,7 @@ export function buildFullHouseScene(
   b2.addBox(0.24, h2, 3.67, 12.0, y2Mid, 2.485, wallMat);
   b2.addBox(0.24, h2 - 2.34, 1.32, 12.0, f2 + 2.34 + (h2 - 2.34) / 2, 0, prisonStoneMat);
   b2.addDoorFrame(12.0, f2, 0, -Math.PI / 2, metalMat);
-  b2.addBox(21.6, 0.015, 1.7, 0, f2 + 0.008, 0, carpetMat);
+  b2.addBox(21.6, 0.015, 1.7, 0, f2 + 0.008, 0, carpetMat, 0, 0, 0, false);
 
   // Master Bedroom outer walls + furniture (vanity body only; drawer inside attached group!)
   b2.addBox(0.24, h2, 10.64, -21.0, y2Mid, -0.2, wallMat);
@@ -580,16 +682,6 @@ export function buildFullHouseScene(
   }
   b2.addBathtub(10.75, f2, 5.5, porcelainMat, metalMat);
   b2.addBathtub(10.75, f2, 9.3, porcelainMat, metalMat);
-
-  // 2F batched ceiling fixture rosettes
-  for (const [lx, lz] of [
-    [0, 1.0],
-    [-14.0, -1.2],
-    [18.0, 0],
-    [8.2, 7.2],
-  ] as const) {
-    b2.addBox(0.38, 0.06, 0.38, lx, CEILING_2F_Y - 0.03, lz, metalMat);
-  }
 
   // Prison Pit vertical stone chute walls down to y = f2 - 2.35
   const pitDepth = 2.35;
@@ -627,27 +719,46 @@ export function buildFullHouseScene(
 
   const noteMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.36, 0.44),
-    new THREE.MeshBasicMaterial({ map: textures.paperNote }),
+    new THREE.MeshPhongMaterial({
+      map: textures.paperNote,
+      emissive: 0xffffff,
+      emissiveMap: textures.paperNote,
+      emissiveIntensity: 0.12,
+      shininess: 8,
+    }),
   );
   noteMesh.rotation.x = -Math.PI / 2;
   noteMesh.rotation.z = 0.16;
   noteMesh.position.set(-3.15, f2 + 0.822, 4.3);
+  noteMesh.receiveShadow = true;
   floor2Group.add(noteMesh);
 
-  const mirrorClueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const mirrorClueMat = new THREE.MeshPhongMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.14,
+    shininess: 32,
+  });
   const mirrorClueMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.92, 1.02),
     mirrorClueMat,
   );
   mirrorClueMesh.position.set(-15.5, f2 + 1.54, -5.19);
+  mirrorClueMesh.receiveShadow = true;
   floor2Group.add(mirrorClueMesh);
 
-  const sinkMirrorMats: THREE.MeshBasicMaterial[] = [];
+  const sinkMirrorMats: THREE.MeshPhongMaterial[] = [];
   for (const sz of [5.0, 7.2, 9.4]) {
-    const sMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sMat = new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.14,
+      shininess: 32,
+    });
     const sMirror = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.92), sMat);
     sMirror.rotation.y = Math.PI / 2;
     sMirror.position.set(4.74, f2 + 1.55, sz);
+    sMirror.receiveShadow = true;
     floor2Group.add(sMirror);
     sinkMirrorMats.push(sMat);
   }
@@ -657,10 +768,17 @@ export function buildFullHouseScene(
   staticBuiltTextures.push(keypadSketchTex);
   const keypadSketchPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 0.28),
-    new THREE.MeshBasicMaterial({ map: keypadSketchTex }),
+    new THREE.MeshPhongMaterial({
+      map: keypadSketchTex,
+      emissive: 0xffffff,
+      emissiveMap: keypadSketchTex,
+      emissiveIntensity: 0.14,
+      shininess: 8,
+    }),
   );
   keypadSketchPlane.rotation.y = -Math.PI / 2;
   keypadSketchPlane.position.set(11.86, f2 + 1.72, -1.75);
+  keypadSketchPlane.receiveShadow = true;
   floor2Group.add(keypadSketchPlane);
 
   const prisonButtonLedMat = new THREE.MeshBasicMaterial({ color: 0xc93030 });
@@ -674,7 +792,7 @@ export function buildFullHouseScene(
     addBox(prisonPlanks, 4.3, 0.08, 0.64, 0, 0, pz, woodMat);
   }
   floor2Group.add(prisonPlanks);
-  addBox(floor2Group, 4.4, 0.1, 8.1, 16.3, f2 - 2.3, 0, new THREE.MeshBasicMaterial({ color: 0x050505 }));
+  addBox(floor2Group, 4.4, 0.1, 8.1, 16.3, f2 - 2.3, 0, new THREE.MeshBasicMaterial({ color: 0x050505 }), false, false);
 
   const prisonSupportBeams = new THREE.Group();
   prisonSupportBeams.visible = false;
@@ -687,9 +805,13 @@ export function buildFullHouseScene(
   vaseIntact.position.set(23.2, f2 + 0.9, 0);
   const vaseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.44, 10), vaseMat);
   vaseBody.position.y = 0.22;
+  vaseBody.castShadow = true;
+  vaseBody.receiveShadow = true;
   vaseIntact.add(vaseBody);
   const vaseNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 0.14, 10), vaseMat);
   vaseNeck.position.y = 0.48;
+  vaseNeck.castShadow = true;
+  vaseNeck.receiveShadow = true;
   vaseIntact.add(vaseNeck);
   floor2Group.add(vaseIntact);
 
@@ -708,6 +830,7 @@ export function buildFullHouseScene(
     new THREE.MeshPhongMaterial({ color: 0x5c0d0d, shininess: 75 }),
   );
   bathWater.position.set(10.75, f2 + 0.14, 5.5);
+  bathWater.receiveShadow = true;
   bathWater.visible = false;
   floor2Group.add(bathWater);
 
@@ -772,23 +895,6 @@ export function buildFullHouseScene(
   tubBloodMarks.add(sideDrip);
   floor2Group.add(tubBloodMarks);
 
-  // 2F Lights (consolidated to 4 lights for fast shader performance)
-  const hallLampLight = new THREE.PointLight(0xffd9a0, 3.1, 20.0, 0.95);
-  hallLampLight.position.set(0, CEILING_2F_Y - 0.35, 1.0);
-  floor2Group.add(hallLampLight);
-
-  const masterRoomLight = new THREE.PointLight(0xffd7a8, 3.0, 20.0, 0.95);
-  masterRoomLight.position.set(-14.0, CEILING_2F_Y - 0.35, -1.2);
-  floor2Group.add(masterRoomLight);
-
-  const prisonRoomLight = new THREE.PointLight(0xd9cfc2, 2.6, 20.0, 0.95);
-  prisonRoomLight.position.set(18.0, CEILING_2F_Y - 0.35, 0);
-  floor2Group.add(prisonRoomLight);
-
-  const bathLight = new THREE.PointLight(0xe85a5a, 2.5, 15.0, 0.95);
-  bathLight.position.set(8.2, CEILING_2F_Y - 0.35, 7.2);
-  floor2Group.add(bathLight);
-
   // =====================================================================
   // 2F -> 1F WOODEN STAIRS WITH OPEN WOODEN RAILINGS (X: 7.0..9.8, Z: -2.8..-11.6)
   // =====================================================================
@@ -812,7 +918,7 @@ export function buildFullHouseScene(
       b21.addBox(0.08, 0.96, 0.08, 7.0, sy + 0.48, sz, woodMat);
     }
   }
-  b21.addBox(2.8, 0.16, 9.52, 8.52, CEILING_2F_Y + 0.08, -7.56, ceilingMat);
+  b21.addBox(2.8, 0.16, 9.52, 8.52, CEILING_2F_Y + 0.08, -7.56, ceilingMat, 0, 0, 0, false);
   b21.flushInto(stairs21Group);
 
   // =====================================================================
@@ -823,20 +929,20 @@ export function buildFullHouseScene(
   const h1 = CEILING_1F_Y - f1;
   const y1Mid = f1 + h1 / 2;
 
-  b1f.addBox(22.24, 0.14, 18.24, 0, f1 - 0.07, -6.2, floorMat); // Living + stair landing
-  b1f.addBox(10.74, 0.14, 14.24, -16.25, f1 - 0.07, -6.5, kitchenTileMat); // Kitchen
-  b1f.addBox(18.24, 0.14, 9.64, -2.0, f1 - 0.07, 7.5, floorMat); // Granny bedroom & empty room
+  b1f.addBox(22.24, 0.14, 18.24, 0, f1 - 0.07, -6.2, floorMat, 0, 0, 0, false); // Living + stair landing
+  b1f.addBox(10.74, 0.14, 14.24, -16.25, f1 - 0.07, -6.5, kitchenTileMat, 0, 0, 0, false); // Kitchen
+  b1f.addBox(18.24, 0.14, 9.64, -2.0, f1 - 0.07, 7.5, floorMat, 0, 0, 0, false); // Granny bedroom & empty room
 
   // Low 1F ceilings ONLY under 2F Hall, 2F Back Loop overhang, bottom stair alcove, Kitchen, and South rooms
-  b1f.addBox(18.24, 0.16, 5.72, -2.0, CEILING_1F_Y + 0.08, 0.06, ceilingMat);
-  b1f.addBox(13.72, 0.16, 2.92, -4.26, CEILING_1F_Y + 0.08, -4.14, ceilingMat);
-  b1f.addBox(4.32, 0.16, 3.12, 9.04, CEILING_1F_Y + 0.08, -13.76, ceilingMat);
-  b1f.addBox(10.74, 0.16, 14.24, -16.25, CEILING_1F_Y + 0.08, -6.5, ceilingMat);
-  b1f.addBox(18.24, 0.16, 9.64, -2.0, CEILING_1F_Y + 0.08, 7.5, ceilingMat);
+  b1f.addBox(18.24, 0.16, 5.72, -2.0, CEILING_1F_Y + 0.08, 0.06, ceilingMat, 0, 0, 0, false);
+  b1f.addBox(13.72, 0.16, 2.92, -4.26, CEILING_1F_Y + 0.08, -4.14, ceilingMat, 0, 0, 0, false);
+  b1f.addBox(4.32, 0.16, 3.12, 9.04, CEILING_1F_Y + 0.08, -13.76, ceilingMat, 0, 0, 0, false);
+  b1f.addBox(10.74, 0.16, 14.24, -16.25, CEILING_1F_Y + 0.08, -6.5, ceilingMat, 0, 0, 0, false);
+  b1f.addBox(18.24, 0.16, 9.64, -2.0, CEILING_1F_Y + 0.08, 7.5, ceilingMat, 0, 0, 0, false);
 
   // Double-height open cathedral ceilings (Y = CEILING_2F_Y) over Living Room Atrium
-  b1f.addBox(18.24, 0.16, 9.78, -2.0, CEILING_2F_Y + 0.08, -10.43, ceilingMat);
-  b1f.addBox(4.5, 0.16, 2.74, 4.87, CEILING_2F_Y + 0.08, -4.17, ceilingMat);
+  b1f.addBox(18.24, 0.16, 9.78, -2.0, CEILING_2F_Y + 0.08, -10.43, ceilingMat, 0, 0, 0, false);
+  b1f.addBox(4.5, 0.16, 2.74, 4.87, CEILING_2F_Y + 0.08, -4.17, ceilingMat, 0, 0, 0, false);
 
   // Atrium perimeter upper/full-height walls & wood slab-edge trim along 2F overhang (avoids overlapping b2 walls!)
   b1f.addBox(18.24, 7.6, 0.24, -2.0, 3.8, -15.2, wallMat);
@@ -862,7 +968,7 @@ export function buildFullHouseScene(
   b1f.addBox(0.24, h1, 0.32, 11.0, y1Mid, -15.16, wallMat);
   b1f.addBox(1.5, h1, 0.24, 10.4, y1Mid, -12.2, wallMat);
 
-  // Double-height Living Room atrium pendant chandelier + warm point light (covers atrium + stairs + landing)
+  // Double-height Living Room atrium pendant chandelier (controlled by living_room wall switch)
   const atriumCord = new THREE.Mesh(
     new THREE.CylinderGeometry(0.025, 0.025, 2.7, 8),
     metalMat,
@@ -875,15 +981,13 @@ export function buildFullHouseScene(
   );
   atriumShade.position.set(-0.2, 5.0, -8.8);
   floor1Group.add(atriumShade);
+  const atriumBulbMat = new THREE.MeshBasicMaterial({ color: 0x2b2723 });
   const atriumBulb = new THREE.Mesh(
     new THREE.SphereGeometry(0.14, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xfff1c9 }),
+    atriumBulbMat,
   );
   atriumBulb.position.set(-0.2, 4.88, -8.8);
   floor1Group.add(atriumBulb);
-  const atriumLight = new THREE.PointLight(0xffe2b5, 3.8, 32.0, 0.85);
-  atriumLight.position.set(-0.2, 4.9, -8.8);
-  floor1Group.add(atriumLight);
 
   // Living/Kitchen West wall with 2 loop doors (Z = -8.5 and Z = -2.0)
   b1f.addBox(0.24, h1, 6.2, -11.0, y1Mid, -12.2, wallMat);
@@ -904,7 +1008,7 @@ export function buildFullHouseScene(
   b1f.addBox(3.28, h1, 0.24, 5.48, y1Mid, 2.8, wallMat);
 
   // Carpet, Sofa & CRT TV
-  b1f.addBox(7.6, 0.02, 6.4, -2.0, f1 + 0.01, -6.2, carpetMat);
+  b1f.addBox(7.6, 0.02, 6.4, -2.0, f1 + 0.01, -6.2, carpetMat, 0, 0, 0, false);
   b1f.addBox(2.7, 0.42, 1.05, -2.0, f1 + 0.21, -3.4, fabricMat);
   b1f.addBox(2.7, 0.58, 0.24, -2.0, f1 + 0.65, -2.95, fabricMat);
   b1f.addBox(0.26, 0.48, 1.05, -3.22, f1 + 0.5, -3.4, fabricMat);
@@ -937,14 +1041,6 @@ export function buildFullHouseScene(
   b1f.addBox(0.08, 0.24, 0.14, 6.86, f1 + 1.35, 7.2, porcelainMat);
   b1f.addBox(0.05, 0.08, 0.05, 6.81, f1 + 1.35, 7.2, metalMat);
 
-  for (const [lx, lz] of [
-    [-16.0, -6.5],
-    [-5.8, 7.5],
-    [3.2, 7.4],
-  ] as const) {
-    b1f.addBox(0.38, 0.06, 0.38, lx, CEILING_1F_Y - 0.03, lz, metalMat);
-  }
-
   b1f.flushInto(floor1Group);
 
   // Kitchen Sink
@@ -956,13 +1052,19 @@ export function buildFullHouseScene(
   floor1Group.add(kitchenSinkGroup);
 
   // 1F Environmental Subtle Clues (Spider Clue #3 in Empty Room + 69° hint + Sink hint)
-  const spiderClueMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const spiderClueMat = new THREE.MeshPhongMaterial({
+    color: 0xffffff,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.14,
+    shininess: 14,
+  });
   const spiderClueMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.95, 0.95),
     spiderClueMat,
   );
   spiderClueMesh.rotation.y = Math.PI;
   spiderClueMesh.position.set(3.2, f1 + 1.55, 12.04);
+  spiderClueMesh.receiveShadow = true;
   floor1Group.add(spiderClueMesh);
 
   const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 의 불꽃이 막는다']);
@@ -971,18 +1073,32 @@ export function buildFullHouseScene(
 
   const hint69Plane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
-    new THREE.MeshBasicMaterial({ map: hint69Tex }),
+    new THREE.MeshPhongMaterial({
+      map: hint69Tex,
+      emissive: 0xffffff,
+      emissiveMap: hint69Tex,
+      emissiveIntensity: 0.12,
+      shininess: 8,
+    }),
   );
   hint69Plane.rotation.y = Math.PI / 2;
   hint69Plane.position.set(-10.85, f1 + 1.58, -11.5);
+  hint69Plane.receiveShadow = true;
   floor1Group.add(hint69Plane);
 
   const hintSinkPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
-    new THREE.MeshBasicMaterial({ map: hintSinkTex }),
+    new THREE.MeshPhongMaterial({
+      map: hintSinkTex,
+      emissive: 0xffffff,
+      emissiveMap: hintSinkTex,
+      emissiveIntensity: 0.12,
+      shininess: 8,
+    }),
   );
   hintSinkPlane.rotation.y = Math.PI / 2;
   hintSinkPlane.position.set(-21.35, f1 + 1.65, -3.6);
+  hintSinkPlane.receiveShadow = true;
   floor1Group.add(hintSinkPlane);
 
   const tvScreen = new THREE.Mesh(
@@ -992,12 +1108,14 @@ export function buildFullHouseScene(
   tvScreen.position.set(-2.0, f1 + 1.06, -9.42);
   floor1Group.add(tvScreen);
 
-  addBox(floor1Group, 0.1, 0.35, 0.95, -20.1, f1 + 0.45, -9.8, new THREE.MeshBasicMaterial({ color: 0xa13b18 }));
+  addBox(floor1Group, 0.1, 0.35, 0.95, -20.1, f1 + 0.45, -9.8, new THREE.MeshPhongMaterial({ color: 0xa13b18, emissive: 0x451404, emissiveIntensity: 0.45 }), false, false);
   const plate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.2, 0.16, 0.025, 12),
     porcelainMat,
   );
   plate.position.set(-16.1, f1 + 0.84, -6.5);
+  plate.castShadow = true;
+  plate.receiveShadow = true;
   floor1Group.add(plate);
 
   // Granny Bed + Blanket
@@ -1006,13 +1124,21 @@ export function buildFullHouseScene(
   bGrannyBed.addBed(-7.8, f1, 8.6, 0, 1.15, woodMat, fabricMat, blanketMat, pillowMat);
   bGrannyBed.flushInto(floor1Group);
 
-  const portraitMat = new THREE.MeshBasicMaterial({ map: textures.portraitFallback });
+  const portraitMat = new THREE.MeshPhongMaterial({
+    map: textures.portraitFallback,
+    emissive: 0xffffff,
+    emissiveMap: textures.portraitFallback,
+    emissiveIntensity: 0.16,
+    shininess: 14,
+  });
   const portraitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.94), portraitMat);
   portraitPlane.rotation.y = Math.PI / 2;
   portraitPlane.position.set(-10.77, f1 + 1.85, 7.2);
+  portraitPlane.receiveShadow = true;
   floor1Group.add(portraitPlane);
   void loadCustomTextureOrFallback('granny_face', () => textures.portraitFallback).then((tex) => {
     portraitMat.map = tex;
+    portraitMat.emissiveMap = tex;
     portraitMat.needsUpdate = true;
     if (tex !== textures.portraitFallback) {
       staticBuiltTextures.push(tex);
@@ -1046,14 +1172,16 @@ export function buildFullHouseScene(
       leg.rotation.y = side * (i - 1.5) * 0.28;
     }
   }
+  spiderRig.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.material === spiderMat) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
   floor1Group.add(spiderRig);
 
-  // 1F Lights (atriumLight covers Living/Stairs; emptyRoomLight hidden until switched on)
-  const kitchenLight = new THREE.PointLight(0xffdca8, 3.2, 21.0, 0.95);
-  kitchenLight.position.set(-16.0, CEILING_1F_Y - 0.35, -6.5);
-  floor1Group.add(kitchenLight);
-
-  const blanketHeatLight = new THREE.PointLight(0xff8e42, 1.6, 14.0, 1.0);
+  // 1F Dynamic special lights (electric blanket heat & spider trap)
+  const blanketHeatLight = new THREE.PointLight(0xff8e42, 0, 14.0, 1.0);
   blanketHeatLight.position.set(-5.8, CEILING_1F_Y - 0.45, 7.5);
   floor1Group.add(blanketHeatLight);
 
@@ -1068,7 +1196,7 @@ export function buildFullHouseScene(
   const b1B = new StaticBatcher();
   b1B.addBox(11.6, 7.6, 0.24, 16.8, -0.2, -15.0, concreteWallMat);
   b1B.addBox(9.2, 7.6, 0.24, 15.6, -0.2, -12.2, concreteWallMat);
-  b1B.addBox(11.6, 0.16, 3.04, 16.8, CEILING_1F_Y + 0.08, -13.6, concreteWallMat);
+  b1B.addBox(11.6, 0.16, 3.04, 16.8, CEILING_1F_Y + 0.08, -13.6, concreteWallMat, 0, 0, 0, false);
   const bSlope = Math.atan2(FLOOR_B1_Y - f1, 9.2);
   const bRailLen = Math.hypot(9.2, FLOOR_B1_Y - f1);
   b1B.addBox(bRailLen, 0.09, 0.09, 15.6, -1.05, -12.35, metalMat, 0, 0, bSlope);
@@ -1089,15 +1217,15 @@ export function buildFullHouseScene(
   const hb1 = CEILING_B1_Y - b1;
   const yb1Mid = b1 + hb1 / 2;
 
-  bb1.addBox(33.74, 0.14, 17.84, 5.75, b1 - 0.07, -3.4, concreteFloorMat);
-  bb1.addBox(2.5, 0.14, 3.0, 21.35, b1 - 0.07, -13.6, concreteFloorMat);
-  bb1.addBox(13.74, 0.14, 13.44, -2.75, b1 - 0.07, 12.0, concreteFloorMat);
-  bb1.addBox(13.24, 0.14, 12.44, 12.7, b1 - 0.07, 11.5, concreteFloorMat);
+  bb1.addBox(33.74, 0.14, 17.84, 5.75, b1 - 0.07, -3.4, concreteFloorMat, 0, 0, 0, false);
+  bb1.addBox(2.5, 0.14, 3.0, 21.35, b1 - 0.07, -13.6, concreteFloorMat, 0, 0, 0, false);
+  bb1.addBox(13.74, 0.14, 13.44, -2.75, b1 - 0.07, 12.0, concreteFloorMat, 0, 0, 0, false);
+  bb1.addBox(13.24, 0.14, 12.44, 12.7, b1 - 0.07, 11.5, concreteFloorMat, 0, 0, 0, false);
 
-  bb1.addBox(33.74, 0.16, 17.84, 5.75, CEILING_B1_Y + 0.08, -3.4, concreteWallMat);
-  bb1.addBox(2.5, 0.16, 3.0, 21.35, CEILING_B1_Y + 0.08, -13.6, concreteWallMat);
-  bb1.addBox(13.74, 0.16, 13.44, -2.75, CEILING_B1_Y + 0.08, 12.0, concreteWallMat);
-  bb1.addBox(13.24, 0.16, 12.44, 12.7, CEILING_B1_Y + 0.08, 11.5, concreteWallMat);
+  bb1.addBox(33.74, 0.16, 17.84, 5.75, CEILING_B1_Y + 0.08, -3.4, concreteWallMat, 0, 0, 0, false);
+  bb1.addBox(2.5, 0.16, 3.0, 21.35, CEILING_B1_Y + 0.08, -13.6, concreteWallMat, 0, 0, 0, false);
+  bb1.addBox(13.74, 0.16, 13.44, -2.75, CEILING_B1_Y + 0.08, 12.0, concreteWallMat, 0, 0, 0, false);
+  bb1.addBox(13.24, 0.16, 12.44, 12.7, CEILING_B1_Y + 0.08, 11.5, concreteWallMat, 0, 0, 0, false);
 
   // B1 West wall split around garage shutter Z in [-7.7, -3.1]
   bb1.addBox(0.24, hb1, 4.74, -11.0, yb1Mid, -10.0, concreteWallMat);
@@ -1132,14 +1260,7 @@ export function buildFullHouseScene(
   bb1.addBox(2.05, 0.12, 0.95, 9.4, b1 + 0.5, 11.6, fabricMat);
   bb1.addBox(1.4, 0.78, 1.3, 16.8, b1 + 0.39, 15.2, woodMat);
 
-  // B1 ceiling sockets & Knife Room wall launcher slits
-  for (const [lx, lz] of [
-    [7.5, -5.0],
-    [-2.8, 12.0],
-    [12.6, 11.5],
-  ] as const) {
-    bb1.addBox(0.38, 0.06, 0.38, lx, CEILING_B1_Y - 0.03, lz, metalMat);
-  }
+  // Knife Room wall launcher slits
   for (const sz of [8.4, 11.4, 14.4]) {
     bb1.addBox(0.06, 0.22, 0.45, -9.36, b1 + 1.05, sz, metalMat);
     bb1.addBox(0.06, 0.22, 0.45, 3.86, b1 + 1.05, sz, metalMat);
@@ -1168,14 +1289,17 @@ export function buildFullHouseScene(
   ]) {
     const wheel = new THREE.Mesh(tireGeo, tireMat);
     wheel.position.set(wx, 0.36, wz);
+    wheel.castShadow = true;
+    wheel.receiveShadow = true;
     const cap = new THREE.Mesh(capGeo, metalMat);
+    cap.castShadow = true;
     wheel.add(cap);
     carGroup.add(wheel);
     carWheels.push(wheel);
   }
   const carHeadlightMat = new THREE.MeshBasicMaterial({ color: 0x5c5848 });
-  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, -0.7, carHeadlightMat);
-  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, 0.7, carHeadlightMat);
+  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, -0.7, carHeadlightMat, false, false);
+  addBox(carGroup, 0.06, 0.18, 0.28, -2.47, 0.64, 0.7, carHeadlightMat, false, false);
   const beamGeo = new THREE.ConeGeometry(1.15, 5.2, 12, 1, true);
   beamGeo.translate(0, -2.6, 0);
   beamGeo.rotateZ(-Math.PI / 2);
@@ -1194,9 +1318,9 @@ export function buildFullHouseScene(
   carGroup.add(carHeadlightBeam);
 
   const taillightMat = new THREE.MeshBasicMaterial({ color: 0xb82222 });
-  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat);
-  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat);
-  const taillightGlow = new THREE.PointLight(0xd93226, 2.4, 11.5, 1.35);
+  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat, false, false);
+  addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat, false, false);
+  const taillightGlow = new THREE.PointLight(0xd93226, 1.1, 8.0, 1.4);
   taillightGlow.position.set(2.8, 0.85, 0);
   carGroup.add(taillightGlow);
 
@@ -1211,10 +1335,10 @@ export function buildFullHouseScene(
   const roadMat = new THREE.MeshPhongMaterial({ color: 0x1b1d22, shininess: 10 });
   const grassMat = new THREE.MeshPhongMaterial({ color: 0x151e14, shininess: 3 });
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xa08b55 });
-  bDrive.addBox(36.0, 0.14, 6.8, -29.0, b1 - 0.07, -5.4, roadMat);
-  bDrive.addBox(36.0, 0.12, 18.0, -29.0, b1 - 0.09, -5.4, grassMat);
+  bDrive.addBox(36.0, 0.14, 6.8, -29.0, b1 - 0.07, -5.4, roadMat, 0, 0, 0, false);
+  bDrive.addBox(36.0, 0.12, 18.0, -29.0, b1 - 0.09, -5.4, grassMat, 0, 0, 0, false);
   for (let rx = -13.5; rx >= -44.0; rx -= 3.2) {
-    bDrive.addBox(1.5, 0.02, 0.18, rx, b1 + 0.01, -5.4, stripeMat);
+    bDrive.addBox(1.5, 0.02, 0.18, rx, b1 + 0.01, -5.4, stripeMat, 0, 0, 0, false);
     bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -9.0, woodMat);
     bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -1.8, woodMat);
   }
@@ -1249,29 +1373,146 @@ export function buildFullHouseScene(
   const furMat = new THREE.MeshPhongMaterial({ color: 0x6e4a2e, shininess: 4 });
   const tTorso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), furMat);
   tTorso.position.y = 0.42;
+  tTorso.castShadow = true;
+  tTorso.receiveShadow = true;
   teddyGroup.add(tTorso);
   const bearHead = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 10), furMat);
   bearHead.position.y = 0.92;
+  bearHead.castShadow = true;
+  bearHead.receiveShadow = true;
   teddyGroup.add(bearHead);
   for (const ex of [-0.2, 0.2]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.1, 6, 6), furMat);
     ear.position.set(ex, 1.15, 0);
+    ear.castShadow = true;
+    ear.receiveShadow = true;
     teddyGroup.add(ear);
   }
   floorB1Group.add(teddyGroup);
 
-  // B1 Lights (consolidated to 3 lights)
-  const b1Light = new THREE.PointLight(0xd0d8c6, 3.3, 32.0, 0.9);
-  b1Light.position.set(7.5, CEILING_B1_Y - 0.35, -5.0);
-  floorB1Group.add(b1Light);
+  // =====================================================================
+  // TOGGLEABLE ROOM & HALLWAY LIGHT SWITCHES + CEILING BULB RIGS
+  // =====================================================================
+  const roomLights = new Map<RoomLightId, RoomLightRig>();
+  const switchPlateNormalMat = new THREE.MeshPhongMaterial({ color: 0xa49b8d, shininess: 22 });
+  const switchPlateStartMat = new THREE.MeshPhongMaterial({
+    color: 0xe6be78,
+    emissive: 0x704a14,
+    emissiveIntensity: 0.65,
+    shininess: 35,
+  });
+  const rockerMat = new THREE.MeshPhongMaterial({ color: 0x302b27, shininess: 18 });
+  const bezelGlowMat = new THREE.MeshBasicMaterial({ color: 0xe6a84c });
 
-  const knifeRoomLight = new THREE.PointLight(0xe0cba8, 3.0, 20.0, 0.95);
-  knifeRoomLight.position.set(-2.8, CEILING_B1_Y - 0.35, 12.0);
-  floorB1Group.add(knifeRoomLight);
+  for (const sw of lightSwitches) {
+    const parentGroup =
+      sw.switchPos.y >= 2.2
+        ? floor2Group
+        : sw.switchPos.y >= -2.0
+          ? floor1Group
+          : floorB1Group;
 
-  const storageRoomLight = new THREE.PointLight(0xe5ce9e, 3.0, 20.0, 0.95);
-  storageRoomLight.position.set(12.6, CEILING_B1_Y - 0.35, 11.5);
-  floorB1Group.add(storageRoomLight);
+    // Wall switch mount oriented into its room
+    const swGroup = new THREE.Group();
+    swGroup.position.set(sw.switchPos.x, sw.switchPos.y, sw.switchPos.z);
+    swGroup.rotation.y =
+      sw.facing === '+z'
+        ? 0
+        : sw.facing === '-z'
+          ? Math.PI
+          : sw.facing === '+x'
+            ? Math.PI / 2
+            : -Math.PI / 2;
+
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.24, 0.025),
+      sw.isStartCue ? switchPlateStartMat : switchPlateNormalMat,
+    );
+    plate.castShadow = true;
+    plate.receiveShadow = true;
+    swGroup.add(plate);
+
+    if (sw.isStartCue) {
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.27, 0.012), bezelGlowMat);
+      bezel.position.z = -0.002;
+      swGroup.add(bezel);
+    }
+
+    const rockerMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.048, 0.082, 0.032),
+      rockerMat,
+    );
+    rockerMesh.position.set(0, -0.015, 0.018);
+    rockerMesh.rotation.x = -0.34;
+    rockerMesh.castShadow = true;
+    swGroup.add(rockerMesh);
+
+    const indicatorMat = new THREE.MeshBasicMaterial({
+      color: sw.isStartCue ? 0xffdf7a : 0x6b451e,
+    });
+    const indicatorDot = new THREE.Mesh(
+      sw.isStartCue
+        ? new THREE.BoxGeometry(0.056, 0.03, 0.014)
+        : new THREE.BoxGeometry(0.034, 0.02, 0.012),
+      indicatorMat,
+    );
+    indicatorDot.position.set(0, 0.078, 0.016);
+    swGroup.add(indicatorDot);
+    parentGroup.add(swGroup);
+
+    let startGlowLight: THREE.PointLight | undefined;
+    if (sw.isStartCue) {
+      const nx = sw.facing === '+x' ? 1 : sw.facing === '-x' ? -1 : 0;
+      const nz = sw.facing === '+z' ? 1 : sw.facing === '-z' ? -1 : 0;
+      startGlowLight = new THREE.PointLight(0xffcf78, 1.05, 3.4, 1.35);
+      startGlowLight.position.set(
+        sw.switchPos.x + nx * 0.28,
+        sw.switchPos.y + 0.02,
+        sw.switchPos.z + nz * 0.28,
+      );
+      parentGroup.add(startGlowLight);
+    }
+
+    let bulbMat = atriumBulbMat;
+    if (sw.id !== 'living_room') {
+      const rosette = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.05, 0.36),
+        metalMat,
+      );
+      rosette.position.set(sw.lightPos.x, sw.lightPos.y + 0.33, sw.lightPos.z);
+      rosette.castShadow = false;
+      rosette.receiveShadow = true;
+      parentGroup.add(rosette);
+
+      bulbMat = new THREE.MeshBasicMaterial({ color: 0x2b2723 });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), bulbMat);
+      bulb.position.set(sw.lightPos.x, sw.lightPos.y + 0.23, sw.lightPos.z);
+      parentGroup.add(bulb);
+    }
+
+    const light = new THREE.PointLight(sw.color, 0, sw.distance, 0.85);
+    light.position.set(sw.lightPos.x, sw.lightPos.y, sw.lightPos.z);
+    light.visible = false;
+    light.castShadow = false;
+    light.shadow.bias = -0.0012;
+    light.shadow.normalBias = 0.04;
+    light.shadow.radius = 4.5;
+    light.shadow.camera.near = 0.4;
+    light.shadow.camera.far = sw.distance;
+    light.shadow.mapSize.set(384, 384);
+    parentGroup.add(light);
+
+    roomLights.set(sw.id, {
+      def: sw,
+      light,
+      bulbMat,
+      rockerMesh,
+      indicatorMat,
+      startGlowLight,
+      isOn: false,
+      savedShadowMapSize: 384,
+    });
+  }
 
   // =====================================================================
   // HINGED DOORS
@@ -1293,6 +1534,8 @@ export function buildFullHouseScene(
     } else {
       leaf.position.set(0, def.height / 2, def.width / 2);
     }
+    leaf.castShadow = true;
+    leaf.receiveShadow = true;
     pivot.add(leaf);
 
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), metalMat);
@@ -1321,7 +1564,7 @@ export function buildFullHouseScene(
   }
 
   // =====================================================================
-  // WORLD PICKUP ITEM MESHES
+  // WORLD PICKUP ITEM & BATTERY MESHES
   // =====================================================================
   const itemMeshes = new Map<ItemId, THREE.Group>();
   for (const item of items) {
@@ -1330,6 +1573,15 @@ export function buildFullHouseScene(
     mesh.visible = item.visible && !item.pickedUp;
     root.add(mesh);
     itemMeshes.set(item.id, mesh);
+  }
+
+  const batteryMeshes = new Map<string, THREE.Group>();
+  for (const bat of batteries) {
+    const mesh = createBatteryPickupMesh();
+    mesh.position.set(bat.x, bat.y, bat.z);
+    mesh.visible = !bat.collected;
+    root.add(mesh);
+    batteryMeshes.set(bat.id, mesh);
   }
 
   const trapsGroup = new THREE.Group();
@@ -1364,7 +1616,7 @@ export function buildFullHouseScene(
     color: 0xe6dac4,
     size: 0.045,
     transparent: true,
-    opacity: 0.35,
+    opacity: 0.25,
     depthWrite: false,
   });
   const dustPoints = new THREE.Points(dustGeo, dustMat);
@@ -1397,6 +1649,7 @@ export function buildFullHouseScene(
 
     const mTex = createClueMirrorTexture(password[0]);
     mirrorClueMat.map = mTex;
+    mirrorClueMat.emissiveMap = mTex;
     mirrorClueMat.needsUpdate = true;
     runClueTextures.push(mTex);
 
@@ -1406,47 +1659,31 @@ export function buildFullHouseScene(
           ? createClueFaucetTexture(password[1])
           : createBlankMirrorTexture();
       mat.map = tex;
+      mat.emissiveMap = tex;
       mat.needsUpdate = true;
       runClueTextures.push(tex);
     });
 
     const sTex = createClueSpiderWallTexture(password[2]);
     spiderClueMat.map = sTex;
+    spiderClueMat.emissiveMap = sTex;
     spiderClueMat.needsUpdate = true;
     runClueTextures.push(sTex);
   };
 
   let cutsceneMode: 'NONE' | 'ENDING_1' | 'ENDING_2' = 'NONE';
-
-  const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
-    cutsceneMode = mode;
-    if (mode === 'ENDING_1') {
-      floor2Group.visible = false;
-      floor1Group.visible = false;
-      floorB1Group.visible = true;
-      stairs21Group.visible = false;
-      stairs1BGroup.visible = false;
-      drivewayGroup.visible = true;
-      b1Light.intensity = 3.3;
-      knifeRoomLight.intensity = 0;
-      storageRoomLight.intensity = 0;
-    } else if (mode === 'ENDING_2') {
-      floor2Group.visible = false;
-      floor1Group.visible = true;
-      floorB1Group.visible = false;
-      stairs21Group.visible = false;
-      stairs1BGroup.visible = false;
-      drivewayGroup.visible = false;
-    } else {
-      drivewayGroup.visible = false;
-    }
-  };
+  let lastVisX = 0;
+  let lastVisY = FLOOR_2F_Y;
+  let lastVisZ = 7.2;
 
   const updateVisibilityForPlayer = (
     playerX: number,
     playerY: number,
     playerZ: number,
   ) => {
+    lastVisX = playerX;
+    lastVisY = playerY;
+    lastVisZ = playerZ;
     if (cutsceneMode !== 'NONE') return;
     const nearB1Stairs =
       playerY <= 0.35 && playerX >= 6.5 && playerZ <= -10.5;
@@ -1458,15 +1695,155 @@ export function buildFullHouseScene(
     drivewayGroup.visible = false;
 
     const upperRoomWeight = Math.max(0, Math.min(1, (playerY - 1.5) / 1.8));
-    masterRoomLight.intensity = 3.0 * upperRoomWeight;
-    prisonRoomLight.intensity = 2.6 * upperRoomWeight;
-
     const b1Weight = nearB1Stairs
       ? 0.85
       : Math.max(0, Math.min(1, (-0.1 - playerY) / 1.5));
-    b1Light.intensity = 3.3 * b1Weight;
-    knifeRoomLight.intensity = 3.0 * b1Weight;
-    storageRoomLight.intensity = 3.0 * b1Weight;
+
+    for (const [id, rig] of roomLights) {
+      if (!rig.isOn) {
+        rig.light.intensity = 0;
+        rig.light.visible = false;
+        continue;
+      }
+      let weight = 1;
+      if (id === 'master_bedroom' || id === 'prison') {
+        weight = upperRoomWeight;
+      } else if (id === 'basement_hall' || id === 'knife_room' || id === 'storage_room') {
+        weight = b1Weight;
+      }
+      rig.light.intensity = rig.def.intensity * weight;
+      rig.light.visible = weight > 0.02;
+    }
+  };
+
+  const setRoomLightState = (id: RoomLightId, on: boolean): void => {
+    const rig = roomLights.get(id);
+    if (!rig) return;
+    rig.isOn = on;
+    rig.rockerMesh.rotation.x = on ? 0.34 : -0.34;
+    rig.bulbMat.color.setHex(on ? rig.def.color : 0x2b2723);
+    rig.indicatorMat.color.setHex(
+      on ? 0xffe8a0 : rig.def.isStartCue ? 0xffdf7a : 0x6b451e,
+    );
+    if (rig.startGlowLight) {
+      rig.startGlowLight.intensity = on ? 0.12 : 1.05;
+    }
+    if (!on) {
+      rig.light.castShadow = false;
+    }
+    updateVisibilityForPlayer(lastVisX, lastVisY, lastVisZ);
+  };
+
+  const resetAllRoomLightsOff = (): void => {
+    for (const id of roomLights.keys()) {
+      const rig = roomLights.get(id);
+      if (!rig) continue;
+      rig.isOn = false;
+      rig.rockerMesh.rotation.x = -0.34;
+      rig.bulbMat.color.setHex(0x2b2723);
+      rig.indicatorMat.color.setHex(rig.def.isStartCue ? 0xffdf7a : 0x6b451e);
+      if (rig.startGlowLight) {
+        rig.startGlowLight.intensity = 1.05;
+      }
+      rig.light.intensity = 0;
+      rig.light.visible = false;
+      rig.light.castShadow = false;
+    }
+  };
+
+  const updateDynamicLightShadows = (
+    playerPos: Vec3,
+    playerRoom: RoomId | null,
+    maxRoomShadowLights: number,
+    mapSize: number,
+    blurRadius: number,
+  ): void => {
+    if (maxRoomShadowLights <= 0) {
+      for (const rig of roomLights.values()) {
+        rig.light.castShadow = false;
+      }
+      return;
+    }
+
+    const candidates: Array<{ rig: RoomLightRig; score: number }> = [];
+    for (const rig of roomLights.values()) {
+      if (!rig.isOn || !rig.light.visible || rig.light.intensity <= 0.05) {
+        rig.light.castShadow = false;
+        continue;
+      }
+      const dist = Math.hypot(
+        rig.def.lightPos.x - playerPos.x,
+        (rig.def.lightPos.y - playerPos.y) * 1.4,
+        rig.def.lightPos.z - playerPos.z,
+      );
+      const sameRoomBoost = rig.def.room === playerRoom ? -6.0 : 0;
+      candidates.push({ rig, score: dist + sameRoomBoost });
+    }
+    candidates.sort((a, b) => a.score - b.score);
+
+    const active = new Set<RoomLightRig>();
+    for (let i = 0; i < Math.min(maxRoomShadowLights, candidates.length); i++) {
+      active.add(candidates[i].rig);
+    }
+
+    for (const rig of roomLights.values()) {
+      if (active.has(rig)) {
+        rig.light.castShadow = true;
+        rig.light.shadow.radius = blurRadius;
+        if (rig.savedShadowMapSize !== mapSize) {
+          rig.savedShadowMapSize = mapSize;
+          rig.light.shadow.mapSize.set(mapSize, mapSize);
+          if (rig.light.shadow.map) {
+            rig.light.shadow.map.dispose();
+            rig.light.shadow.map = null;
+          }
+        }
+      } else {
+        rig.light.castShadow = false;
+      }
+    }
+  };
+
+  const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
+    cutsceneMode = mode;
+    if (mode === 'ENDING_1') {
+      floor2Group.visible = false;
+      floor1Group.visible = false;
+      floorB1Group.visible = true;
+      stairs21Group.visible = false;
+      stairs1BGroup.visible = false;
+      drivewayGroup.visible = true;
+      const b1Rig = roomLights.get('basement_hall');
+      if (b1Rig) {
+        b1Rig.light.intensity = b1Rig.def.intensity;
+        b1Rig.light.visible = true;
+      }
+      const knifeRig = roomLights.get('knife_room');
+      if (knifeRig) {
+        knifeRig.light.intensity = 0;
+        knifeRig.light.visible = false;
+      }
+      const storageRig = roomLights.get('storage_room');
+      if (storageRig) {
+        storageRig.light.intensity = 0;
+        storageRig.light.visible = false;
+      }
+    } else if (mode === 'ENDING_2') {
+      floor2Group.visible = false;
+      floor1Group.visible = true;
+      floorB1Group.visible = false;
+      stairs21Group.visible = false;
+      stairs1BGroup.visible = false;
+      drivewayGroup.visible = false;
+      const kitchenRig = roomLights.get('kitchen');
+      if (kitchenRig) {
+        kitchenRig.light.intensity = kitchenRig.def.intensity;
+        kitchenRig.light.visible = true;
+      }
+    } else {
+      drivewayGroup.visible = false;
+      updateVisibilityForPlayer(lastVisX, lastVisY, lastVisZ);
+    }
   };
   updateVisibilityForPlayer(0, FLOOR_2F_Y, 7.2);
 
@@ -1475,9 +1852,9 @@ export function buildFullHouseScene(
     tvStatic,
     doorVisuals,
     itemMeshes,
+    batteryMeshes,
+    roomLights,
     trapsGroup,
-    hallLampLight,
-    bathLight,
     emptyRoomLight,
     emptyBulbMat,
     blanketHeatLight,
@@ -1502,6 +1879,9 @@ export function buildFullHouseScene(
     garageShutter,
     carWheels,
     carHeadlightBeam,
+    setRoomLightState,
+    resetAllRoomLightsOff,
+    updateDynamicLightShadows,
     updateAmbientDust,
     applyRunClues,
     updateVisibilityForPlayer,

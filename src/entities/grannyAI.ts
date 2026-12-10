@@ -2,6 +2,8 @@ import type {
   DoorDef,
   PlacedTrap,
   RampZone,
+  RoomId,
+  RoomLightId,
   Vec3,
   WallBox,
 } from '../types/game';
@@ -11,7 +13,7 @@ import {
   sampleFloorHeight,
   sampleFloorHeightDetailed,
 } from '../world/collision';
-import { FLOOR_1F_Y } from '../world/houseLayout';
+import { FLOOR_1F_Y, getRoomAtPosition } from '../world/houseLayout';
 import {
   findNavPath,
   NAV_NODES,
@@ -42,6 +44,15 @@ export const GRANNY_TRAP_SECONDS = 10;
 export const GRANNY_STUN_SECONDS = 30;
 export const GRANNY_CHASE_PERSIST_SECONDS = 3.0;
 
+export interface GrannyLightSwitchInfo {
+  id: RoomLightId;
+  room: RoomId;
+  switchPos: Vec3;
+  standPos: Vec3;
+  lightPos: Vec3;
+  isOn: boolean;
+}
+
 export interface GrannyUpdateContext {
   playerPos: Vec3;
   playerHidingSpotId: string | null;
@@ -52,6 +63,7 @@ export interface GrannyUpdateContext {
   traps: PlacedTrap[];
   grannyRoomHeated: boolean;
   prisonBridgeLocked: boolean;
+  litSwitches?: readonly GrannyLightSwitchInfo[];
 }
 
 export interface GrannyUpdateResult {
@@ -60,6 +72,7 @@ export interface GrannyUpdateResult {
   steppedTrapId: string | null;
   blockedByHeat: boolean;
   nearDoorId: string | null;
+  turnedOffSwitchId: RoomLightId | null;
   currentSpeed: number;
   justSpottedPlayer: boolean;
 }
@@ -102,6 +115,8 @@ export class GrannyAI {
   private lastKnownPos: Vec3 | null = null;
   private searchSweepTimer = 0;
   private steerSide: 1 | -1 = 1;
+  private targetLightSwitchId: RoomLightId | null = null;
+  private switchCooldowns = new Map<RoomLightId, number>();
 
   public resetForNewDay(startDormant = true): void {
     this.pos = { ...GRANNY_SPAWN };
@@ -123,6 +138,8 @@ export class GrannyAI {
     this.lastKnownPos = null;
     this.searchSweepTimer = 0;
     this.steerSide = 1;
+    this.targetLightSwitchId = null;
+    this.switchCooldowns.clear();
   }
 
   public wakeUp(targetPos: Vec3, options: NavQueryOptions = {}): void {
@@ -130,6 +147,7 @@ export class GrannyAI {
     this.state = 'INVESTIGATE';
     this.investigateHoldTimer = 8.0;
     this.searchSweepTimer = 0;
+    this.targetLightSwitchId = null;
     this.currentPath = appendExactTarget(
       findNavPath(this.pos, targetPos, options),
       targetPos,
@@ -182,6 +200,7 @@ export class GrannyAI {
     this.state = 'INVESTIGATE';
     this.investigateHoldTimer = 7.5;
     this.searchSweepTimer = 0;
+    this.targetLightSwitchId = null;
     this.lastKnownPos = { ...noisePos };
     if (!sameInvestTarget) {
       this.currentPath = appendExactTarget(
@@ -203,6 +222,7 @@ export class GrannyAI {
     this.chaseGraceTimer = 0;
     this.lastKnownPos = null;
     this.searchSweepTimer = 0;
+    this.targetLightSwitchId = null;
   }
 
   public recoverNeedle(): boolean {
@@ -340,6 +360,67 @@ export class GrannyAI {
     return null;
   }
 
+  private pickDiscoverableLitSwitch(
+    ctx: GrannyUpdateContext,
+    navOptions: NavQueryOptions,
+  ): { sw: GrannyLightSwitchInfo; path: Vec3[] } | null {
+    if (!ctx.litSwitches || ctx.litSwitches.length === 0) return null;
+    const grannyRoom = getRoomAtPosition(this.pos);
+    const grannyEye: Vec3 = {
+      x: this.pos.x,
+      y: this.pos.y + 1.52,
+      z: this.pos.z,
+    };
+    const losOccluders = ctx.walls.filter(
+      (w) => !w.id?.startsWith('furniture_') || w.maxY - w.minY >= 1.95,
+    );
+
+    let best: { sw: GrannyLightSwitchInfo; path: Vec3[]; dist: number } | null =
+      null;
+
+    for (const sw of ctx.litSwitches) {
+      if (!sw.isOn) continue;
+      if (this.switchCooldowns.has(sw.id)) continue;
+      if (Math.abs(sw.standPos.y - this.pos.y) > 1.5) continue;
+      if (ctx.grannyRoomHeated && sw.room === 'granny_bedroom') continue;
+      if (!ctx.prisonBridgeLocked && sw.room === 'prison') continue;
+
+      const distXZ = Math.hypot(
+        sw.standPos.x - this.pos.x,
+        sw.standPos.z - this.pos.z,
+      );
+      const sameRoom = grannyRoom === sw.room;
+      let discovered = sameRoom;
+      if (!discovered && distXZ <= 9.5) {
+        const switchProbe: Vec3 = {
+          x: sw.switchPos.x * 0.75 + sw.standPos.x * 0.25,
+          y: sw.switchPos.y,
+          z: sw.switchPos.z * 0.75 + sw.standPos.z * 0.25,
+        };
+        const lightProbe: Vec3 = {
+          x: sw.lightPos.x,
+          y: Math.min(sw.lightPos.y - 0.15, sw.standPos.y + 2.1),
+          z: sw.lightPos.z,
+        };
+        discovered =
+          hasLineOfSight(grannyEye, switchProbe, losOccluders) ||
+          hasLineOfSight(grannyEye, lightProbe, losOccluders);
+      }
+
+      if (!discovered) continue;
+      if (best && distXZ >= best.dist) continue;
+
+      const path = appendExactTarget(
+        findNavPath(this.pos, sw.standPos, navOptions),
+        sw.standPos,
+      );
+      if (path.length === 0) continue;
+      best = { sw, path, dist: distXZ };
+    }
+
+    return best ? { sw: best.sw, path: best.path } : null;
+  }
+
   public update(dt: number, ctx: GrannyUpdateContext): GrannyUpdateResult {
     const prevState = this.state;
     const result: GrannyUpdateResult = {
@@ -348,12 +429,21 @@ export class GrannyAI {
       steppedTrapId: null,
       blockedByHeat: false,
       nearDoorId: null,
+      turnedOffSwitchId: null,
       currentSpeed: 0,
       justSpottedPlayer: false,
     };
 
     if (this.state === 'DORMANT') {
       return result;
+    }
+
+    for (const [id, rem] of this.switchCooldowns) {
+      if (rem - dt <= 0) {
+        this.switchCooldowns.delete(id);
+      } else {
+        this.switchCooldowns.set(id, rem - dt);
+      }
     }
 
     if (this.forceNavTimer > 0) {
@@ -397,6 +487,7 @@ export class GrannyAI {
         this.trapTimer = GRANNY_TRAP_SECONDS;
         this.currentPath = [];
         this.chaseGraceTimer = 0;
+        this.targetLightSwitchId = null;
         result.steppedTrapId = trap.id;
         return result;
       }
@@ -424,6 +515,7 @@ export class GrannyAI {
           this.currentPath = [];
           this.chaseGraceTimer = 0;
           this.stuckTimer = 0;
+          this.targetLightSwitchId = null;
           result.blockedByHeat = true;
           return result;
         }
@@ -432,10 +524,12 @@ export class GrannyAI {
         this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
         this.lastKnownPos = { ...ctx.playerPos };
         this.searchSweepTimer = 0;
+        this.targetLightSwitchId = null;
       }
     } else if (playerHidden && this.sawPlayerHide) {
       this.state = 'CHASE';
       this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
+      this.targetLightSwitchId = null;
       if (ctx.playerHidingPos) {
         this.lastKnownPos = { ...ctx.playerHidingPos };
       }
@@ -453,6 +547,7 @@ export class GrannyAI {
         this.state = 'INVESTIGATE';
         this.investigateHoldTimer = 6.5;
         this.searchSweepTimer = 0;
+        this.targetLightSwitchId = null;
         this.currentPath = appendExactTarget(
           findNavPath(this.pos, investTarget, navOptions),
           investTarget,
@@ -566,6 +661,51 @@ export class GrannyAI {
         moveTarget = this.currentPath[0] ?? null;
       }
     } else {
+      // PATROL: scan naturally along roaming route for lit room switches
+      if (!this.targetLightSwitchId && ctx.litSwitches) {
+        const discovered = this.pickDiscoverableLitSwitch(ctx, navOptions);
+        if (discovered) {
+          this.targetLightSwitchId = discovered.sw.id;
+          this.currentPath = discovered.path;
+        }
+      }
+
+      if (this.targetLightSwitchId) {
+        const targetSw = ctx.litSwitches?.find(
+          (sw) => sw.id === this.targetLightSwitchId,
+        );
+        const stillValid =
+          targetSw !== undefined &&
+          targetSw.isOn &&
+          Math.abs(targetSw.standPos.y - this.pos.y) < 1.5 &&
+          !(ctx.grannyRoomHeated && targetSw.room === 'granny_bedroom') &&
+          !(!ctx.prisonBridgeLocked && targetSw.room === 'prison');
+
+        if (!stillValid) {
+          this.targetLightSwitchId = null;
+          this.currentPath = [];
+        } else {
+          const distToSwitch = Math.hypot(
+            targetSw.standPos.x - this.pos.x,
+            targetSw.standPos.z - this.pos.z,
+          );
+          if (
+            distToSwitch <= 1.25 &&
+            Math.abs(targetSw.standPos.y - this.pos.y) < 1.2
+          ) {
+            result.turnedOffSwitchId = targetSw.id;
+            this.switchCooldowns.set(targetSw.id, 4.0);
+            this.targetLightSwitchId = null;
+            this.currentPath = [];
+          } else if (this.currentPath.length === 0) {
+            this.currentPath = appendExactTarget(
+              findNavPath(this.pos, targetSw.standPos, navOptions),
+              targetSw.standPos,
+            );
+          }
+        }
+      }
+
       if (this.currentPath.length === 0) {
         this.pickNextPatrolPath(navOptions);
       }
@@ -606,6 +746,7 @@ export class GrannyAI {
           this.currentPath = [];
           this.chaseGraceTimer = 0;
           this.stuckTimer = 0;
+          this.targetLightSwitchId = null;
           result.blockedByHeat = true;
           return result;
         }
@@ -656,7 +797,12 @@ export class GrannyAI {
             }
           } else if (this.state === 'PATROL' && this.stuckTimer >= 0.35) {
             this.stuckTimer = 0;
-            if (this.currentPath.length > 1) {
+            if (this.targetLightSwitchId) {
+              this.switchCooldowns.set(this.targetLightSwitchId, 12.0);
+              this.targetLightSwitchId = null;
+              this.currentPath = [];
+              this.pickNextPatrolPath(navOptions);
+            } else if (this.currentPath.length > 1) {
               this.currentPath.shift();
             } else {
               this.currentPath = [];

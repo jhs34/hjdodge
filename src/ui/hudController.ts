@@ -7,6 +7,7 @@ import {
 import type { HudSnapshot } from '../types/game';
 
 export interface HudCallbacks {
+  onFlashlightClick?: () => void;
   onStartGame: () => void;
   onRestartGame: () => void;
   onInteractClick: () => void;
@@ -115,6 +116,10 @@ export class HudController {
   private readonly btnFullscreenToggle: HTMLButtonElement;
   private readonly pauseIosFsHint: HTMLElement;
   private readonly btnMuteToggle: HTMLButtonElement;
+  private readonly btnShadowToggle: HTMLButtonElement;
+  private readonly batteryPill: HTMLElement;
+  private readonly batteryPct: HTMLElement;
+  private readonly btnFlashlight: HTMLButtonElement;
   private readonly sliderVolume: HTMLInputElement;
   private readonly valVolume: HTMLElement;
   private readonly sliderSensitivity: HTMLInputElement;
@@ -214,6 +219,10 @@ export class HudController {
     this.btnFullscreenToggle = getEl('btn-fullscreen-toggle');
     this.pauseIosFsHint = getEl('pause-ios-fs-hint');
     this.btnMuteToggle = getEl('btn-mute-toggle');
+    this.btnShadowToggle = getEl('btn-shadow-toggle');
+    this.batteryPill = getEl('battery-pill');
+    this.batteryPct = getEl('battery-pct');
+    this.btnFlashlight = getEl('btn-flashlight');
     this.sliderVolume = getEl('slider-volume');
     this.valVolume = getEl('val-volume');
     this.sliderSensitivity = getEl('slider-sensitivity');
@@ -274,6 +283,9 @@ export class HudController {
     this.btnUseItem.addEventListener('click', () => {
       this.callbacks.onUseItemClick();
     });
+    this.btnFlashlight.addEventListener('click', () => {
+      this.callbacks.onFlashlightClick?.();
+    });
 
     this.btnDrop.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -326,6 +338,21 @@ export class HudController {
       this.currentSettings = {
         ...this.currentSettings,
         muted: !this.currentSettings.muted,
+      };
+      this.syncSettings(this.currentSettings);
+      this.callbacks.onSettingsChange?.({ ...this.currentSettings });
+    });
+
+    this.btnShadowToggle.addEventListener('click', () => {
+      const nextShadow =
+        this.currentSettings.shadowQuality === 'medium'
+          ? 'high'
+          : this.currentSettings.shadowQuality === 'high'
+            ? 'off'
+            : 'medium';
+      this.currentSettings = {
+        ...this.currentSettings,
+        shadowQuality: nextShadow,
       };
       this.syncSettings(this.currentSettings);
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
@@ -550,6 +577,12 @@ export class HudController {
     const sensPct = Math.round(settings.sensitivity * 100);
 
     this.btnMuteToggle.textContent = settings.muted ? '음소거: 켜짐' : '음소거: 꺼짐';
+    this.btnShadowToggle.textContent =
+      settings.shadowQuality === 'high'
+        ? '높음'
+        : settings.shadowQuality === 'off'
+          ? '꺼짐'
+          : '보통';
     this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'true' : 'false');
     this.btnMuteToggle.classList.toggle('is-active', settings.muted);
 
@@ -902,8 +935,29 @@ export class HudController {
     }
 
     const isHiding = snapshot.hidingMode !== 'none';
+    const batPct = Math.max(
+      0,
+      Math.min(100, Math.ceil(snapshot.flashlightBattery)),
+    );
+    this.batteryPill.hidden = isHiding;
+    this.batteryPct.textContent = `${batPct}%`;
+    this.batteryPill.classList.toggle('is-on', snapshot.flashlightOn);
+    this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
+    this.batteryPill.classList.toggle(
+      'is-critical',
+      batPct > 0 && batPct <= 10,
+    );
+    this.batteryPill.classList.toggle('is-empty', batPct <= 0);
+
     this.joystickZone.hidden = isHiding;
     this.actionRowBase.hidden = isHiding;
+    this.btnFlashlight.hidden = isHiding;
+    this.btnFlashlight.classList.toggle('is-on', snapshot.flashlightOn);
+    this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
+    this.btnFlashlight.setAttribute(
+      'aria-pressed',
+      snapshot.flashlightOn ? 'true' : 'false',
+    );
     this.btnSprint.hidden = isHiding;
     this.btnTrap.hidden = isHiding;
     this.btnHideExit.hidden = !isHiding;

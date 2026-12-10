@@ -1,3 +1,5 @@
+import type { ShadowQuality } from '../types/game';
+
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -7,6 +9,7 @@ export interface GameSettings {
   muted: boolean;
   volume: number;
   sensitivity: number;
+  shadowQuality: ShadowQuality;
 }
 
 export interface EndingsProgress {
@@ -21,6 +24,7 @@ export const DEFAULT_GAME_SETTINGS: Readonly<GameSettings> = {
   muted: false,
   volume: 0.85,
   sensitivity: 1.0,
+  shadowQuality: 'medium',
 };
 
 function getDefaultStorage(): StorageLike | null {
@@ -46,6 +50,13 @@ export function clampSensitivity(val: unknown): number {
   return Math.max(0.5, Math.min(2.0, num));
 }
 
+export function sanitizeShadowQuality(val: unknown): ShadowQuality {
+  if (val === 'off' || val === 'medium' || val === 'high') {
+    return val;
+  }
+  return DEFAULT_GAME_SETTINGS.shadowQuality;
+}
+
 export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined): GameSettings {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_GAME_SETTINGS };
@@ -54,6 +65,7 @@ export function sanitizeSettings(raw: Partial<GameSettings> | null | undefined):
     muted: typeof raw.muted === 'boolean' ? raw.muted : DEFAULT_GAME_SETTINGS.muted,
     volume: clampVolume(raw.volume),
     sensitivity: clampSensitivity(raw.sensitivity),
+    shadowQuality: sanitizeShadowQuality(raw.shadowQuality),
   };
 }
 

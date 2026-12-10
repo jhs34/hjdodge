@@ -9,11 +9,15 @@ export const MAX_DAYS = 5;
 export const MAX_PLAYER_HP = 3;
 export const HEAT_BARRIER_SECONDS = 45;
 export const NEEDLE_REUSE_COOLDOWN_SECONDS = 90;
+export const FLASHLIGHT_MAX_BATTERY = 100;
+export const FLASHLIGHT_DRAIN_DURATION_SEC = 300;
 
 export class GameState {
   public day = 1;
   public hp = MAX_PLAYER_HP;
   public heldItem: ItemId | null = null;
+  public flashlightOn = false;
+  public flashlightBattery = FLASHLIGHT_MAX_BATTERY;
 
   // Per-run randomized clues & safety hazards
   public readonly prisonPassword: [number, number, number];
@@ -77,6 +81,40 @@ export class GameState {
       this.needleCooldownSec = Math.max(0, this.needleCooldownSec - dt);
     }
     return heatJustExpired;
+  }
+
+  public toggleFlashlight(): 'ON' | 'OFF' | 'EMPTY' {
+    if (this.flashlightBattery <= 0) {
+      this.flashlightOn = false;
+      return 'EMPTY';
+    }
+    this.flashlightOn = !this.flashlightOn;
+    return this.flashlightOn ? 'ON' : 'OFF';
+  }
+
+  public tickFlashlight(dt: number): { depleted: boolean } {
+    if (!this.flashlightOn || dt <= 0) {
+      return { depleted: false };
+    }
+    const drainRate = FLASHLIGHT_MAX_BATTERY / FLASHLIGHT_DRAIN_DURATION_SEC;
+    this.flashlightBattery = Math.max(
+      0,
+      this.flashlightBattery - drainRate * dt,
+    );
+    if (this.flashlightBattery <= 1e-4) {
+      this.flashlightBattery = 0;
+      this.flashlightOn = false;
+      return { depleted: true };
+    }
+    return { depleted: false };
+  }
+
+  public rechargeFlashlight(): boolean {
+    if (this.flashlightBattery >= 99.5) {
+      return false;
+    }
+    this.flashlightBattery = FLASHLIGHT_MAX_BATTERY;
+    return true;
   }
 
   public startNeedleRecoveryCooldown(): void {
@@ -190,6 +228,7 @@ export class GameState {
     this.lastDeathReason = cause;
     this.dropHeldItem(safeDropPos, items);
     this.tvActive = false;
+    this.flashlightOn = false;
 
     if (this.day >= MAX_DAYS) {
       return 'GAME_OVER';

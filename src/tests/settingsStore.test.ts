@@ -23,12 +23,25 @@ function createMemoryStorage(): StorageLike {
 describe('settingsStore', () => {
   it('returns default settings when storage is null or corrupted', () => {
     expect(loadSettings(null)).toEqual(DEFAULT_GAME_SETTINGS);
+    expect(DEFAULT_GAME_SETTINGS.shadowQuality).toBe('medium');
 
     const broken: StorageLike = {
       getItem: () => '{not-valid-json',
       setItem: () => {},
     };
     expect(loadSettings(broken)).toEqual(DEFAULT_GAME_SETTINGS);
+
+    const invalidShadow: StorageLike = {
+      getItem: () =>
+        JSON.stringify({
+          muted: false,
+          volume: 0.7,
+          sensitivity: 1.2,
+          shadowQuality: 'ultra_broken',
+        }),
+      setItem: () => {},
+    };
+    expect(loadSettings(invalidShadow).shadowQuality).toBe('medium');
   });
 
   it('clamps volume and sensitivity strictly within allowed bounds', () => {
@@ -46,11 +59,22 @@ describe('settingsStore', () => {
   it('round-trips settings and ending unlock progress reliably', () => {
     const store = createMemoryStorage();
     const saved = saveSettings(
-      { muted: true, volume: 0.35, sensitivity: 1.65 },
+      { muted: true, volume: 0.35, sensitivity: 1.65, shadowQuality: 'high' },
       store,
     );
-    expect(saved).toEqual({ muted: true, volume: 0.35, sensitivity: 1.65 });
+    expect(saved).toEqual({
+      muted: true,
+      volume: 0.35,
+      sensitivity: 1.65,
+      shadowQuality: 'high',
+    });
     expect(loadSettings(store)).toEqual(saved);
+
+    const savedOff = saveSettings(
+      { muted: false, volume: 0.5, sensitivity: 1.0, shadowQuality: 'off' },
+      store,
+    );
+    expect(loadSettings(store)).toEqual(savedOff);
 
     expect(loadEndingsProgress(store)).toEqual({
       ending1: false,

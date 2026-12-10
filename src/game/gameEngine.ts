@@ -149,8 +149,8 @@ export class GameEngine {
     this.player = new PlayerController(PLAYER_START_SPAWN);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x12100e);
-    this.scene.fog = new THREE.FogExp2(0x12100e, 0.032);
+    this.scene.background = new THREE.Color(0x050407);
+    this.scene.fog = new THREE.FogExp2(0x050407, 0.044);
 
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -163,20 +163,28 @@ export class GameEngine {
     this.camera.rotation.order = 'YXZ';
 
     this.flashlight = new THREE.SpotLight(
-      0xffe6c2,
-      5.2,
-      25,
-      Math.PI / 3.0,
-      0.68,
+      0xffe9c8,
+      0,
+      26,
+      Math.PI / 3.4,
+      0.62,
       1.05,
     );
+    this.flashlight.castShadow = true;
+    this.flashlight.shadow.mapSize.set(512, 512);
+    this.flashlight.shadow.radius = 4.2;
+    this.flashlight.shadow.bias = -0.0005;
+    this.flashlight.shadow.normalBias = 0.025;
+    this.flashlight.shadow.camera.near = 0.18;
+    this.flashlight.shadow.camera.far = 26;
+    this.flashlight.shadow.camera.fov = 62;
     this.flashTarget = new THREE.Object3D();
     this.flashTarget.position.set(0, 0, -4);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashTarget);
     this.flashlight.target = this.flashTarget;
 
-    this.nearLight = new THREE.PointLight(0xead6b6, 1.1, 8.0, 1.3);
+    this.nearLight = new THREE.PointLight(0xd9c7a8, 0.3, 4.4, 1.55);
     this.camera.add(this.nearLight);
     this.scene.add(this.camera);
 
@@ -196,8 +204,10 @@ export class GameEngine {
         : Math.min(window.devicePixelRatio || 1, 1.5),
     );
     this.renderer.setSize(width, height);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.52;
+    this.renderer.toneMappingExposure = 1.24;
 
     const maxAnisotropy = this.isSoftwareRenderer
       ? 1
@@ -207,8 +217,11 @@ export class GameEngine {
       this.scene,
       this.world.doors,
       this.world.items,
+      this.world.lightSwitches,
+      this.world.batteries,
       maxAnisotropy,
     );
+    this.builtScene.setRoomLightState('living_room', true);
     this.builtScene.applyRunClues(
       this.state.prisonPassword,
       this.state.clueSinkIndex,
@@ -224,6 +237,7 @@ export class GameEngine {
     this.teacherPark.setVisible(false);
 
     this.hud = new HudController({
+      onFlashlightClick: () => this.handleToggleFlashlight(),
       onStartGame: () => this.startNewRun(),
       onRestartGame: () => this.startNewRun(),
       onInteractClick: () => this.handleInteract(),
@@ -300,6 +314,7 @@ export class GameEngine {
         onDropHoldEnd: () => this.handleDropHoldEnd(),
         onQuickThrow: () => this.launchHeldItemThrow(0.8),
         onUseItem: () => this.handleUseNeedle(),
+        onFlashlightToggle: () => this.handleToggleFlashlight(),
         onUserGesture: () => this.sound.unlock(),
         onPauseToggle: () => this.handlePauseToggle(),
       },
@@ -349,7 +364,54 @@ export class GameEngine {
     this.sound.setMuted(this.settings.muted);
     this.sound.setMasterVolume(this.settings.volume);
     this.input.setSensitivityMultiplier(this.settings.sensitivity);
+    this.applyShadowQuality(this.settings.shadowQuality);
     this.hud.syncSettings(this.settings);
+  }
+
+  private applyShadowQuality(quality: GameSettings['shadowQuality']): void {
+    const enabled = quality !== 'off';
+    this.renderer.shadowMap.enabled = enabled;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.flashlight.castShadow = enabled;
+    const targetSize = this.isSoftwareRenderer
+      ? 256
+      : quality === 'high'
+        ? 1024
+        : 512;
+    this.flashlight.shadow.radius = quality === 'high' ? 5.0 : 4.2;
+    if (this.flashlight.shadow.mapSize.x !== targetSize) {
+      this.flashlight.shadow.mapSize.set(targetSize, targetSize);
+      if (this.flashlight.shadow.map) {
+        this.flashlight.shadow.map.dispose();
+        this.flashlight.shadow.map = null;
+      }
+    }
+    this.syncDynamicShadows();
+  }
+
+  private syncDynamicShadows(): void {
+    const q = this.settings.shadowQuality;
+    const playerRoom = getRoomAtPosition(this.player.pos);
+    if (q === 'off') {
+      this.builtScene.updateDynamicLightShadows(
+        this.player.pos,
+        playerRoom,
+        0,
+        256,
+        2.0,
+      );
+      return;
+    }
+    const maxRoomLights = q === 'high' ? 2 : 1;
+    const mapSize = this.isSoftwareRenderer ? 256 : q === 'high' ? 512 : 384;
+    const blurRadius = q === 'high' ? 5.2 : 4.2;
+    this.builtScene.updateDynamicLightShadows(
+      this.player.pos,
+      playerRoom,
+      maxRoomLights,
+      mapSize,
+      blurRadius,
+    );
   }
 
   private pauseForModal(): void {
@@ -425,6 +487,9 @@ export class GameEngine {
     this.grannyVisual.root.visible = false;
     this.knifeGauntlet.setVisible(false);
     this.teacherPark.setVisible(false);
+    this.flashlight.intensity = 0;
+    this.builtScene.resetAllRoomLightsOff();
+    this.builtScene.setRoomLightState('living_room', true);
     this.player.resetPosition(PLAYER_START_SPAWN);
     this.syncCameraToPlayer();
     this.releaseWakeLock();
@@ -543,8 +608,12 @@ export class GameEngine {
       this.scene,
       this.world.doors,
       this.world.items,
+      this.world.lightSwitches,
+      this.world.batteries,
       maxAniso,
     );
+    this.builtScene.resetAllRoomLightsOff();
+    this.flashlight.intensity = 0;
     this.builtScene.applyRunClues(
       this.state.prisonPassword,
       this.state.clueSinkIndex,
@@ -627,6 +696,17 @@ export class GameEngine {
 
   private beginDayIntro(subtitle: string): void {
     this.phase = 'DAY_INTRO';
+    this.state.flashlightOn = false;
+    this.flashlight.intensity = 0;
+    for (const sw of this.world.lightSwitches) {
+      const interact = this.world.interactables.find(
+        (t) => t.lightSwitchId === sw.id,
+      );
+      if (interact) {
+        interact.label = `${sw.label} 켜기`;
+      }
+    }
+    this.builtScene.resetAllRoomLightsOff();
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
     this.sound.setTvStaticVolume(false);
@@ -1103,6 +1183,8 @@ export class GameEngine {
         this.world.walls,
       );
       this.player.enterHiding(spot);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
       this.input.setTouchSprintMode(false);
       this.throwHoldActive = false;
       this.throwHoldElapsed = 0;
@@ -1245,6 +1327,45 @@ export class GameEngine {
         1.45,
         '공실 불을 켰다가 떨어진 거미에 당했다.',
       );
+      return;
+    }
+
+    if (target.kind === 'room_light_switch' && target.lightSwitchId) {
+      const rig = this.builtScene.roomLights.get(target.lightSwitchId);
+      if (!rig) return;
+      const nextOn = !rig.isOn;
+      this.builtScene.setRoomLightState(rig.def.id, nextOn);
+      target.label = nextOn ? `${rig.def.label} 끄기` : `${rig.def.label} 켜기`;
+      const spatial = computeSpatialAudio(
+        rig.def.switchPos,
+        this.player.pos,
+        this.player.yaw,
+        14,
+      );
+      this.sound.playSwitchClick(nextOn, spatial.gain, spatial.pan);
+      this.hud.showToast(
+        nextOn ? `${rig.def.label} 불을 켰다.` : `${rig.def.label} 불을 껐다.`,
+        1600,
+      );
+      return;
+    }
+
+    if (target.kind === 'battery' && target.batteryId) {
+      const bat = this.world.batteries.find((b) => b.id === target.batteryId);
+      if (!bat || bat.collected) return;
+      if (!this.state.rechargeFlashlight()) {
+        this.sound.playUiTap();
+        this.hud.showToast('후레쉬 배터리가 이미 가득 차 있다.', 1800);
+        return;
+      }
+      bat.collected = true;
+      target.active = false;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.visible = false;
+      }
+      this.sound.playItemPickup();
+      this.hud.showToast('배터리 획득! 후레쉬 100% 충전', 2400);
       return;
     }
 
@@ -1405,6 +1526,18 @@ export class GameEngine {
       }
       this.syncWorldItemsVisuals();
     }
+  }
+
+  private handleToggleFlashlight(): void {
+    if (this.phase !== 'PLAYING' || this.hud.isModalOpen()) return;
+    this.sound.unlock();
+    if (!this.state.flashlightOn && this.state.flashlightBattery <= 0) {
+      this.sound.playUiTap();
+      this.hud.showToast('배터리가 모두 소모되었다!', 1800);
+      return;
+    }
+    this.state.toggleFlashlight();
+    this.sound.playFlashlightClick(this.state.flashlightOn);
   }
 
   private findTargetedInteractable(): InteractableTarget | null {
@@ -1584,13 +1717,22 @@ export class GameEngine {
       }
     }
 
+    for (const bat of this.world.batteries) {
+      if (bat.collected) continue;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.position.y = bat.y + Math.sin(this.elapsed * 2.5 + 1.2) * 0.035;
+        mesh.rotation.y = this.elapsed * 1.2;
+      }
+    }
+
     if (this.state.isGrannyRoomHeated()) {
       this.builtScene.blanketHeatLight.intensity =
         1.8 + Math.sin(this.elapsed * 4) * 0.3;
       this.builtScene.blanketMat.emissive.setHex(0x8c2808);
       this.builtScene.blanketMat.emissiveIntensity = 0.65;
     } else {
-      this.builtScene.blanketHeatLight.intensity = 0.75;
+      this.builtScene.blanketHeatLight.intensity = 0;
       this.builtScene.blanketMat.emissive.setHex(0x000000);
     }
   }
@@ -1745,19 +1887,19 @@ export class GameEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
-    const upperRoomWeight = Math.max(
-      0,
-      Math.min(1, (this.player.pos.y - 1.5) / 1.8),
-    );
-    const hallFlicker =
-      Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
-        ? 2.1
-        : 2.9;
-    this.builtScene.hallLampLight.intensity =
-      hallFlicker * (0.38 + 0.62 * upperRoomWeight);
-    const bathFlicker =
-      Math.sin(this.elapsed * 23) > 0.88 ? 1.9 : 2.5;
-    this.builtScene.bathLight.intensity = bathFlicker * upperRoomWeight;
+    const hallRig = this.builtScene.roomLights.get('hallway_2f');
+    if (hallRig && hallRig.isOn && hallRig.light.visible) {
+      const hallFlicker =
+        Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
+          ? 0.78
+          : 1.0;
+      hallRig.light.intensity = hallRig.def.intensity * hallFlicker;
+    }
+    const bathRig = this.builtScene.roomLights.get('bathroom_2f');
+    if (bathRig && bathRig.isOn && bathRig.light.visible) {
+      const bathFlicker = Math.sin(this.elapsed * 23) > 0.88 ? 0.76 : 1.0;
+      bathRig.light.intensity = bathRig.def.intensity * bathFlicker;
+    }
 
     this.updateDoorsAndProps(dt);
     this.updateLivingRoomTv(dt);
@@ -2108,6 +2250,16 @@ export class GameEngine {
         traps: this.player.placedTraps,
         grannyRoomHeated: this.state.isGrannyRoomHeated(),
         prisonBridgeLocked: this.state.prisonBridgeLocked,
+        litSwitches: Array.from(this.builtScene.roomLights.values())
+          .filter((rig) => rig.isOn)
+          .map((rig) => ({
+            id: rig.def.id,
+            room: rig.def.room,
+            switchPos: rig.def.switchPos,
+            standPos: rig.def.standPos,
+            lightPos: rig.def.lightPos,
+            isOn: rig.isOn,
+          })),
       });
 
       const grannySpatial = computeSpatialAudio(
@@ -2119,6 +2271,28 @@ export class GameEngine {
 
       if (grannyRes.nearDoorId) {
         this.openDoorById(grannyRes.nearDoorId);
+      }
+
+      if (grannyRes.turnedOffSwitchId) {
+        const rig = this.builtScene.roomLights.get(
+          grannyRes.turnedOffSwitchId,
+        );
+        if (rig && rig.isOn) {
+          this.builtScene.setRoomLightState(rig.def.id, false);
+          const interact = this.world.interactables.find(
+            (t) => t.lightSwitchId === rig.def.id,
+          );
+          if (interact) {
+            interact.label = `${rig.def.label} 켜기`;
+          }
+          const swSpatial = computeSpatialAudio(
+            rig.def.switchPos,
+            this.player.pos,
+            this.player.yaw,
+            18,
+          );
+          this.sound.playSwitchClick(false, swSpatial.gain, swSpatial.pan);
+        }
       }
 
       if (
@@ -2184,6 +2358,28 @@ export class GameEngine {
         this.input.setTouchSprintMode(false);
       }
 
+      // Flashlight battery drain & beam intensity
+      const wasFlashOn = this.state.flashlightOn;
+      this.state.tickFlashlight(dt);
+      if (
+        wasFlashOn &&
+        !this.state.flashlightOn &&
+        this.state.flashlightBattery <= 0
+      ) {
+        this.sound.playFlashlightClick(false);
+        this.hud.showToast('후레쉬 배터리가 모두 소모되었다!', 2400);
+      }
+      if (this.phase === 'PLAYING' && this.state.flashlightOn) {
+        const lowBatFlicker =
+          this.state.flashlightBattery <= 15 &&
+          Math.sin(this.elapsed * 37) * Math.sin(this.elapsed * 13) > 0.78
+            ? 0.35
+            : 1.0;
+        this.flashlight.intensity = 6.4 * lowBatFlicker;
+      } else {
+        this.flashlight.intensity = 0;
+      }
+
       // Sync first-person bottom-right held item model
       const isMoving =
         Math.hypot(moveInput.forward, moveInput.strafe) > 0.08 &&
@@ -2211,6 +2407,7 @@ export class GameEngine {
       this.activeTarget = this.findTargetedInteractable();
 
       const currentRoom = getRoomAtPosition(this.player.pos);
+      this.syncDynamicShadows();
       const itemAccentMap: Record<string, string> = {
         key1: '#e0ad48',
         key2: '#9ab4cf',
@@ -2220,6 +2417,8 @@ export class GameEngine {
       };
 
       this.hud.update({
+        flashlightOn: this.state.flashlightOn,
+        flashlightBattery: this.state.flashlightBattery,
         day: this.state.day,
         hp: this.state.hp,
         maxHp: MAX_PLAYER_HP,
@@ -2509,6 +2708,60 @@ export class GameEngine {
       this.phase = 'PLAYING';
       this.ending2ImageSrc = createEnding2FallbackDataUrl();
       this.startEnding2();
+      return;
+    }
+
+    if (devScene === 'start_dark') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.player.resetPosition({ x: 0.25, y: FLOOR_2F_Y, z: 6.4 });
+      this.player.yaw = -0.24;
+      this.player.pitch = -0.08;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'start_lit_shadow') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('start_room', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.player.resetPosition({ x: 1.5, y: FLOOR_2F_Y, z: 8.6 });
+      this.player.yaw = 0.72;
+      this.player.pitch = -0.2;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'living_shadow') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('living_room', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = 6.4;
+      this.player.resetPosition({ x: 2.2, y: FLOOR_1F_Y, z: -11.4 });
+      this.player.yaw = 2.52;
+      this.player.pitch = -0.14;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
     }
   }
 

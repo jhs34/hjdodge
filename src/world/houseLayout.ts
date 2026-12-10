@@ -1,10 +1,12 @@
 import type {
+  BatteryPickupDef,
   DoorDef,
   FloorId,
   HidingSpot,
   InteractableTarget,
   RampZone,
   RoomId,
+  RoomLightSwitchDef,
   Vec3,
   WallBox,
   WorldItem,
@@ -32,6 +34,8 @@ export interface FullHouseWorldSpec {
   hidingSpots: HidingSpot[];
   interactables: InteractableTarget[];
   items: WorldItem[];
+  lightSwitches: RoomLightSwitchDef[];
+  batteries: BatteryPickupDef[];
 }
 
 export function getFloorFromY(y: number): { id: FloorId; label: string } {
@@ -462,6 +466,148 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'car_key', label: ITEM_LABELS.car_key, x: 7.5, y: b1 + 1.25, z: -11.82, visible: false, pickedUp: false },
   ];
 
+  const lightSwitches: RoomLightSwitchDef[] = [
+    {
+      id: 'start_room',
+      room: 'start_room',
+      label: '시작 방 전등',
+      switchPos: { x: 1.25, y: f2 + 1.32, z: 2.93 },
+      standPos: { x: 1.25, y: f2, z: 3.65 },
+      lightPos: { x: 0, y: c2 - 0.36, z: 6.8 },
+      facing: '+z',
+      color: 0xffdca8,
+      intensity: 7.2,
+      distance: 14,
+      isStartCue: true,
+    },
+    {
+      id: 'hallway_2f',
+      room: 'hallway_2f',
+      label: '2층 복도 전등',
+      switchPos: { x: 1.35, y: f2 + 1.32, z: 2.67 },
+      standPos: { x: 1.35, y: f2, z: 1.95 },
+      lightPos: { x: 0, y: c2 - 0.36, z: 0.2 },
+      facing: '-z',
+      color: 0xffd9a0,
+      intensity: 7.6,
+      distance: 19,
+    },
+    {
+      id: 'master_bedroom',
+      room: 'master_bedroom',
+      label: '안방 전등',
+      switchPos: { x: -12.13, y: f2 + 1.32, z: 1.25 },
+      standPos: { x: -12.85, y: f2, z: 1.25 },
+      lightPos: { x: -16.0, y: c2 - 0.36, z: -0.5 },
+      facing: '-x',
+      color: 0xffd7a8,
+      intensity: 7.4,
+      distance: 17,
+    },
+    {
+      id: 'bathroom_2f',
+      room: 'bathroom_2f',
+      label: '화장실 전등',
+      switchPos: { x: 7.15, y: f2 + 1.32, z: 2.93 },
+      standPos: { x: 7.2, y: f2, z: 3.65 },
+      lightPos: { x: 8.3, y: c2 - 0.36, z: 7.2 },
+      facing: '+z',
+      color: 0xe85a5a,
+      intensity: 6.4,
+      distance: 14,
+    },
+    {
+      id: 'prison',
+      room: 'prison',
+      label: '감옥 전등',
+      switchPos: { x: 12.13, y: f2 + 1.32, z: 1.25 },
+      standPos: { x: 12.85, y: f2, z: 1.25 },
+      lightPos: { x: 18.0, y: c2 - 0.36, z: 0 },
+      facing: '+x',
+      color: 0xd9cfc2,
+      intensity: 6.8,
+      distance: 18,
+    },
+    {
+      id: 'living_room',
+      room: 'living_room',
+      label: '거실 전등',
+      switchPos: { x: 6.2, y: f1 + 1.32, z: -15.07 },
+      standPos: { x: 6.2, y: f1, z: -14.2 },
+      lightPos: { x: -0.2, y: 4.85, z: -8.8 },
+      facing: '+z',
+      color: 0xffe2b5,
+      intensity: 10.5,
+      distance: 26,
+    },
+    {
+      id: 'kitchen',
+      room: 'kitchen',
+      label: '주방 전등',
+      switchPos: { x: -11.13, y: f1 + 1.32, z: -7.2 },
+      standPos: { x: -11.85, y: f1, z: -7.2 },
+      lightPos: { x: -16.2, y: c1 - 0.36, z: -6.5 },
+      facing: '-x',
+      color: 0xffdca8,
+      intensity: 7.5,
+      distance: 17,
+    },
+    {
+      id: 'granny_bedroom',
+      room: 'granny_bedroom',
+      label: '할머니 침실 전등',
+      switchPos: { x: -4.35, y: f1 + 1.32, z: 2.93 },
+      standPos: { x: -4.35, y: f1, z: 3.65 },
+      lightPos: { x: -5.8, y: c1 - 0.36, z: 7.5 },
+      facing: '+z',
+      color: 0xffcc99,
+      intensity: 6.8,
+      distance: 15,
+    },
+    {
+      id: 'basement_hall',
+      room: 'basement_hall',
+      label: '지하 차고 전등',
+      switchPos: { x: 22.37, y: b1 + 1.32, z: -11.0 },
+      standPos: { x: 21.55, y: b1, z: -11.0 },
+      lightPos: { x: 7.0, y: cb1 - 0.36, z: -5.0 },
+      facing: '-x',
+      color: 0xd0d8c6,
+      intensity: 8.6,
+      distance: 26,
+    },
+    {
+      id: 'knife_room',
+      room: 'knife_room',
+      label: '칼 방 전등',
+      switchPos: { x: -1.55, y: b1 + 1.32, z: 5.53 },
+      standPos: { x: -1.55, y: b1, z: 6.25 },
+      lightPos: { x: -2.8, y: cb1 - 0.36, z: 12.0 },
+      facing: '+z',
+      color: 0xe0cba8,
+      intensity: 7.0,
+      distance: 18,
+    },
+    {
+      id: 'storage_room',
+      room: 'storage_room',
+      label: '창고 전등',
+      switchPos: { x: 14.05, y: b1 + 1.32, z: 5.53 },
+      standPos: { x: 14.05, y: b1, z: 6.25 },
+      lightPos: { x: 12.6, y: cb1 - 0.36, z: 11.5 },
+      facing: '+z',
+      color: 0xe5ce9e,
+      intensity: 7.0,
+      distance: 16,
+    },
+  ];
+
+  const batteries: BatteryPickupDef[] = [
+    { id: 'battery_2f', x: 5.2, y: f2 + 0.9, z: 7.2, collected: false },
+    { id: 'battery_1f', x: -0.75, y: f1, z: -9.8, collected: false },
+    { id: 'battery_b1', x: 14.2, y: b1, z: -2.4, collected: false },
+  ];
+
   const interactables: InteractableTarget[] = [
     // Doors (compact 1.65m range)
     { id: 'interact_start_door', kind: 'door', label: '방문 열기', worldPos: { x: 0, y: f2 + 1.45, z: 2.8 }, radius: 1.75, doorId: 'start_room_door' },
@@ -503,6 +649,28 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'interact_car_ignition', kind: 'car_ignition', label: '자동차 운전석', worldPos: { x: -3.8, y: b1 + 1.1, z: -3.95 }, radius: 1.75, active: true },
     { id: 'interact_car_trunk', kind: 'car_trunk', label: '자동차 트렁크', worldPos: { x: -0.95, y: b1 + 1.0, z: -5.4 }, radius: 1.75, active: true },
 
+    // Toggleable Room & Hallway Light Switches
+    ...lightSwitches.map((sw) => ({
+      id: `interact_switch_${sw.id}`,
+      kind: 'room_light_switch' as const,
+      label: `${sw.label} 켜기`,
+      worldPos: { ...sw.switchPos },
+      radius: 1.7,
+      lightSwitchId: sw.id,
+      active: true,
+    })),
+
+    // Instant 100% Battery Pickups (1 per floor)
+    ...batteries.map((bat) => ({
+      id: `pickup_${bat.id}`,
+      kind: 'battery' as const,
+      label: '배터리 충전 (100%)',
+      worldPos: { x: bat.x, y: bat.y + 0.12, z: bat.z },
+      radius: 1.7,
+      batteryId: bat.id,
+      active: !bat.collected,
+    })),
+
     // Pickups (sync'd dynamically)
     ...items.map((item) => ({
       id: `pickup_${item.id}`,
@@ -522,6 +690,8 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     hidingSpots,
     interactables,
     items,
+    lightSwitches,
+    batteries,
   };
 }
 

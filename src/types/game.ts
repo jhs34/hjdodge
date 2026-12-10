@@ -34,9 +34,24 @@ export type GamePhase =
   | 'ENDING_1'
   | 'ENDING_2';
 
-export type HidingType = 'bed' | 'locker' | 'tub';
+export type HidingType = 'bed' | 'locker' | 'tub' | 'table';
 
 export type NoiseLevel = 'quiet' | 'medium' | 'loud';
+
+export type ShadowQuality = 'off' | 'medium' | 'high';
+
+export type RoomLightId =
+  | 'start_room'
+  | 'hallway_2f'
+  | 'master_bedroom'
+  | 'bathroom_2f'
+  | 'prison'
+  | 'living_room'
+  | 'kitchen'
+  | 'granny_bedroom'
+  | 'basement_hall'
+  | 'knife_room'
+  | 'storage_room';
 
 export interface Vec3 {
   x: number;
@@ -104,6 +119,8 @@ export type InteractableKind =
   | 'kitchen_sink'
   | 'electric_blanket'
   | 'light_switch'
+  | 'room_light_switch'
+  | 'battery'
   | 'crt_tv'
   | 'teddy_bear'
   | 'lockbox'
@@ -121,7 +138,32 @@ export interface InteractableTarget {
   doorId?: string;
   hidingSpotId?: string;
   itemId?: ItemId;
+  lightSwitchId?: RoomLightId;
+  batteryId?: string;
   active?: boolean;
+}
+
+export interface RoomLightSwitchDef {
+  id: RoomLightId;
+  room: RoomId;
+  label: string;
+  switchPos: Vec3;
+  standPos: Vec3;
+  lightPos: Vec3;
+  facing: '+x' | '-x' | '+z' | '-z';
+  color: number;
+  intensity: number;
+  distance: number;
+  isStartCue?: boolean;
+}
+
+export interface BatteryPickupDef {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  collected: boolean;
+  visible?: boolean;
 }
 
 export interface WorldItem {
@@ -139,6 +181,8 @@ export interface PlacedTrap {
   x: number;
   y: number;
   z: number;
+  rotX?: number;
+  rotZ?: number;
   triggered: boolean;
 }
 
@@ -146,6 +190,7 @@ export interface CustomAssetManifest {
   generatedAt?: string;
   images: Record<string, string>;
   audio: Record<string, string>;
+  video?: Record<string, string>;
 }
 
 export interface HudSnapshot {
@@ -160,10 +205,13 @@ export interface HudSnapshot {
   heldItem: ItemId | null;
   heldItemLabel: string | null;
   hasHeldItem: boolean;
+  flashlightOn: boolean;
+  flashlightBattery: number;
   throwCharge: number;
   trapsRemaining: number;
   maxTraps: number;
-  heatTimerSec: number;
+  blanketStatus: 'none' | 'rushing' | 'sleeping' | 'groggy';
+  blanketSec: number;
   grannyTrapSec: number;
   grannyStunSec: number;
   needleCooldownSec: number;

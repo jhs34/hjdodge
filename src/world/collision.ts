@@ -56,6 +56,7 @@ export interface RampSample {
   y: number;
   rampId: string | null;
   creaky: boolean;
+  ramp?: RampZone | null;
 }
 
 export function sampleFloorHeightDetailed(
@@ -75,16 +76,17 @@ export function sampleFloorHeightDetailed(
     const coord = ramp.axis === 'x' ? x : z;
     const span = ramp.endPos - ramp.startPos;
     if (Math.abs(span) < 1e-5) {
-      return { y: ramp.startY, rampId: ramp.id, creaky: Boolean(ramp.creaky) };
+      return { y: ramp.startY, rampId: ramp.id, creaky: Boolean(ramp.creaky), ramp };
     }
     const t = Math.max(0, Math.min(1, (coord - ramp.startPos) / span));
     return {
       y: ramp.startY + (ramp.endY - ramp.startY) * t,
       rampId: ramp.id,
       creaky: Boolean(ramp.creaky),
+      ramp,
     };
   }
-  return { y: currentY, rampId: null, creaky: false };
+  return { y: currentY, rampId: null, creaky: false, ramp: null };
 }
 
 export function sampleFloorHeight(

@@ -11,8 +11,11 @@ import {
 import {
   computeSpatialAudio,
   SoundEngine,
-  type SurfaceType,
 } from '../audio/soundEngine';
+import {
+  isGrannyRunningState,
+  resolveRoomSurface,
+} from '../audio/soundProfiles';
 import { GrannyAI } from '../entities/grannyAI';
 import { GrannyVisual } from '../entities/grannyModel';
 import { HeldItemView } from '../entities/heldItemView';
@@ -51,10 +54,15 @@ import {
   FLOOR_2F_Y,
   FLOOR_B1_Y,
   getRoomAtPosition,
+  GRANDFATHER_CLOCK_POS,
   PLAYER_START_SPAWN,
   type FullHouseWorldSpec,
 } from '../world/houseLayout';
 import { EndingCutsceneController } from './cutscenes';
+import {
+  computeDeathVhsState,
+  DEATH_VIDEO_TOTAL_SEC,
+} from './deathSequenceTiming';
 import { GameState, MAX_PLAYER_HP } from './gameState';
 import {
   loadEndingsProgress,
@@ -65,6 +73,36 @@ import {
 } from './settingsStore';
 
 type DeathSequenceKind = 'pit' | 'drown' | 'spider' | 'hp' | 'granny';
+
+const GRANNY_CAUGHT_DEATH_MESSAGES = [
+  '착한 어린이는 밤에 돌아다니지 않습니다.',
+  '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+  '벌써 갈려고? 밥먹고 가렴',
+  '아직 살아있습니다. 일어나세요.',
+  '할아버지는 어디에 계실까요?',
+  '더 먹으십시오.',
+  '아직 한참 남았습니다.',
+  '콜라를 마신 줄 알았으나 간장이였습니다.',
+  '반찬 투정하면 못 씁니다.',
+  '현관문은 아직 잠겨 있단다.',
+  '방 안에서 조용히 자고 있었으면 좋았을 걸.',
+  '숭늉 한 사발 더 뜨고 가려무나.',
+  '내일 아침까지는 꼭 집에 있어야 해.',
+  '할매 눈은 어둠 속에서도 다 보인단다.',
+  '어디 도망갈 데가 있다고 뛰니?',
+  '손자야, 아직 후식도 안 먹었잖니.',
+] as const;
+
+function pickRandomGrannyDeathMessage(): string {
+  const idx = Math.floor(Math.random() * GRANNY_CAUGHT_DEATH_MESSAGES.length);
+  return GRANNY_CAUGHT_DEATH_MESSAGES[idx] ?? GRANNY_CAUGHT_DEATH_MESSAGES[0];
+}
+
+const FLASHLIGHT_ON_INTENSITY = 11.2;
+const NEAR_LIGHT_BASE_INTENSITY = 0.3;
+const NEAR_LIGHT_BASE_DISTANCE = 4.4;
+const NEAR_LIGHT_FLASH_INTENSITY = 1.15;
+const NEAR_LIGHT_FLASH_DISTANCE = 7.5;
 
 export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
@@ -118,6 +156,9 @@ export class GameEngine {
   private bambooShakeTimer = 0;
   private lastGruntTime = -10;
   private pendingNeedleCooldownOnPickup = false;
+  private readonly onGlobalGestureUnlock = (): void => {
+    this.sound.unlock();
+  };
 
   // Integrated drop / charge-throw state
   private throwHoldActive = false;
@@ -134,9 +175,21 @@ export class GameEngine {
   // Active death sequence animation state
   private deathSeq: {
     kind: DeathSequenceKind;
-    elapsed: number;
-    duration: number;
+    stage: 'EFFECT' | 'VIDEO';
+    stageElapsed: number;
+    effectDuration: number;
+    videoFallbackElapsed: number;
+    lastVideoTime: number;
+    videoStallSec: number;
     cause: string;
+    blackoutMessage: string;
+    startPitch: number;
+    startYaw: number;
+    targetPitch: number;
+    targetYaw: number;
+    spiderDropX: number;
+    spiderDropZ: number;
+    spiderDropY: number;
   } | null = null;
 
   // One-time visual animation targets
@@ -149,8 +202,8 @@ export class GameEngine {
     this.player = new PlayerController(PLAYER_START_SPAWN);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x12100e);
-    this.scene.fog = new THREE.FogExp2(0x12100e, 0.032);
+    this.scene.background = new THREE.Color(0x050407);
+    this.scene.fog = new THREE.FogExp2(0x050407, 0.044);
 
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -163,20 +216,33 @@ export class GameEngine {
     this.camera.rotation.order = 'YXZ';
 
     this.flashlight = new THREE.SpotLight(
-      0xffe6c2,
-      5.2,
-      25,
-      Math.PI / 3.0,
-      0.68,
-      1.05,
+      0xfff0d4,
+      0,
+      32,
+      Math.PI / 2.95,
+      0.52,
+      0.85,
     );
+    this.flashlight.castShadow = true;
+    this.flashlight.shadow.mapSize.set(512, 512);
+    this.flashlight.shadow.radius = 4.2;
+    this.flashlight.shadow.bias = -0.0005;
+    this.flashlight.shadow.normalBias = 0.025;
+    this.flashlight.shadow.camera.near = 0.18;
+    this.flashlight.shadow.camera.far = 32;
+    this.flashlight.shadow.camera.fov = 72;
     this.flashTarget = new THREE.Object3D();
     this.flashTarget.position.set(0, 0, -4);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashTarget);
     this.flashlight.target = this.flashTarget;
 
-    this.nearLight = new THREE.PointLight(0xead6b6, 1.1, 8.0, 1.3);
+    this.nearLight = new THREE.PointLight(
+      0xd9c7a8,
+      NEAR_LIGHT_BASE_INTENSITY,
+      NEAR_LIGHT_BASE_DISTANCE,
+      1.55,
+    );
     this.camera.add(this.nearLight);
     this.scene.add(this.camera);
 
@@ -196,8 +262,10 @@ export class GameEngine {
         : Math.min(window.devicePixelRatio || 1, 1.5),
     );
     this.renderer.setSize(width, height);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.52;
+    this.renderer.toneMappingExposure = 1.24;
 
     const maxAnisotropy = this.isSoftwareRenderer
       ? 1
@@ -207,8 +275,11 @@ export class GameEngine {
       this.scene,
       this.world.doors,
       this.world.items,
+      this.world.lightSwitches,
+      this.world.batteries,
       maxAnisotropy,
     );
+    this.builtScene.setRoomLightState('living_room', true);
     this.builtScene.applyRunClues(
       this.state.prisonPassword,
       this.state.clueSinkIndex,
@@ -224,6 +295,7 @@ export class GameEngine {
     this.teacherPark.setVisible(false);
 
     this.hud = new HudController({
+      onFlashlightClick: () => this.handleToggleFlashlight(),
       onStartGame: () => this.startNewRun(),
       onRestartGame: () => this.startNewRun(),
       onInteractClick: () => this.handleInteract(),
@@ -236,10 +308,16 @@ export class GameEngine {
       onDropHoldStart: () => this.handleDropHoldStart(),
       onDropHoldEnd: () => this.handleDropHoldEnd(),
       onUseItemClick: () => this.handleUseNeedle(),
-      onMenuOpen: () => this.pauseForModal(),
+      onMenuOpen: () => {
+        this.pauseForModal();
+        this.sound.setGameplayPaused(true);
+        this.sound.setMenuMusicActive(true);
+      },
       onDialogClose: () => {
         this.sound.playUiTap();
         if (this.phase === 'PLAYING' || this.phase === 'HIDING') {
+          this.sound.setMenuMusicActive(false);
+          this.sound.setGameplayPaused(false);
           this.input.setEnabled(true);
         }
       },
@@ -300,6 +378,7 @@ export class GameEngine {
         onDropHoldEnd: () => this.handleDropHoldEnd(),
         onQuickThrow: () => this.launchHeldItemThrow(0.8),
         onUseItem: () => this.handleUseNeedle(),
+        onFlashlightToggle: () => this.handleToggleFlashlight(),
         onUserGesture: () => this.sound.unlock(),
         onPauseToggle: () => this.handlePauseToggle(),
       },
@@ -334,11 +413,25 @@ export class GameEngine {
       }
     });
 
+    window.addEventListener('pointerdown', this.onGlobalGestureUnlock, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener('keydown', this.onGlobalGestureUnlock, {
+      passive: true,
+      capture: true,
+    });
     this.syncCameraToPlayer();
+    this.hud.setDeathVideoSrc(
+      resolveAssetUrl('assets/custom/video/death_blackout.mp4'),
+    );
     void this.initCustomMedia();
     this.hud.showTitle(loadEndingsProgress());
     if (import.meta.env.DEV) {
       this.applyDevSceneFromUrl();
+    }
+    if (this.phase === 'TITLE') {
+      this.sound.setMenuMusicActive(true);
     }
     this.lastTime = performance.now();
     this.loop(this.lastTime);
@@ -348,8 +441,56 @@ export class GameEngine {
     this.settings = saveSettings(next);
     this.sound.setMuted(this.settings.muted);
     this.sound.setMasterVolume(this.settings.volume);
+    this.hud.setDeathVideoAudio(this.settings.volume, this.settings.muted);
     this.input.setSensitivityMultiplier(this.settings.sensitivity);
+    this.applyShadowQuality(this.settings.shadowQuality);
     this.hud.syncSettings(this.settings);
+  }
+
+  private applyShadowQuality(quality: GameSettings['shadowQuality']): void {
+    const enabled = quality !== 'off';
+    this.renderer.shadowMap.enabled = enabled;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.flashlight.castShadow = enabled;
+    const targetSize = this.isSoftwareRenderer
+      ? 256
+      : quality === 'high'
+        ? 1024
+        : 512;
+    this.flashlight.shadow.radius = quality === 'high' ? 5.0 : 4.2;
+    if (this.flashlight.shadow.mapSize.x !== targetSize) {
+      this.flashlight.shadow.mapSize.set(targetSize, targetSize);
+      if (this.flashlight.shadow.map) {
+        this.flashlight.shadow.map.dispose();
+        this.flashlight.shadow.map = null;
+      }
+    }
+    this.syncDynamicShadows();
+  }
+
+  private syncDynamicShadows(): void {
+    const q = this.settings.shadowQuality;
+    const playerRoom = getRoomAtPosition(this.player.pos);
+    if (q === 'off') {
+      this.builtScene.updateDynamicLightShadows(
+        this.player.pos,
+        playerRoom,
+        0,
+        256,
+        2.0,
+      );
+      return;
+    }
+    const maxRoomLights = q === 'high' ? 2 : 1;
+    const mapSize = this.isSoftwareRenderer ? 256 : q === 'high' ? 512 : 384;
+    const blurRadius = q === 'high' ? 5.2 : 4.2;
+    this.builtScene.updateDynamicLightShadows(
+      this.player.pos,
+      playerRoom,
+      maxRoomLights,
+      mapSize,
+      blurRadius,
+    );
   }
 
   private pauseForModal(): void {
@@ -370,6 +511,9 @@ export class GameEngine {
   private handleVisibilityChange(): void {
     if (document.hidden) {
       this.sound.setPaused(true);
+      if (this.phase === 'DYING' && this.deathSeq?.stage === 'VIDEO') {
+        this.hud.setDeathVideoPaused(true);
+      }
       this.lastTime = performance.now();
       if (
         (this.phase === 'PLAYING' || this.phase === 'HIDING') &&
@@ -379,6 +523,9 @@ export class GameEngine {
       }
     } else {
       this.sound.setPaused(false);
+      if (this.phase === 'DYING' && this.deathSeq?.stage === 'VIDEO') {
+        this.hud.setDeathVideoPaused(false);
+      }
       this.lastTime = performance.now();
       if (this.phase === 'PLAYING' || this.phase === 'HIDING') {
         void this.requestWakeLock();
@@ -410,14 +557,17 @@ export class GameEngine {
     }
     this.phase = 'TITLE';
     this.deathSeq = null;
+    this.hud.hideDeathBlackout();
     this.teacherKnockback = null;
     this.throwHoldActive = false;
     this.throwHoldElapsed = 0;
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setGameplayPaused(false);
+    this.sound.setMenuMusicActive(true);
     this.builtScene.tvStatic.setActive(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
     this.heldItemView.setHeldItem(null);
     this.cutscene.reset();
     this.builtScene.setCutsceneFloorMode('NONE');
@@ -425,6 +575,11 @@ export class GameEngine {
     this.grannyVisual.root.visible = false;
     this.knifeGauntlet.setVisible(false);
     this.teacherPark.setVisible(false);
+    this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+    this.builtScene.resetAllRoomLightsOff();
+    this.builtScene.setRoomLightState('living_room', true);
     this.player.resetPosition(PLAYER_START_SPAWN);
     this.syncCameraToPlayer();
     this.releaseWakeLock();
@@ -453,6 +608,7 @@ export class GameEngine {
     this.ending2ImageSrc = createEnding2FallbackDataUrl();
 
     const manifest = await loadCustomAssetManifest();
+    this.sound.preloadAudioManifest(manifest.audio, import.meta.env.BASE_URL);
     const tvRel = manifest.images.tv_static_photo;
     if (tvRel) {
       const img = new Image();
@@ -497,6 +653,9 @@ export class GameEngine {
         resolveAssetUrl(manifest.audio.granny_footstep),
       );
     }
+    if (manifest.video?.death_blackout) {
+      this.hud.setDeathVideoSrc(resolveAssetUrl(manifest.video.death_blackout));
+    }
   }
 
   private computeVerticalFov(width: number, height: number): number {
@@ -530,7 +689,12 @@ export class GameEngine {
 
   private startNewRun(): void {
     this.sound.unlock();
+    this.hud.unlockDeathVideo();
     this.sound.playUiTap();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
 
     this.clearTrapMeshes();
     this.builtScene.dispose();
@@ -543,8 +707,14 @@ export class GameEngine {
       this.scene,
       this.world.doors,
       this.world.items,
+      this.world.lightSwitches,
+      this.world.batteries,
       maxAniso,
     );
+    this.builtScene.resetAllRoomLightsOff();
+    this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
     this.builtScene.applyRunClues(
       this.state.prisonPassword,
       this.state.clueSinkIndex,
@@ -627,9 +797,25 @@ export class GameEngine {
 
   private beginDayIntro(subtitle: string): void {
     this.phase = 'DAY_INTRO';
+    this.state.flashlightOn = false;
+    this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+    for (const sw of this.world.lightSwitches) {
+      const interact = this.world.interactables.find(
+        (t) => t.lightSwitchId === sw.id,
+      );
+      if (interact) {
+        interact.label = `${sw.label} 켜기`;
+      }
+    }
+    this.builtScene.resetAllRoomLightsOff();
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
     this.builtScene.tvStatic.setActive(false);
     this.recoverLostItemsTo(this.lastSafePos);
     this.needleProjectile.clear();
@@ -638,7 +824,10 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.teacherKnockback = null;
     this.teacherGraceTimer = 0;
+    this.deathSeq = null;
     this.hud.showJumpscare(false);
+    this.hud.hideDeathBlackout();
+    this.syncBatteriesVisuals();
     this.builtScene.carHeadlightBeam.visible = false;
 
     // Clear all placed traps on death/new day and refill 2/2
@@ -713,7 +902,7 @@ export class GameEngine {
     }
     this.dayIntroTimer = window.setTimeout(() => {
       this.finishDayIntro();
-    }, 1500);
+    }, this.state.day === 1 ? 1500 : 2000);
   }
 
   private finishDayIntro(): void {
@@ -751,6 +940,23 @@ export class GameEngine {
     }
   }
 
+  private syncBatteriesVisuals(): void {
+    for (const bat of this.world.batteries) {
+      const visible = bat.visible !== false && !bat.collected;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.position.set(bat.x, bat.y, bat.z);
+        mesh.visible = visible;
+      }
+      const interact = this.world.interactables.find(
+        (t) => t.id === `pickup_${bat.id}`,
+      );
+      if (interact) {
+        interact.active = visible;
+      }
+    }
+  }
+
   private getSafeDropPosition(): Vec3 {
     const forwardX = -Math.sin(this.player.yaw);
     const forwardZ = -Math.cos(this.player.yaw);
@@ -768,8 +974,8 @@ export class GameEngine {
 
   private getNavOptions() {
     return {
-      blockGrannyBedroom: this.state.isGrannyRoomHeated(),
       allowPrisonBridge: this.state.prisonBridgeLocked,
+      walls: this.world.walls,
     };
   }
 
@@ -910,7 +1116,7 @@ export class GameEngine {
     if (this.phase !== 'PLAYING' || this.hud.isModalOpen()) return;
     this.sound.unlock();
 
-    const trap = this.player.placeTrap(this.world.walls);
+    const trap = this.player.placeTrap(this.world.walls, this.world.ramps);
     if (!trap) {
       this.hud.showToast('더 이상 덫이 없다.', 1800);
       return;
@@ -918,6 +1124,7 @@ export class GameEngine {
 
     const mesh = createBearTrapMesh(this.builtScene.textures);
     mesh.position.set(trap.x, trap.y, trap.z);
+    mesh.rotation.set(trap.rotX ?? 0, 0, trap.rotZ ?? 0);
     mesh.userData.trapId = trap.id;
     this.trapMeshes.push(mesh);
     this.builtScene.trapsGroup.add(mesh);
@@ -934,7 +1141,16 @@ export class GameEngine {
     this.sound.playThermostatConfirm(res === 'ACTIVATED');
 
     if (res === 'ACTIVATED') {
-      this.hud.showToast('69°C 설정 — 45초간 할머니 접근 차단', 3200);
+      if (this.granny.state === 'DORMANT') {
+        this.granny.wakeUp(this.player.pos, this.getNavOptions());
+      }
+      this.granny.triggerBlanketSleepRush(this.getNavOptions());
+      this.hud.showToast(
+        '69°C 설정! 할머니가 침대로 뛰어간다! (1회용 회로 소손)',
+        3200,
+      );
+    } else if (res === 'BURNED_OUT') {
+      this.hud.showToast('전기장판 회로가 타버려 더 이상 작동하지 않는다.', 2400);
     } else if (res === 'OVERHEAT') {
       this.hud.showToast(`${tempC}°C 과열로 차단되었다.`, 2400);
     } else {
@@ -953,12 +1169,55 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.teacherKnockback = null;
     this.input.setEnabled(false);
-    this.deathSeq = { kind, elapsed: 0, duration, cause };
+
+    let spiderDropX = 3.2;
+    let spiderDropZ = 7.4;
+    const spiderDropY = Math.max(FLOOR_1F_Y + 0.9, this.camera.position.y - 0.12);
+    let targetPitch = this.camera.rotation.x;
+    let targetYaw = this.camera.rotation.y;
+
+    if (kind === 'spider') {
+      const fwdX = -Math.sin(this.camera.rotation.y);
+      const fwdZ = -Math.cos(this.camera.rotation.y);
+      const idealX = this.camera.position.x + fwdX * 0.72;
+      const idealZ = this.camera.position.z + fwdZ * 0.72;
+      spiderDropX = Math.max(0.15, Math.min(6.45, idealX));
+      spiderDropZ = Math.max(3.35, Math.min(11.65, idealZ));
+
+      const dx = spiderDropX - this.camera.position.x;
+      const dy = spiderDropY - this.camera.position.y;
+      const dz = spiderDropZ - this.camera.position.z;
+      const hDist = Math.max(0.2, Math.hypot(dx, dz));
+      targetYaw = Math.atan2(-dx, -dz);
+      targetPitch = Math.max(-0.45, Math.min(1.05, Math.atan2(dy, hDist)));
+    }
+
+    const blackoutMessage = pickRandomGrannyDeathMessage();
+
+    this.deathSeq = {
+      kind,
+      stage: 'EFFECT',
+      stageElapsed: 0,
+      effectDuration: kind === 'granny' ? 0.4 : duration,
+      videoFallbackElapsed: 0,
+      lastVideoTime: 0,
+      videoStallSec: 0,
+      cause,
+      blackoutMessage,
+      startPitch: this.camera.rotation.x,
+      startYaw: this.camera.rotation.y,
+      targetPitch,
+      targetYaw,
+      spiderDropX,
+      spiderDropZ,
+      spiderDropY,
+    };
   }
 
   private completeDeathSequence(cause: string): void {
     this.deathSeq = null;
     this.hud.showJumpscare(false);
+    this.hud.hideDeathBlackout();
     this.recoverLostItemsTo(this.lastSafePos);
     const outcome = this.state.advanceDayOrGameOver(
       cause,
@@ -1005,7 +1264,11 @@ export class GameEngine {
         this.player.yaw,
         16,
       );
-      this.sound.playDoorCreak(true, spatial.pan);
+      this.sound.playDoorCreak(
+        true,
+        spatial.pan,
+        doorVis.def.id === 'prison_door',
+      );
     }
   }
 
@@ -1014,10 +1277,18 @@ export class GameEngine {
     this.sound.unlock();
 
     if (this.phase === 'HIDING') {
+      const prevHideType = this.player.hidingSpot?.type;
       this.player.exitHiding();
       this.granny.notifyPlayerExitedHide();
       this.phase = 'PLAYING';
-      this.sound.playHide(false);
+      this.sound.playHide(
+        false,
+        prevHideType === 'locker'
+          ? 'closet'
+          : prevHideType === 'table'
+            ? 'table'
+            : 'bed',
+      );
       this.hud.showToast('은신처에서 나왔다.', 1600);
       return;
     }
@@ -1063,7 +1334,11 @@ export class GameEngine {
         this.player.yaw,
         16,
       );
-      this.sound.playDoorCreak(doorVis.def.isOpen, spatial.pan);
+      this.sound.playDoorCreak(
+        doorVis.def.isOpen,
+        spatial.pan,
+        target.doorId === 'prison_door',
+      );
       return;
     }
 
@@ -1107,15 +1382,26 @@ export class GameEngine {
       this.throwHoldActive = false;
       this.throwHoldElapsed = 0;
       this.phase = 'HIDING';
-      this.sound.playHide(true);
+      this.sound.playHide(
+        true,
+        spot.type === 'locker'
+          ? 'closet'
+          : spot.type === 'table'
+            ? 'table'
+            : 'bed',
+      );
       this.hud.showToast(
         spotted
           ? '들킨 채로 숨었다!'
           : spot.type === 'bed'
             ? '침대 아래에 숨었다.'
-            : spot.type === 'tub'
-              ? '욕조 안에 몸을 숙였다.'
-              : '문 틈 사이로 밖을 살핀다.',
+            : spot.type === 'table'
+              ? spot.id === 'empty_table'
+                ? '낡은 테이블 아래에 숨었다.'
+                : '식탁 아래에 숨었다.'
+              : spot.type === 'tub'
+                ? '욕조 안에 몸을 숙였다.'
+                : '문 틈 사이로 밖을 살핀다.',
         2400,
       );
       return;
@@ -1135,13 +1421,13 @@ export class GameEngine {
       this.state.dresserOpened = true;
       this.dresserTargetZ = 0.34;
       target.active = false;
-      const key1 = this.world.items.find((i) => i.id === 'key1');
-      if (key1) {
-        key1.visible = true;
-        this.syncWorldItemsVisuals();
+      const bat2f = this.world.batteries.find((b) => b.id === 'battery_2f');
+      if (bat2f) {
+        bat2f.visible = true;
+        this.syncBatteriesVisuals();
       }
       this.sound.playDoorCreak(true);
-      this.hud.showToast('[열쇠 1]을 발견했다!', 2600);
+      this.hud.showToast('서랍에서 [배터리]를 발견했다!', 2600);
       return;
     }
 
@@ -1151,7 +1437,13 @@ export class GameEngine {
         return;
       }
       this.pauseForModal();
-      this.keypad.open();
+      this.hud.deferModalOpen(() => {
+        const dlg = document.getElementById('keypad-dialog');
+        if (dlg instanceof HTMLDialogElement) {
+          this.hud.guardDialogLightDismiss(dlg);
+        }
+        this.keypad.open();
+      });
       return;
     }
 
@@ -1161,14 +1453,14 @@ export class GameEngine {
       target.active = false;
       this.builtScene.vaseIntact.visible = false;
       this.builtScene.vaseShards.visible = true;
-      const needle = this.world.items.find((i) => i.id === 'needle');
-      if (needle) {
-        needle.visible = true;
+      const key1 = this.world.items.find((i) => i.id === 'key1');
+      if (key1) {
+        key1.visible = true;
         this.syncWorldItemsVisuals();
       }
       this.sound.playVaseShatter();
       this.alertGrannyNoise(target.worldPos, 20.0);
-      this.hud.showToast('꽃병이 깨지며 [바늘]이 나왔다!', 2800);
+      this.hud.showToast('꽃병이 깨지며 [열쇠 1]이 나왔다!', 2800);
       return;
     }
 
@@ -1188,7 +1480,7 @@ export class GameEngine {
         this.state.startNeedleRecoveryCooldown();
         this.heldItemView.setHeldItem('needle');
         this.syncWorldItemsVisuals();
-        this.sound.playItemPickup();
+        this.sound.playNeedleReload();
         this.hud.showToast('바늘 회수! (재사용 대기 1분 30초)', 3000);
       }
       return;
@@ -1227,8 +1519,19 @@ export class GameEngine {
     }
 
     if (target.kind === 'electric_blanket') {
+      if (this.state.electricBlanketUsed) {
+        this.sound.playUiTap();
+        this.hud.showToast('전기장판 회로가 타버려 더 이상 작동하지 않는다.', 2400);
+        return;
+      }
       this.pauseForModal();
-      this.thermostat.open();
+      this.hud.deferModalOpen(() => {
+        const dlg = document.getElementById('thermostat-dialog');
+        if (dlg instanceof HTMLDialogElement) {
+          this.hud.guardDialogLightDismiss(dlg);
+        }
+        this.thermostat.open();
+      });
       return;
     }
 
@@ -1245,6 +1548,45 @@ export class GameEngine {
         1.45,
         '공실 불을 켰다가 떨어진 거미에 당했다.',
       );
+      return;
+    }
+
+    if (target.kind === 'room_light_switch' && target.lightSwitchId) {
+      const rig = this.builtScene.roomLights.get(target.lightSwitchId);
+      if (!rig) return;
+      const nextOn = !rig.isOn;
+      this.builtScene.setRoomLightState(rig.def.id, nextOn);
+      target.label = nextOn ? `${rig.def.label} 끄기` : `${rig.def.label} 켜기`;
+      const spatial = computeSpatialAudio(
+        rig.def.switchPos,
+        this.player.pos,
+        this.player.yaw,
+        14,
+      );
+      this.sound.playSwitchClick(nextOn, spatial.gain, spatial.pan);
+      this.hud.showToast(
+        nextOn ? `${rig.def.label} 불을 켰다.` : `${rig.def.label} 불을 껐다.`,
+        1600,
+      );
+      return;
+    }
+
+    if (target.kind === 'battery' && target.batteryId) {
+      const bat = this.world.batteries.find((b) => b.id === target.batteryId);
+      if (!bat || bat.collected) return;
+      if (!this.state.rechargeFlashlight()) {
+        this.sound.playUiTap();
+        this.hud.showToast('후레쉬 배터리가 이미 가득 차 있다.', 1800);
+        return;
+      }
+      bat.collected = true;
+      target.active = false;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.visible = false;
+      }
+      this.sound.playItemPickup();
+      this.hud.showToast('배터리 획득! 후레쉬 100% 충전', 2400);
       return;
     }
 
@@ -1289,13 +1631,13 @@ export class GameEngine {
         teddyWall.minX = -2.35;
         teddyWall.maxX = -1.15;
       }
-      const key2 = this.world.items.find((i) => i.id === 'key2');
-      if (key2) {
-        key2.visible = true;
+      const needle = this.world.items.find((i) => i.id === 'needle');
+      if (needle) {
+        needle.visible = true;
         this.syncWorldItemsVisuals();
       }
       this.sound.playTeddySlide();
-      this.hud.showToast('[열쇠 2]를 발견했다!', 2600);
+      this.hud.showToast('[바늘]을 발견했다!', 2600);
       return;
     }
 
@@ -1394,6 +1736,11 @@ export class GameEngine {
         if (this.teacherPark.isPlayerInsideStorage(dropPos)) {
           this.madeLoudNoiseInStorage = true;
         }
+        if (target.itemId === 'needle') {
+          this.sound.playNeedleReload();
+        }
+      } else if (target.itemId === 'needle') {
+        this.sound.playNeedleReload();
       } else {
         this.sound.playItemPickup();
       }
@@ -1405,6 +1752,23 @@ export class GameEngine {
       }
       this.syncWorldItemsVisuals();
     }
+  }
+
+  private handleToggleFlashlight(): void {
+    if (
+      (this.phase !== 'PLAYING' && this.phase !== 'HIDING') ||
+      this.hud.isModalOpen()
+    ) {
+      return;
+    }
+    this.sound.unlock();
+    if (!this.state.flashlightOn && this.state.flashlightBattery <= 0) {
+      this.sound.playUiTap();
+      this.hud.showToast('배터리가 모두 소모되었다!', 1800);
+      return;
+    }
+    this.state.toggleFlashlight();
+    this.sound.playFlashlightClick(this.state.flashlightOn);
   }
 
   private findTargetedInteractable(): InteractableTarget | null {
@@ -1437,9 +1801,11 @@ export class GameEngine {
 
       const dot =
         (dx * lookDir.x + dy * lookDir.y + dz * lookDir.z) / dist;
-      const isBedHide =
-        item.kind === 'hide' && Boolean(item.hidingSpotId?.includes('bed'));
-      let minDot = isBedHide
+      const isLowHide =
+        item.kind === 'hide' &&
+        (Boolean(item.hidingSpotId?.includes('bed')) ||
+          Boolean(item.hidingSpotId?.includes('table')));
+      let minDot = isLowHide
         ? dist < 1.6
           ? 0.42
           : 0.62
@@ -1453,6 +1819,8 @@ export class GameEngine {
       if (item.kind === 'dresser') {
         if (lookDir.y >= -0.08) continue;
         minDot = Math.max(minDot, 0.8);
+      } else if (item.kind === 'kitchen_knife') {
+        minDot = Math.max(minDot, 0.88);
       }
       if (dot < minDot) continue;
 
@@ -1584,47 +1952,125 @@ export class GameEngine {
       }
     }
 
-    if (this.state.isGrannyRoomHeated()) {
+    for (const bat of this.world.batteries) {
+      if (bat.collected || bat.visible === false) continue;
+      const mesh = this.builtScene.batteryMeshes.get(bat.id);
+      if (mesh) {
+        mesh.position.y = bat.y + Math.sin(this.elapsed * 2.5 + 1.2) * 0.035;
+        mesh.rotation.y = this.elapsed * 1.2;
+      }
+    }
+
+    if (
+      this.granny.state === 'RUSH_TO_BED' ||
+      this.granny.state === 'SLEEPING'
+    ) {
       this.builtScene.blanketHeatLight.intensity =
         1.8 + Math.sin(this.elapsed * 4) * 0.3;
       this.builtScene.blanketMat.emissive.setHex(0x8c2808);
       this.builtScene.blanketMat.emissiveIntensity = 0.65;
     } else {
-      this.builtScene.blanketHeatLight.intensity = 0.75;
+      this.builtScene.blanketHeatLight.intensity = 0;
       this.builtScene.blanketMat.emissive.setHex(0x000000);
     }
   }
 
   private updateDeathSequence(dt: number): void {
-    if (!this.deathSeq) return;
-    this.deathSeq.elapsed += dt;
-    const t = Math.min(1, this.deathSeq.elapsed / this.deathSeq.duration);
+    const seq = this.deathSeq;
+    if (!seq) return;
+    seq.stageElapsed += dt;
 
-    if (this.deathSeq.kind === 'pit') {
-      this.builtScene.prisonPlanks.rotation.x = t * 0.85;
-      this.builtScene.prisonPlanks.position.y = FLOOR_2F_Y - 0.04 - t * 2.6;
-      this.camera.position.y = FLOOR_2F_Y + 1.62 - t * 3.1;
-      this.camera.rotation.x = -0.35 - t * 0.6;
-    } else if (this.deathSeq.kind === 'drown') {
-      const deadlyTubZ = this.state.safeTubIndex === 0 ? 9.3 : 5.5;
-      this.camera.position.set(10.75, FLOOR_2F_Y + 0.55 - t * 0.25, deadlyTubZ);
-      this.camera.rotation.x = 0.28;
-      this.builtScene.bathWater.position.y = FLOOR_2F_Y + 0.14 + t * 0.52;
-    } else if (this.deathSeq.kind === 'spider') {
-      const targetY = this.camera.position.y - 0.1;
-      const startY = 3.25;
-      this.builtScene.spiderRig.position.set(
-        this.camera.position.x,
-        startY + (targetY - startY) * Math.min(1, t * 1.4),
-        this.camera.position.z - 0.6,
-      );
-      this.camera.rotation.x = 0.2 + Math.sin(t * 25) * 0.06;
-    } else if (this.deathSeq.kind !== 'granny') {
-      this.camera.rotation.x = -0.45 * t;
+    if (seq.stage === 'EFFECT') {
+      const t = Math.min(1, seq.stageElapsed / Math.max(0.01, seq.effectDuration));
+
+      if (seq.kind === 'pit') {
+        this.builtScene.prisonPlanks.rotation.x = t * 0.85;
+        this.builtScene.prisonPlanks.position.y = FLOOR_2F_Y - 0.04 - t * 2.6;
+        this.camera.position.y = FLOOR_2F_Y + 1.62 - t * 3.1;
+        this.camera.rotation.x = -0.35 - t * 0.6;
+      } else if (seq.kind === 'drown') {
+        const deadlyTubZ = this.state.safeTubIndex === 0 ? 9.3 : 5.5;
+        this.camera.position.set(10.75, FLOOR_2F_Y + 0.55 - t * 0.25, deadlyTubZ);
+        this.camera.rotation.x = 0.28;
+        this.builtScene.bathWater.position.y = FLOOR_2F_Y + 0.14 + t * 0.52;
+      } else if (seq.kind === 'spider') {
+        const s = Math.min(1, t / 0.72);
+        const ease = 1 - Math.pow(1 - s, 3);
+        const sx = 3.2 + (seq.spiderDropX - 3.2) * ease;
+        const sy = 3.25 + (seq.spiderDropY - 3.25) * ease;
+        const sz = 7.4 + (seq.spiderDropZ - 7.4) * ease;
+        this.builtScene.spiderRig.position.set(sx, sy, sz);
+
+        const curDx = sx - this.camera.position.x;
+        const curDy = sy - this.camera.position.y;
+        const curDz = sz - this.camera.position.z;
+        const curHDist = Math.max(0.25, Math.hypot(curDx, curDz));
+        const goalYaw = Math.atan2(-curDx, -curDz);
+        const goalPitch = Math.max(
+          -0.55,
+          Math.min(1.05, Math.atan2(curDy, curHDist)),
+        );
+        let yawDiff = goalYaw - seq.startYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        this.camera.rotation.y = seq.startYaw + yawDiff * ease;
+        const shake = t > 0.72 ? Math.sin((t - 0.72) * 48) * 0.055 : 0;
+        this.camera.rotation.x =
+          seq.startPitch + (goalPitch - seq.startPitch) * ease + shake;
+      } else if (seq.kind !== 'granny') {
+        this.camera.rotation.x =
+          seq.startPitch + (-0.45 - seq.startPitch) * t;
+      }
+
+      if (seq.stageElapsed >= seq.effectDuration) {
+        seq.stage = 'VIDEO';
+        seq.stageElapsed = 0;
+        seq.videoFallbackElapsed = 0;
+        seq.lastVideoTime = 0;
+        seq.videoStallSec = 0;
+        this.sound.stopGameplayLoops();
+        this.hud.showJumpscare(false);
+        this.hud.startDeathBlackoutVideo(
+          this.settings.volume,
+          this.settings.muted,
+        );
+      }
+      return;
     }
 
-    if (this.deathSeq.elapsed >= this.deathSeq.duration) {
-      this.completeDeathSequence(this.deathSeq.cause);
+    const status = this.hud.getDeathVideoStatus();
+    seq.videoFallbackElapsed += dt;
+
+    let playbackTime = seq.videoFallbackElapsed;
+    if (!status.errored && status.readyState >= 2 && !status.paused) {
+      if (status.currentTime > seq.lastVideoTime + 0.001) {
+        seq.lastVideoTime = status.currentTime;
+        seq.videoStallSec = 0;
+      } else {
+        seq.videoStallSec += dt;
+      }
+      playbackTime =
+        seq.videoStallSec < 1.5
+          ? status.currentTime
+          : Math.max(status.currentTime, seq.videoFallbackElapsed);
+    } else if (!status.errored && seq.videoFallbackElapsed <= 1.2) {
+      playbackTime = status.currentTime;
+    }
+
+    const vhs = computeDeathVhsState(playbackTime);
+    this.hud.updateDeathBlackoutText(vhs.showText ? seq.blackoutMessage : null, {
+      enteringGlitch: vhs.enteringGlitch,
+      trackingGlitch: vhs.trackingGlitch,
+      burnProgress: vhs.burnProgress,
+    });
+
+    if (
+      status.ended ||
+      (status.errored && vhs.shouldComplete) ||
+      playbackTime >= DEATH_VIDEO_TOTAL_SEC + 0.15 ||
+      seq.videoFallbackElapsed >= DEATH_VIDEO_TOTAL_SEC + 2.5
+    ) {
+      this.completeDeathSequence(seq.cause);
     }
   }
 
@@ -1745,24 +2191,26 @@ export class GameEngine {
     this.lastTime = now;
     this.elapsed += dt;
 
-    const upperRoomWeight = Math.max(
-      0,
-      Math.min(1, (this.player.pos.y - 1.5) / 1.8),
-    );
-    const hallFlicker =
-      Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
-        ? 2.1
-        : 2.9;
-    this.builtScene.hallLampLight.intensity =
-      hallFlicker * (0.38 + 0.62 * upperRoomWeight);
-    const bathFlicker =
-      Math.sin(this.elapsed * 23) > 0.88 ? 1.9 : 2.5;
-    this.builtScene.bathLight.intensity = bathFlicker * upperRoomWeight;
+    const hallRig = this.builtScene.roomLights.get('hallway_2f');
+    if (hallRig && hallRig.isOn && hallRig.light.visible) {
+      const hallFlicker =
+        Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
+          ? 0.78
+          : 1.0;
+      hallRig.light.intensity = hallRig.def.intensity * hallFlicker;
+    }
+    const bathRig = this.builtScene.roomLights.get('bathroom_2f');
+    if (bathRig && bathRig.isOn && bathRig.light.visible) {
+      const bathFlicker = Math.sin(this.elapsed * 23) > 0.88 ? 0.76 : 1.0;
+      bathRig.light.intensity = bathRig.def.intensity * bathFlicker;
+    }
 
     this.updateDoorsAndProps(dt);
     this.updateLivingRoomTv(dt);
     if (!this.hud.isOpaqueScreenVisible() && !this.hud.isModalOpen()) {
       this.builtScene.updateAmbientDust(dt);
+      this.builtScene.clockPendulumPivot.rotation.z =
+        Math.sin(this.elapsed * Math.PI) * 0.14;
     }
 
     if (this.phase === 'DYING') {
@@ -1817,9 +2265,15 @@ export class GameEngine {
       if (this.teacherGraceTimer > 0) {
         this.teacherGraceTimer = Math.max(0, this.teacherGraceTimer - dt);
       }
-      const heatJustExpired = this.state.tickTimers(dt);
-      if (heatJustExpired) {
-        this.hud.showToast('전기장판이 식었다! (69°C 재설정 필요)', 2600);
+      const prevNeedleCooldown = this.state.needleCooldownSec;
+      this.state.tickTimers(dt);
+      if (
+        prevNeedleCooldown > 0 &&
+        this.state.needleCooldownSec <= 0 &&
+        this.state.heldItem === 'needle'
+      ) {
+        this.sound.playNeedleReload();
+        this.hud.showToast('바늘 재장전 완료!', 2000);
       }
 
       if (this.throwHoldActive) {
@@ -1881,7 +2335,7 @@ export class GameEngine {
         this.beginDeathSequence(
           'pit',
           1.35,
-          '비밀번호를 입력하지 않아 감옥 앞 부서진 나무 바닥으로 떨어졌다.',
+          '감옥 앞 부서진 나무 바닥으로 떨어졌다.',
         );
         this.renderIfReady(dt);
         return;
@@ -1892,16 +2346,7 @@ export class GameEngine {
           this.sound.playWoodCreak();
           this.alertGrannyNoise(this.player.pos, 14.5);
         } else {
-          const stepRoom = getRoomAtPosition(this.player.pos);
-          const surface: SurfaceType =
-            stepRoom === 'bathroom_2f' || stepRoom === 'kitchen'
-              ? 'tile'
-              : stepRoom === 'prison' ||
-                  stepRoom === 'basement_hall' ||
-                  stepRoom === 'knife_room' ||
-                  stepRoom === 'storage_room'
-                ? 'concrete'
-                : 'wood';
+          const surface = resolveRoomSurface(getRoomAtPosition(this.player.pos));
           this.sound.playFootstep(events.fastStep, surface);
           this.alertGrannyNoise(this.player.pos, events.fastStep ? 16.0 : 6.0);
         }
@@ -2062,20 +2507,49 @@ export class GameEngine {
         dt,
         this.world.walls,
         this.granny.pos,
-        this.granny.state !== 'DORMANT' && this.granny.state !== 'STUNNED',
+        this.granny.state !== 'DORMANT' &&
+          this.granny.state !== 'STUNNED' &&
+          this.granny.state !== 'SLEEPING',
       );
       if (needleRes.outcome === 'HIT_GRANNY') {
-        this.granny.applyNeedleHit();
-        this.grannyVisual.setStuckNeedleVisible(true);
-        this.hud.flashHitmarker();
-        const hitSpatial = computeSpatialAudio(
-          this.granny.pos,
-          this.player.pos,
-          this.player.yaw,
-          24,
-        );
-        this.sound.playNeedleHit(hitSpatial.pan);
-        this.hud.showToast('명중! 형진할매 30초 기절', 3000);
+        const stunned = this.granny.applyNeedleHit();
+        if (stunned) {
+          this.grannyVisual.setStuckNeedleVisible(true);
+          this.hud.flashHitmarker();
+          const hitSpatial = computeSpatialAudio(
+            this.granny.pos,
+            this.player.pos,
+            this.player.yaw,
+            24,
+          );
+          this.sound.playNeedleHit(hitSpatial.pan);
+          this.hud.showToast('명중! 형진할매 30초 기절', 3000);
+        } else {
+          const resolvedDrop = resolveCircleVsWalls(
+            needleRes.impactPos.x,
+            needleRes.impactPos.z,
+            0.24,
+            this.granny.pos.y,
+            this.world.walls,
+          );
+          const needleItem = this.world.items.find((i) => i.id === 'needle');
+          if (needleItem) {
+            needleItem.x = resolvedDrop.x;
+            needleItem.y = this.granny.pos.y + 0.14;
+            needleItem.z = resolvedDrop.z;
+            needleItem.visible = true;
+            needleItem.pickedUp = false;
+          }
+          this.syncWorldItemsVisuals();
+          const missSpatial = computeSpatialAudio(
+            needleRes.impactPos,
+            this.player.pos,
+            this.player.yaw,
+            22,
+          );
+          this.sound.playNeedleMiss(missSpatial.pan);
+          this.hud.showToast('잠을 자러 가는 중이라 바늘이 튕겨나갔다!', 2600);
+        }
       } else if (needleRes.outcome === 'MISSED') {
         const needleItem = this.world.items.find((i) => i.id === 'needle');
         if (needleItem) {
@@ -2106,19 +2580,50 @@ export class GameEngine {
         ramps: this.world.ramps,
         doors: this.world.doors,
         traps: this.player.placedTraps,
-        grannyRoomHeated: this.state.isGrannyRoomHeated(),
         prisonBridgeLocked: this.state.prisonBridgeLocked,
+        litSwitches: Array.from(this.builtScene.roomLights.values())
+          .filter((rig) => rig.isOn)
+          .map((rig) => ({
+            id: rig.def.id,
+            room: rig.def.room,
+            switchPos: rig.def.switchPos,
+            standPos: rig.def.standPos,
+            lightPos: rig.def.lightPos,
+            isOn: rig.isOn,
+          })),
       });
 
       const grannySpatial = computeSpatialAudio(
         this.granny.pos,
         this.player.pos,
         this.player.yaw,
-        18,
+        isGrannyRunningState(this.granny.state) ? 24 : 18,
       );
 
       if (grannyRes.nearDoorId) {
         this.openDoorById(grannyRes.nearDoorId);
+      }
+
+      if (grannyRes.turnedOffSwitchId) {
+        const rig = this.builtScene.roomLights.get(
+          grannyRes.turnedOffSwitchId,
+        );
+        if (rig && rig.isOn) {
+          this.builtScene.setRoomLightState(rig.def.id, false);
+          const interact = this.world.interactables.find(
+            (t) => t.lightSwitchId === rig.def.id,
+          );
+          if (interact) {
+            interact.label = `${rig.def.label} 켜기`;
+          }
+          const swSpatial = computeSpatialAudio(
+            rig.def.switchPos,
+            this.player.pos,
+            this.player.yaw,
+            18,
+          );
+          this.sound.playSwitchClick(false, swSpatial.gain, swSpatial.pan);
+        }
       }
 
       if (
@@ -2145,9 +2650,18 @@ export class GameEngine {
         );
       }
 
-      if (grannyRes.blockedByHeat) {
-        this.sound.playGrannyHeatRecoil(grannySpatial.pan);
-        this.hud.showToast('열기 때문에 할머니가 뒷걸음질쳤다!', 2600);
+      if (grannyRes.arrivedAtBed) {
+        this.hud.showToast(
+          '형진할매가 침대에 누워 60초간 깊은 잠에 빠졌다!',
+          3200,
+        );
+      }
+      if (grannyRes.wokeFromSleep) {
+        this.sound.playGrannyAlertGrunt(grannySpatial.pan);
+        this.hud.showToast(
+          '형진할매가 잠에서 깼다! (30초간 비몽사몽)',
+          3000,
+        );
       }
 
       const distToGranny = Math.hypot(
@@ -2157,7 +2671,16 @@ export class GameEngine {
       );
 
       if (grannyRes.stepped) {
-        this.sound.playGrannyFootstep(grannySpatial.gain, grannySpatial.pan);
+        const grannySurface = resolveRoomSurface(
+          getRoomAtPosition(this.granny.pos),
+        );
+        const grannyRunning = isGrannyRunningState(this.granny.state);
+        this.sound.playGrannyFootstep(
+          grannySpatial.gain,
+          grannySpatial.pan,
+          grannySurface,
+          grannyRunning,
+        );
       }
 
       this.grannyVisual.root.visible =
@@ -2173,15 +2696,47 @@ export class GameEngine {
       );
 
       if (grannyRes.caughtPlayer) {
-        this.hud.showJumpscare(true);
+        this.hud.showJumpscare(true, true);
         this.sound.playGrannyJumpscare(this.customJumpscareAudioUrl);
-        this.beginDeathSequence('granny', 1.35, '형진할매에게 붙잡혔다.');
+        this.beginDeathSequence('granny', 0.4, '형진할매에게 붙잡혔다.');
         this.renderIfReady(dt);
         return;
       }
 
       if (this.player.exhausted && this.input.isTouchSprintToggled()) {
         this.input.setTouchSprintMode(false);
+      }
+
+      // Flashlight battery drain & beam intensity
+      const wasFlashOn = this.state.flashlightOn;
+      this.state.tickFlashlight(dt);
+      if (
+        wasFlashOn &&
+        !this.state.flashlightOn &&
+        this.state.flashlightBattery <= 0
+      ) {
+        this.sound.playFlashlightClick(false);
+        this.hud.showToast('후레쉬 배터리가 모두 소모되었다!', 2400);
+      }
+      if (
+        (this.phase === 'PLAYING' || this.phase === 'HIDING') &&
+        this.state.flashlightOn
+      ) {
+        const lowBatFlicker =
+          this.state.flashlightBattery <= 15 &&
+          Math.sin(this.elapsed * 37) * Math.sin(this.elapsed * 13) > 0.78
+            ? 0.35
+            : 1.0;
+        this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY * lowBatFlicker;
+        this.nearLight.intensity =
+          NEAR_LIGHT_BASE_INTENSITY +
+          (NEAR_LIGHT_FLASH_INTENSITY - NEAR_LIGHT_BASE_INTENSITY) *
+            lowBatFlicker;
+        this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      } else {
+        this.flashlight.intensity = 0;
+        this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+        this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       }
 
       // Sync first-person bottom-right held item model
@@ -2198,6 +2753,7 @@ export class GameEngine {
         (this.granny.state !== 'DORMANT' &&
           this.granny.state !== 'STUNNED' &&
           this.granny.state !== 'TRAPPED' &&
+          this.granny.state !== 'SLEEPING' &&
           distToGranny < 10.5)
           ? Math.max(0.18, Math.min(0.85, (11 - distToGranny) / 9))
           : 0;
@@ -2207,10 +2763,18 @@ export class GameEngine {
         grannyDanger,
         this.phase === 'HIDING',
       );
+      this.sound.updateHouseAmbience(
+        dt,
+        this.player.pos,
+        this.player.yaw,
+        GRANDFATHER_CLOCK_POS,
+        true,
+      );
       this.syncCameraToPlayer();
       this.activeTarget = this.findTargetedInteractable();
 
       const currentRoom = getRoomAtPosition(this.player.pos);
+      this.syncDynamicShadows();
       const itemAccentMap: Record<string, string> = {
         key1: '#e0ad48',
         key2: '#9ab4cf',
@@ -2220,6 +2784,8 @@ export class GameEngine {
       };
 
       this.hud.update({
+        flashlightOn: this.state.flashlightOn,
+        flashlightBattery: this.state.flashlightBattery,
         day: this.state.day,
         hp: this.state.hp,
         maxHp: MAX_PLAYER_HP,
@@ -2240,7 +2806,20 @@ export class GameEngine {
         throwCharge,
         trapsRemaining: this.player.trapsRemaining,
         maxTraps: MAX_TRAPS,
-        heatTimerSec: this.state.electricBlanketTimerSec,
+        blanketStatus:
+          this.granny.state === 'RUSH_TO_BED'
+            ? 'rushing'
+            : this.granny.state === 'SLEEPING'
+              ? 'sleeping'
+              : this.granny.groggyTimer > 0
+                ? 'groggy'
+                : 'none',
+        blanketSec:
+          this.granny.state === 'SLEEPING'
+            ? this.granny.sleepTimer
+            : this.granny.groggyTimer > 0
+              ? this.granny.groggyTimer
+              : 0,
         grannyTrapSec: this.granny.trapTimer,
         grannyStunSec: this.granny.stunTimer,
         needleCooldownSec: this.state.needleCooldownSec,
@@ -2268,8 +2847,10 @@ export class GameEngine {
     this.phase = 'ENDING_1';
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
     this.needleProjectile.clear();
     this.thrownItem.clear();
     this.heldItemView.setHeldItem(null);
@@ -2286,8 +2867,10 @@ export class GameEngine {
     this.phase = 'ENDING_2';
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
     this.needleProjectile.clear();
     this.thrownItem.clear();
     this.heldItemView.setHeldItem(null);
@@ -2306,6 +2889,7 @@ export class GameEngine {
     );
     if (!devScene) return;
 
+    this.sound.setMenuMusicActive(false);
     this.hud.titleScreen.hidden = true;
     this.hud.dayCurtain.hidden = true;
 
@@ -2500,20 +3084,361 @@ export class GameEngine {
 
     if (devScene === 'ending1') {
       this.phase = 'PLAYING';
-      this.ending1ImageSrc = createEnding1FallbackDataUrl();
-      this.startEnding1();
+      void this.initCustomMedia().then(() => this.startEnding1());
       return;
     }
 
     if (devScene === 'ending2') {
       this.phase = 'PLAYING';
-      this.ending2ImageSrc = createEnding2FallbackDataUrl();
-      this.startEnding2();
+      void this.initCustomMedia().then(() => this.startEnding2());
+      return;
+    }
+
+    if (devScene === 'start_dark') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.resetPosition({ x: 0.25, y: FLOOR_2F_Y, z: 6.4 });
+      this.player.yaw = -0.24;
+      this.player.pitch = -0.08;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'start_lit_shadow') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('start_room', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.resetPosition({ x: 1.5, y: FLOOR_2F_Y, z: 8.6 });
+      this.player.yaw = 0.72;
+      this.player.pitch = -0.2;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'living_shadow') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('living_room', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.resetPosition({ x: 2.2, y: FLOOR_1F_Y, z: -11.4 });
+      this.player.yaw = 2.52;
+      this.player.pitch = -0.14;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'kitchen_table') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('kitchen', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.resetPosition({ x: -14.0, y: FLOOR_1F_Y, z: -6.5 });
+      this.player.yaw = Math.PI / 2;
+      this.player.pitch = -0.35;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'kitchen_table_hide') {
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('kitchen', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.hasExitedStartRoom = true;
+      const spot = this.world.hidingSpots.find((s) => s.id === 'kitchen_table');
+      if (spot) {
+        this.player.enterHiding(spot);
+      }
+      this.phase = 'HIDING';
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'hide_flash') {
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.hasExitedStartRoom = true;
+      const spot = this.world.hidingSpots.find((s) => s.id === 'kitchen_table');
+      if (spot) {
+        this.player.enterHiding(spot);
+      }
+      this.phase = 'HIDING';
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'granny_closeup') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.resetPosition({ x: -2.4, y: FLOOR_2F_Y, z: 1.8 });
+      this.player.yaw = -0.15;
+      this.player.pitch = -0.02;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.granny.pos = { x: -1.45, y: FLOOR_2F_Y, z: -0.85 };
+      this.granny.yaw = -0.35;
+      this.granny.state = 'TRAPPED';
+      this.granny.trapTimer = 60;
+      this.grannyVisual.root.visible = true;
+      this.grannyVisual.update(0, this.granny.pos, this.granny.yaw, 'TRAPPED', 0);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'jumpscare') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.player.resetPosition({ x: -2.4, y: FLOOR_2F_Y, z: 1.6 });
+      this.granny.resetForNewDay(true);
+      this.syncCameraToPlayer();
+      void this.initCustomMedia().then(() => {
+        this.hud.showJumpscare(true, false);
+        const img = document.getElementById('jumpscare-img');
+        if (img) {
+          img.style.animation = 'none';
+          img.style.transform = 'scale(1.04)';
+        }
+        this.renderScenePasses();
+        cancelAnimationFrame(this.rafId);
+        window.requestAnimationFrame(() => {
+          cancelAnimationFrame(this.rafId);
+        });
+      });
+      return;
+    }
+
+    if (devScene === 'death_text') {
+      this.phase = 'DYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.hud.showJumpscare(false);
+      this.hud.seekDeathBlackoutPreview(
+        3.2,
+        '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+        { enteringGlitch: false, trackingGlitch: false, burnProgress: 0 },
+      );
+      cancelAnimationFrame(this.rafId);
+      window.requestAnimationFrame(() => {
+        cancelAnimationFrame(this.rafId);
+      });
+      return;
+    }
+
+    if (devScene === 'death_vhs_burn') {
+      this.phase = 'DYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.hud.showJumpscare(false);
+      this.hud.seekDeathBlackoutPreview(
+        8.75,
+        '형진 할매에게 잡히면 밥 67그릇을 먹어야 합니다.',
+        { enteringGlitch: false, trackingGlitch: false, burnProgress: 0.5 },
+      );
+      cancelAnimationFrame(this.rafId);
+      window.requestAnimationFrame(() => {
+        cancelAnimationFrame(this.rafId);
+      });
+      return;
+    }
+
+    if (devScene === 'death_vhs_live') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      void this.initCustomMedia();
+      this.hud.showJumpscare(true, true);
+      this.beginDeathSequence('granny', 0.4, '형진할매에게 붙잡혔다.');
+      return;
+    }
+
+    if (devScene === 'granny_sleep') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('granny_bedroom', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.openDoorById('granny_door', true);
+      this.player.resetPosition({ x: -5.3, y: FLOOR_1F_Y, z: 6.4 });
+      this.player.yaw = 2.29;
+      this.player.pitch = -0.22;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(false);
+      this.granny.pos = { x: -7.8, y: FLOOR_1F_Y, z: 8.6 };
+      this.granny.yaw = Math.PI;
+      this.granny.state = 'SLEEPING';
+      this.granny.sleepTimer = 58;
+      this.grannyVisual.root.visible = true;
+      this.grannyVisual.update(0.1, this.granny.pos, this.granny.yaw, 'SLEEPING', 0);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'stair_trap') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.builtScene.setRoomLightState('living_room', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.resetPosition({ x: 8.4, y: 2.3, z: -6.2 });
+      this.player.yaw = 0;
+      this.player.pitch = -0.35;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.handlePlaceTrap();
+      this.player.resetPosition({ x: 8.4, y: 3.15, z: -4.2 });
+      this.player.yaw = 0;
+      this.player.pitch = -0.45;
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'empty_room_key2') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.openDoorById('empty_door', true);
+      this.player.resetPosition({ x: 2.3, y: FLOOR_1F_Y, z: 7.4 });
+      this.player.yaw = -2.35;
+      this.player.pitch = -0.32;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'storage_cabinet') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('storage_room', true);
+      this.openDoorById('storage_door', true);
+      this.player.resetPosition({ x: 15.6, y: FLOOR_B1_Y, z: 9.2 });
+      this.player.yaw = -Math.PI / 2;
+      this.player.pitch = -0.08;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.knifeGauntlet.setVisible(true);
+      this.teacherPark.setVisible(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'living_clock') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.sound.setMenuMusicActive(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('living_room', true);
+      this.player.resetPosition({ x: 2.9, y: FLOOR_1F_Y, z: -5.6 });
+      this.player.yaw = -Math.PI / 2;
+      this.player.pitch = 0.04;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
     }
   }
 
   public destroy(): void {
     cancelAnimationFrame(this.rafId);
+    window.removeEventListener('pointerdown', this.onGlobalGestureUnlock, true);
+    window.removeEventListener('keydown', this.onGlobalGestureUnlock, true);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
     this.releaseWakeLock();
     this.clearTrapMeshes();
     this.needleProjectile.clear();

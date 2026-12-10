@@ -7,6 +7,7 @@ import {
 import type { HudSnapshot } from '../types/game';
 
 export interface HudCallbacks {
+  onFlashlightClick?: () => void;
   onStartGame: () => void;
   onRestartGame: () => void;
   onInteractClick: () => void;
@@ -76,6 +77,7 @@ export class HudController {
   private readonly needleCdValue: HTMLElement;
   private readonly hidingPill: HTMLElement;
   private readonly heatPill: HTMLElement;
+  private readonly heatIcon: HTMLElement;
   private readonly heatSec: HTMLElement;
   private readonly stunPill: HTMLElement;
   private readonly stunSec: HTMLElement;
@@ -87,6 +89,13 @@ export class HudController {
   private readonly bloodOverlay: HTMLElement;
   private readonly jumpscareOverlay: HTMLElement;
   private readonly jumpscareImg: HTMLImageElement;
+  private readonly deathBlackout: HTMLElement;
+  private readonly deathBlackoutVideo: HTMLVideoElement;
+  private readonly deathBlackoutTextWrap: HTMLElement;
+  private readonly deathBlackoutText: HTMLElement;
+  private readonly deathBlackoutGhostR: HTMLElement;
+  private readonly deathBlackoutGhostC: HTMLElement;
+  private readonly deathBlackoutGlitchSlice: HTMLElement;
   private readonly crosshair: HTMLElement;
   private readonly throwBar: HTMLElement;
   private readonly throwFill: HTMLElement;
@@ -115,6 +124,10 @@ export class HudController {
   private readonly btnFullscreenToggle: HTMLButtonElement;
   private readonly pauseIosFsHint: HTMLElement;
   private readonly btnMuteToggle: HTMLButtonElement;
+  private readonly btnShadowToggle: HTMLButtonElement;
+  private readonly batteryPill: HTMLElement;
+  private readonly batteryPct: HTMLElement;
+  private readonly btnFlashlight: HTMLButtonElement;
   private readonly sliderVolume: HTMLInputElement;
   private readonly valVolume: HTMLElement;
   private readonly sliderSensitivity: HTMLInputElement;
@@ -147,6 +160,18 @@ export class HudController {
   private currentSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private pauseClosing = false;
   private noteClosing = false;
+  private activeActionPointerId: number | null = null;
+  private readonly activePointers = new Set<number>();
+  private pauseOpenedAt = 0;
+  private noteOpenedAt = 0;
+
+  private deathVideoUrl = '';
+  private deathVideoUnlocked = false;
+  private deathVideoEnded = false;
+  private deathVideoError = false;
+  private deathVideoVolume = DEFAULT_GAME_SETTINGS.volume;
+  private deathVideoMuted = DEFAULT_GAME_SETTINGS.muted;
+  private lastDeathMessage: string | null = null;
 
   constructor(private readonly callbacks: HudCallbacks) {
     this.canvasHost = getEl('canvas-host');
@@ -175,6 +200,7 @@ export class HudController {
     this.needleCdValue = getEl('needle-cd-value');
     this.hidingPill = getEl('hiding-pill');
     this.heatPill = getEl('heat-pill');
+    this.heatIcon = getEl('heat-icon');
     this.heatSec = getEl('heat-sec');
     this.stunPill = getEl('stun-pill');
     this.stunSec = getEl('stun-sec');
@@ -186,6 +212,13 @@ export class HudController {
     this.bloodOverlay = getEl('blood-bath-overlay');
     this.jumpscareOverlay = getEl('jumpscare-overlay');
     this.jumpscareImg = getEl('jumpscare-img');
+    this.deathBlackout = getEl('death-blackout');
+    this.deathBlackoutVideo = getEl('death-blackout-video');
+    this.deathBlackoutTextWrap = getEl('death-blackout-text-wrap');
+    this.deathBlackoutText = getEl('death-blackout-text');
+    this.deathBlackoutGhostR = getEl('death-blackout-ghost-r');
+    this.deathBlackoutGhostC = getEl('death-blackout-ghost-c');
+    this.deathBlackoutGlitchSlice = getEl('death-blackout-glitch-slice');
     this.crosshair = getEl('crosshair');
     this.throwBar = getEl('throw-reticle-bar');
     this.throwFill = getEl('throw-reticle-fill');
@@ -214,6 +247,10 @@ export class HudController {
     this.btnFullscreenToggle = getEl('btn-fullscreen-toggle');
     this.pauseIosFsHint = getEl('pause-ios-fs-hint');
     this.btnMuteToggle = getEl('btn-mute-toggle');
+    this.btnShadowToggle = getEl('btn-shadow-toggle');
+    this.batteryPill = getEl('battery-pill');
+    this.batteryPct = getEl('battery-pct');
+    this.btnFlashlight = getEl('btn-flashlight');
     this.sliderVolume = getEl('slider-volume');
     this.valVolume = getEl('val-volume');
     this.sliderSensitivity = getEl('slider-sensitivity');
@@ -233,10 +270,227 @@ export class HudController {
     this.endingSummary = getEl('ending-summary');
     this.endingStats = getEl('ending-stats');
 
+    this.deathBlackoutVideo.addEventListener('ended', () => {
+      this.deathVideoEnded = true;
+    });
+    this.deathBlackoutVideo.addEventListener('error', () => {
+      this.deathVideoError = true;
+    });
+
     this.bindEvents();
     this.bindAntiZoomGuards();
+    this.bindGlobalPointerTracker();
     this.syncFullscreenUi();
     this.updateEndingsProgress(loadEndingsProgress());
+  }
+
+  private bindGlobalPointerTracker(): void {
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.activePointers.add(e.pointerId);
+      },
+      true,
+    );
+    const dropPointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+    };
+    window.addEventListener('pointerup', dropPointer, true);
+    window.addEventListener('pointercancel', dropPointer, true);
+    window.addEventListener('blur', () => {
+      this.activePointers.clear();
+    });
+  }
+
+  public deferModalOpen(fn: () => void): void {
+    this.runAfterPointerRelease(fn);
+  }
+
+  public guardDialogLightDismiss(dialog: HTMLDialogElement): void {
+    const heldAtOpen = new Set(this.activePointers);
+    dialog.setAttribute('closedby', 'closerequest');
+
+    let settleTimer: number | null = null;
+    let safetyTimer: number | null = null;
+    let cleaned = false;
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      window.removeEventListener('pointerup', onRelease, true);
+      window.removeEventListener('pointercancel', onRelease, true);
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      if (safetyTimer !== null) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+    };
+
+    const restore = () => {
+      cleanup();
+      dialog.setAttribute('closedby', 'any');
+    };
+
+    const onRelease = (e: PointerEvent) => {
+      if (!heldAtOpen.has(e.pointerId)) return;
+      heldAtOpen.delete(e.pointerId);
+      if (heldAtOpen.size === 0 && settleTimer === null) {
+        settleTimer = window.setTimeout(restore, 120);
+      }
+    };
+
+    dialog.addEventListener('close', restore, { once: true });
+
+    if (heldAtOpen.size === 0) {
+      settleTimer = window.setTimeout(restore, 120);
+    } else {
+      window.addEventListener('pointerup', onRelease, true);
+      window.addEventListener('pointercancel', onRelease, true);
+      safetyTimer = window.setTimeout(restore, 4000);
+    }
+  }
+
+  private runAfterPointerRelease(fn: () => void): void {
+    const pid = this.activeActionPointerId;
+    if (pid === null) {
+      fn();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      window.clearTimeout(fallbackTimer);
+      if (this.activeActionPointerId === pid) {
+        this.activeActionPointerId = null;
+      }
+      window.setTimeout(fn, 0);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId === pid) {
+        finish();
+      }
+    };
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    const fallbackTimer = window.setTimeout(finish, 220);
+  }
+
+  private bindInstantActionButton(
+    btn: HTMLButtonElement,
+    handler: () => void,
+  ): void {
+    let pointerHandled = false;
+    let lastPointerUpAt = -Infinity;
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pointerHandled = true;
+      this.activeActionPointerId = e.pointerId;
+      try {
+        handler();
+      } finally {
+        if (this.activeActionPointerId === e.pointerId) {
+          const releasePid = e.pointerId;
+          const clearPid = (ev: PointerEvent) => {
+            if (ev.pointerId !== releasePid) return;
+            window.removeEventListener('pointerup', clearPid, true);
+            window.removeEventListener('pointercancel', clearPid, true);
+            if (this.activeActionPointerId === releasePid) {
+              this.activeActionPointerId = null;
+            }
+          };
+          window.addEventListener('pointerup', clearPid, true);
+          window.addEventListener('pointercancel', clearPid, true);
+        }
+      }
+    });
+    btn.addEventListener('pointerup', () => {
+      lastPointerUpAt = performance.now();
+    });
+    btn.addEventListener('pointercancel', () => {
+      pointerHandled = false;
+    });
+    btn.addEventListener('click', (e) => {
+      if (btn.disabled) return;
+      const wasPointer = pointerHandled;
+      pointerHandled = false;
+      if (
+        e.detail !== 0 &&
+        (wasPointer || performance.now() - lastPointerUpAt < 1000)
+      ) {
+        e.stopPropagation();
+        return;
+      }
+      e.stopPropagation();
+      handler();
+    });
+  }
+
+  private bindTapReleaseButton(
+    btn: HTMLButtonElement,
+    handler: () => void,
+  ): void {
+    let activePointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let pointerHandled = false;
+    let lastPointerTime = -Infinity;
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      btn.setPointerCapture?.(e.pointerId);
+    });
+
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.disabled) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) <= 56) {
+        pointerHandled = true;
+        lastPointerTime = performance.now();
+        window.setTimeout(() => handler(), 0);
+      }
+    };
+
+    const onCancel = (e: PointerEvent) => {
+      if (e.pointerId === activePointerId) {
+        activePointerId = null;
+        pointerHandled = false;
+      }
+    };
+
+    btn.addEventListener('pointerup', onUp);
+    btn.addEventListener('pointercancel', onCancel);
+    btn.addEventListener('click', (e) => {
+      if (btn.disabled) return;
+      const wasPointer = pointerHandled;
+      pointerHandled = false;
+      if (
+        e.detail !== 0 &&
+        (wasPointer || performance.now() - lastPointerTime < 1000)
+      ) {
+        e.stopPropagation();
+        return;
+      }
+      e.stopPropagation();
+      handler();
+    });
   }
 
   private bindEvents(): void {
@@ -259,25 +513,29 @@ export class HudController {
       this.callbacks.onReturnToTitle?.();
     });
 
-    this.btnInteract.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnInteract, () => {
       this.callbacks.onInteractClick();
     });
-    this.btnHideExit.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnHideExit, () => {
       this.callbacks.onInteractClick();
     });
-    this.btnSprint.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnSprint, () => {
       this.callbacks.onSprintToggleClick();
     });
-    this.btnTrap.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnTrap, () => {
       this.callbacks.onTrapClick();
     });
-    this.btnUseItem.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnUseItem, () => {
       this.callbacks.onUseItemClick();
+    });
+    this.bindInstantActionButton(this.btnFlashlight, () => {
+      this.callbacks.onFlashlightClick?.();
     });
 
     this.btnDrop.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
+      e.stopPropagation();
       this.dropHoldActive = true;
       this.dropPointerId = e.pointerId;
       this.btnDrop.setPointerCapture?.(e.pointerId);
@@ -286,6 +544,7 @@ export class HudController {
     const endDrop = (e: PointerEvent) => {
       if (!this.dropHoldActive) return;
       if (this.dropPointerId !== null && e.pointerId !== this.dropPointerId) return;
+      e.stopPropagation();
       this.dropHoldActive = false;
       this.dropPointerId = null;
       this.callbacks.onDropHoldEnd();
@@ -300,7 +559,7 @@ export class HudController {
       }
     });
 
-    this.btnMenu.addEventListener('click', () => {
+    this.bindTapReleaseButton(this.btnMenu, () => {
       this.openPauseMenu();
     });
 
@@ -326,6 +585,21 @@ export class HudController {
       this.currentSettings = {
         ...this.currentSettings,
         muted: !this.currentSettings.muted,
+      };
+      this.syncSettings(this.currentSettings);
+      this.callbacks.onSettingsChange?.({ ...this.currentSettings });
+    });
+
+    this.btnShadowToggle.addEventListener('click', () => {
+      const nextShadow =
+        this.currentSettings.shadowQuality === 'medium'
+          ? 'high'
+          : this.currentSettings.shadowQuality === 'high'
+            ? 'off'
+            : 'medium';
+      this.currentSettings = {
+        ...this.currentSettings,
+        shadowQuality: nextShadow,
       };
       this.syncSettings(this.currentSettings);
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
@@ -357,10 +631,17 @@ export class HudController {
 
     // Dialog animations & Safari fallback for closedby="any"
     this.pauseDialog.addEventListener('click', (e) => {
-      if (
-        e.target === this.pauseDialog &&
-        !('closedBy' in HTMLDialogElement.prototype)
-      ) {
+      if (e.target !== this.pauseDialog) return;
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (this.pauseDialog.getAttribute('closedby') !== 'any') return;
+      if (performance.now() - this.pauseOpenedAt < 220) return;
+      const rect = this.pauseDialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!isDialogContent) {
         this.closePauseMenu();
       }
     });
@@ -375,10 +656,17 @@ export class HudController {
     });
 
     this.noteDialog.addEventListener('click', (e) => {
-      if (
-        e.target === this.noteDialog &&
-        !('closedBy' in HTMLDialogElement.prototype)
-      ) {
+      if (e.target !== this.noteDialog) return;
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (this.noteDialog.getAttribute('closedby') !== 'any') return;
+      if (performance.now() - this.noteOpenedAt < 220) return;
+      const rect = this.noteDialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!isDialogContent) {
         this.closeNoteDialog();
       }
     });
@@ -550,6 +838,12 @@ export class HudController {
     const sensPct = Math.round(settings.sensitivity * 100);
 
     this.btnMuteToggle.textContent = settings.muted ? '음소거: 켜짐' : '음소거: 꺼짐';
+    this.btnShadowToggle.textContent =
+      settings.shadowQuality === 'high'
+        ? '높음'
+        : settings.shadowQuality === 'off'
+          ? '꺼짐'
+          : '보통';
     this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'true' : 'false');
     this.btnMuteToggle.classList.toggle('is-active', settings.muted);
 
@@ -577,7 +871,14 @@ export class HudController {
     this.pauseDialog.removeAttribute('data-closing');
     if (!this.pauseDialog.open) {
       this.callbacks.onMenuOpen();
-      this.pauseDialog.showModal();
+      this.runAfterPointerRelease(() => {
+        if (this.pauseDialog.open || this.isModalOpen()) return;
+        this.pauseClosing = false;
+        this.pauseDialog.removeAttribute('data-closing');
+        this.pauseOpenedAt = performance.now();
+        this.guardDialogLightDismiss(this.pauseDialog);
+        this.pauseDialog.showModal();
+      });
     }
   }
 
@@ -613,7 +914,14 @@ export class HudController {
     this.noteClosing = false;
     this.noteDialog.removeAttribute('data-closing');
     if (!this.noteDialog.open) {
-      this.noteDialog.showModal();
+      this.runAfterPointerRelease(() => {
+        if (this.noteDialog.open || this.isModalOpen()) return;
+        this.noteClosing = false;
+        this.noteDialog.removeAttribute('data-closing');
+        this.noteOpenedAt = performance.now();
+        this.guardDialogLightDismiss(this.noteDialog);
+        this.noteDialog.showModal();
+      });
     }
   }
 
@@ -630,6 +938,10 @@ export class HudController {
     }, 150);
   }
 
+  public isPauseMenuOpen(): boolean {
+    return this.pauseDialog.open;
+  }
+
   public isModalOpen(): boolean {
     return (
       this.pauseDialog.open ||
@@ -643,6 +955,7 @@ export class HudController {
     return (
       !this.gameoverScreen.hidden ||
       !this.endingScreen.hidden ||
+      !this.deathBlackout.hidden ||
       (!this.dayCurtain.hidden && this.isDayCurtainOpaque)
     );
   }
@@ -663,7 +976,8 @@ export class HudController {
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
     this.cutsceneBanner.hidden = true;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.bloodOverlay.hidden = true;
     this.syncFullscreenUi();
   }
@@ -678,7 +992,8 @@ export class HudController {
     this.endingScreen.hidden = true;
     this.hudRoot.hidden = false;
     this.cutsceneBanner.hidden = true;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
 
     this.dayTitle.textContent = `DAY ${day}`;
     this.daySub.textContent = subtitle;
@@ -711,7 +1026,8 @@ export class HudController {
     this.hudRoot.hidden = true;
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
-    this.jumpscareOverlay.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.gameoverReason.textContent = cause;
     if (stats) {
       const unlocked =
@@ -747,6 +1063,8 @@ export class HudController {
     this.closePauseMenu(true);
     this.hudRoot.hidden = true;
     this.cutsceneBanner.hidden = true;
+    this.showJumpscare(false);
+    this.hideDeathBlackout();
     this.endingBadge.textContent = `ENDING ${endingNum}`;
     this.endingTitle.textContent = title;
     this.endingSummary.textContent = summary;
@@ -768,8 +1086,239 @@ export class HudController {
     this.jumpscareImg.src = src;
   }
 
-  public showJumpscare(show: boolean): void {
+  public showJumpscare(show: boolean, replayZoom = true): void {
     this.jumpscareOverlay.hidden = !show;
+    this.jumpscareOverlay.classList.remove('is-zooming');
+    if (show && replayZoom) {
+      this.jumpscareImg.style.animation = '';
+      this.jumpscareImg.style.transform = '';
+      void this.jumpscareOverlay.offsetWidth;
+      this.jumpscareOverlay.classList.add('is-zooming');
+    }
+  }
+
+  public setDeathVideoSrc(url: string): void {
+    if (!url || url === this.deathVideoUrl) return;
+    this.deathVideoUrl = url;
+    this.deathVideoError = false;
+    this.deathVideoEnded = false;
+    this.deathBlackoutVideo.src = url;
+    this.deathBlackoutVideo.load();
+  }
+
+  public setDeathVideoAudio(volume: number, muted: boolean): void {
+    const clampedVol = Number.isFinite(volume)
+      ? Math.max(0, Math.min(1, volume))
+      : 1;
+    this.deathVideoVolume = clampedVol;
+    this.deathVideoMuted = muted || clampedVol <= 0;
+    this.deathBlackoutVideo.volume = clampedVol;
+    this.deathBlackoutVideo.muted = this.deathVideoMuted;
+  }
+
+  public unlockDeathVideo(): void {
+    if (
+      this.deathVideoUnlocked ||
+      !this.deathVideoUrl ||
+      !this.deathBlackout.hidden
+    ) {
+      return;
+    }
+    this.deathVideoUnlocked = true;
+    const vid = this.deathBlackoutVideo;
+    const targetMuted = this.deathVideoMuted;
+    const targetVolume = this.deathVideoVolume;
+    vid.muted = true;
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (this.deathBlackout.hidden) {
+            vid.pause();
+            try {
+              vid.currentTime = 0;
+            } catch {
+              // Ignore seek errors before metadata load
+            }
+          }
+          vid.volume = targetVolume;
+          vid.muted = targetMuted;
+        })
+        .catch(() => {
+          this.deathVideoUnlocked = false;
+          vid.volume = targetVolume;
+          vid.muted = targetMuted;
+        });
+    }
+  }
+
+  public startDeathBlackoutVideo(volume: number, muted: boolean): void {
+    this.deathBlackout.hidden = false;
+    this.updateDeathBlackoutText(null, {
+      enteringGlitch: false,
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
+    this.deathVideoEnded = false;
+    this.deathVideoError = false;
+    this.setDeathVideoAudio(volume, muted);
+
+    const vid = this.deathBlackoutVideo;
+    try {
+      vid.currentTime = 0;
+    } catch {
+      // Ignore if not seekable yet
+    }
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err: unknown) => {
+        const errName =
+          typeof err === 'object' && err && 'name' in err
+            ? String((err as { name?: string }).name)
+            : '';
+        if (errName === 'NotAllowedError' && !vid.muted) {
+          vid.muted = true;
+          void vid.play().catch(() => {
+            this.deathVideoError = true;
+          });
+        } else if (errName !== 'AbortError') {
+          this.deathVideoError = true;
+        }
+      });
+    }
+  }
+
+  public updateDeathBlackoutText(
+    message: string | null,
+    opts: {
+      enteringGlitch: boolean;
+      trackingGlitch: boolean;
+      burnProgress: number;
+    },
+  ): void {
+    const wrap = this.deathBlackoutTextWrap;
+    if (!message) {
+      wrap.hidden = true;
+      wrap.classList.remove('is-entering', 'is-tracking-glitch');
+      if (this.lastDeathMessage !== null) {
+        this.lastDeathMessage = null;
+        this.deathBlackoutText.textContent = '';
+        this.deathBlackoutGhostR.textContent = '';
+        this.deathBlackoutGhostC.textContent = '';
+        this.deathBlackoutGlitchSlice.textContent = '';
+      }
+      wrap.style.setProperty('--vhs-burn-opacity', '1');
+      wrap.style.setProperty('--vhs-burn-blur', '0.45px');
+      wrap.style.setProperty('--vhs-burn-bright', '1');
+      wrap.style.setProperty('--vhs-burn-scalex', '1');
+      return;
+    }
+
+    if (this.lastDeathMessage !== message) {
+      this.lastDeathMessage = message;
+      this.deathBlackoutText.textContent = message;
+      this.deathBlackoutGhostR.textContent = message;
+      this.deathBlackoutGhostC.textContent = message;
+      this.deathBlackoutGlitchSlice.textContent = message;
+    }
+    wrap.hidden = false;
+    wrap.classList.toggle('is-entering', opts.enteringGlitch);
+    wrap.classList.toggle('is-tracking-glitch', opts.trackingGlitch);
+
+    const p = Math.max(0, Math.min(1, opts.burnProgress));
+    const ease = p * p;
+    wrap.style.setProperty('--vhs-burn-opacity', (1 - ease).toFixed(3));
+    wrap.style.setProperty(
+      '--vhs-burn-blur',
+      `${(0.45 + ease * 7.5).toFixed(2)}px`,
+    );
+    wrap.style.setProperty('--vhs-burn-bright', (1 + p * 2.4).toFixed(2));
+    wrap.style.setProperty('--vhs-burn-scalex', (1 + ease * 0.08).toFixed(3));
+  }
+
+  public getDeathVideoStatus(): {
+    currentTime: number;
+    readyState: number;
+    ended: boolean;
+    errored: boolean;
+    paused: boolean;
+  } {
+    const vid = this.deathBlackoutVideo;
+    return {
+      currentTime: Number.isFinite(vid.currentTime) ? vid.currentTime : 0,
+      readyState: vid.readyState,
+      ended: this.deathVideoEnded || vid.ended,
+      errored: this.deathVideoError || vid.error !== null,
+      paused: vid.paused,
+    };
+  }
+
+  public setDeathVideoPaused(paused: boolean): void {
+    if (this.deathBlackout.hidden) return;
+    const vid = this.deathBlackoutVideo;
+    if (paused) {
+      if (!vid.paused) vid.pause();
+    } else if (vid.paused && !this.deathVideoEnded) {
+      void vid.play().catch(() => {});
+    }
+  }
+
+  public seekDeathBlackoutPreview(
+    timeSec: number,
+    message: string | null,
+    opts: {
+      enteringGlitch: boolean;
+      trackingGlitch: boolean;
+      burnProgress: number;
+    },
+  ): void {
+    this.deathBlackout.hidden = false;
+    this.deathVideoEnded = false;
+    this.updateDeathBlackoutText(message, opts);
+    const vid = this.deathBlackoutVideo;
+    vid.muted = true;
+    vid.pause();
+    const applySeek = () => {
+      try {
+        vid.currentTime = Math.max(0, timeSec);
+      } catch {
+        // Ignore seek failure
+      }
+    };
+    if (vid.readyState >= 1) {
+      applySeek();
+    } else {
+      vid.addEventListener('loadedmetadata', applySeek, { once: true });
+      if (this.deathVideoUrl) {
+        vid.load();
+      }
+    }
+  }
+
+  public showDeathBlackout(message: string | null): void {
+    this.deathBlackout.hidden = false;
+    this.updateDeathBlackoutText(message, {
+      enteringGlitch: Boolean(message),
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
+  }
+
+  public hideDeathBlackout(): void {
+    const vid = this.deathBlackoutVideo;
+    vid.pause();
+    try {
+      vid.currentTime = 0;
+    } catch {
+      // Ignore reset errors before metadata load
+    }
+    this.deathVideoEnded = false;
+    this.deathBlackout.hidden = true;
+    this.updateDeathBlackoutText(null, {
+      enteringGlitch: false,
+      trackingGlitch: false,
+      burnProgress: 0,
+    });
   }
 
   public flashHitmarker(): void {
@@ -830,9 +1379,21 @@ export class HudController {
       this.needleCdPill.hidden = true;
     }
 
-    if (snapshot.heatTimerSec > 0.1) {
+    this.heatPill.classList.remove('is-sleep', 'is-groggy');
+    if (snapshot.blanketStatus === 'rushing') {
       this.heatPill.hidden = false;
-      this.heatSec.textContent = `${Math.ceil(snapshot.heatTimerSec)}s`;
+      this.heatIcon.textContent = '🔥';
+      this.heatSec.textContent = '취침 이동';
+    } else if (snapshot.blanketStatus === 'sleeping') {
+      this.heatPill.hidden = false;
+      this.heatPill.classList.add('is-sleep');
+      this.heatIcon.textContent = '😴';
+      this.heatSec.textContent = `${Math.ceil(snapshot.blanketSec)}s`;
+    } else if (snapshot.blanketStatus === 'groggy') {
+      this.heatPill.hidden = false;
+      this.heatPill.classList.add('is-groggy');
+      this.heatIcon.textContent = '💤';
+      this.heatSec.textContent = `비몽사몽 ${Math.ceil(snapshot.blanketSec)}s`;
     } else {
       this.heatPill.hidden = true;
     }
@@ -902,8 +1463,29 @@ export class HudController {
     }
 
     const isHiding = snapshot.hidingMode !== 'none';
+    const batPct = Math.max(
+      0,
+      Math.min(100, Math.ceil(snapshot.flashlightBattery)),
+    );
+    this.batteryPill.hidden = false;
+    this.batteryPct.textContent = `${batPct}%`;
+    this.batteryPill.classList.toggle('is-on', snapshot.flashlightOn);
+    this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
+    this.batteryPill.classList.toggle(
+      'is-critical',
+      batPct > 0 && batPct <= 10,
+    );
+    this.batteryPill.classList.toggle('is-empty', batPct <= 0);
+
     this.joystickZone.hidden = isHiding;
-    this.actionRowBase.hidden = isHiding;
+    this.actionRowBase.hidden = false;
+    this.btnFlashlight.hidden = false;
+    this.btnFlashlight.classList.toggle('is-on', snapshot.flashlightOn);
+    this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
+    this.btnFlashlight.setAttribute(
+      'aria-pressed',
+      snapshot.flashlightOn ? 'true' : 'false',
+    );
     this.btnSprint.hidden = isHiding;
     this.btnTrap.hidden = isHiding;
     this.btnHideExit.hidden = !isHiding;

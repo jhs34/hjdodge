@@ -531,10 +531,10 @@ export class AnimatedTvStatic {
     this.ctx.fillRect(0, Math.floor(Math.random() * 90), 128, 5);
 
     // Ghostly photo flash if user added tv_static_photo.*
-    if (this.photoImage && Math.random() > 0.78) {
+    if (this.photoImage && Math.random() > 0.58) {
       this.ctx.save();
-      this.ctx.globalAlpha = 0.55;
-      this.ctx.drawImage(this.photoImage, 16, 4, 96, 88);
+      this.ctx.globalAlpha = 0.72;
+      this.ctx.drawImage(this.photoImage, 0, 0, 128, 96);
       this.ctx.restore();
     }
 

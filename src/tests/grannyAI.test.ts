@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  GRANNY_CHASE_SPEED,
+  GRANNY_GROGGY_CHASE_SPEED,
+  GRANNY_GROGGY_SECONDS,
+  GRANNY_SLEEP_SECONDS,
   GRANNY_SPAWN,
   GRANNY_STUN_SECONDS,
   GRANNY_TRAP_SECONDS,
   GrannyAI,
 } from '../entities/grannyAI';
 import { NeedleProjectileController } from '../entities/needleProjectile';
+import { PlayerController, WALK_SPEED_SLOW } from '../entities/playerController';
 import { createFullHouseWorldSpec, FLOOR_1F_Y, FLOOR_2F_Y } from '../world/houseLayout';
 
 describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
@@ -29,7 +34,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
         ramps: world.ramps,
         doors: world.doors,
         traps: [],
-        grannyRoomHeated: false,
         prisonBridgeLocked: false,
       });
     }
@@ -83,7 +87,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
         ramps: world.ramps,
         doors: world.doors,
         traps: [],
-        grannyRoomHeated: false,
         prisonBridgeLocked: false,
       });
       caught = res.caughtPlayer;
@@ -91,7 +94,7 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     expect(caught).toBe(true);
   });
 
-  it('supports bear trap capture (10s), 69C room recoil, needle hit/miss recovery & stuck needle retrieval', () => {
+  it('supports bear trap capture (10s), stair traps, 69C sleep/wake cycle, needle hit/miss recovery & stuck needle retrieval', () => {
     const scene = new THREE.Scene();
     const world = createFullHouseWorldSpec();
     const granny = new GrannyAI();
@@ -107,7 +110,7 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       hitOutcome = needle.update(0.05, world.walls, granny.pos, true).outcome;
     }
     expect(hitOutcome).toBe('HIT_GRANNY');
-    granny.applyNeedleHit();
+    expect(granny.applyNeedleHit()).toBe(true);
     expect(granny.state).toBe('STUNNED');
     expect(granny.stunTimer).toBe(GRANNY_STUN_SECONDS);
     expect(granny.hasStuckNeedle).toBe(true);
@@ -123,7 +126,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
     granny.update(GRANNY_STUN_SECONDS + 0.1, ctxNoTrap);
@@ -150,23 +152,58 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     expect(missRes.outcome).toBe('MISSED');
     expect(missRes.impactPos.y).toBeCloseTo(FLOOR_2F_Y + 0.14, 1);
 
-    // 3. Heated bedroom blocks Granny when stepping into Granny Bedroom threshold
-    const grannyBedroomTest = new GrannyAI();
-    grannyBedroomTest.resetForNewDay(false);
-    grannyBedroomTest.pos = { x: -5.6, y: FLOOR_1F_Y, z: 4.0 };
-    const recoil = grannyBedroomTest.update(0.05, {
-      playerPos: { x: 0, y: FLOOR_2F_Y, z: 0 },
-      playerHidingSpotId: null,
-      playerHidingPos: null,
-      walls: world.walls,
-      ramps: world.ramps,
-      doors: world.doors,
-      traps: [],
-      grannyRoomHeated: true,
-      prisonBridgeLocked: false,
+    // 3. Bear trap placed on 2F->1F stairs sits on the ramp height with matching rotX slope pitch
+    const stairPlayer = new PlayerController({ x: 8.4, y: 2.3, z: -6.2 });
+    stairPlayer.yaw = Math.PI;
+    const stairTrap = stairPlayer.placeTrap(world.walls, world.ramps);
+    expect(stairTrap).not.toBeNull();
+    expect(stairTrap!.y).toBeGreaterThan(FLOOR_1F_Y + 1.0);
+    expect(stairTrap!.y).toBeLessThan(FLOOR_2F_Y);
+    expect(Math.abs(stairTrap!.rotX ?? 0)).toBeGreaterThan(0.2);
+
+    // 4. 69C RUSH_TO_BED -> 60s SLEEPING -> wakes with 30s groggy slower chase (still faster than player walk!)
+    const sleepGranny = new GrannyAI();
+    sleepGranny.resetForNewDay(false);
+    sleepGranny.pos = { x: -5.9, y: FLOOR_1F_Y, z: 6.2 };
+    sleepGranny.triggerBlanketSleepRush({ walls: world.walls });
+    expect(sleepGranny.state).toBe('RUSH_TO_BED');
+
+    // Contact with unprotected player while rushing still kills without stopping sprint
+    const rushContact = sleepGranny.update(0.05, {
+      ...ctxNoTrap,
+      playerPos: { x: -5.9, y: FLOOR_1F_Y, z: 6.8 },
     });
-    expect(recoil.blockedByHeat).toBe(true);
-    expect(grannyBedroomTest.state).toBe('HEAT_BLOCKED');
+    expect(rushContact.caughtPlayer).toBe(true);
+
+    let arrived = false;
+    for (let i = 0; i < 25 && !arrived; i++) {
+      const r = sleepGranny.update(0.08, ctxNoTrap);
+      if (r.arrivedAtBed) arrived = true;
+    }
+    expect(arrived).toBe(true);
+    expect(sleepGranny.state).toBe('SLEEPING');
+    expect(sleepGranny.sleepTimer).toBe(GRANNY_SLEEP_SECONDS);
+
+    // Advance full 60s sleep
+    let woke = false;
+    for (let i = 0; i < 61; i++) {
+      const r = sleepGranny.update(1.0, ctxNoTrap);
+      if (r.wokeFromSleep) {
+        woke = true;
+        break;
+      }
+    }
+    expect(woke).toBe(true);
+    expect(sleepGranny.groggyTimer).toBe(GRANNY_GROGGY_SECONDS);
+    expect(GRANNY_GROGGY_CHASE_SPEED).toBeLessThan(GRANNY_CHASE_SPEED);
+    expect(GRANNY_GROGGY_CHASE_SPEED).toBeGreaterThan(WALK_SPEED_SLOW);
+
+    const groggyChase = sleepGranny.update(0.05, {
+      ...ctxNoTrap,
+      playerPos: { x: -5.9, y: FLOOR_1F_Y, z: 4.5 },
+    });
+    expect(sleepGranny.state).toBe('CHASE');
+    expect(groggyChase.currentSpeed).toBe(GRANNY_GROGGY_CHASE_SPEED);
 
     needle.clear();
   });
@@ -204,7 +241,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
     granny.update(0.1, chaseCtx);
@@ -246,7 +282,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
 
@@ -278,7 +313,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
 
@@ -310,7 +344,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
 
@@ -339,7 +372,6 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       ramps: world.ramps,
       doors: world.doors,
       traps: [] as { id: string; x: number; y: number; z: number; triggered: boolean }[],
-      grannyRoomHeated: false,
       prisonBridgeLocked: false,
     };
 

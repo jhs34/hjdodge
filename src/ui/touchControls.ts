@@ -12,6 +12,7 @@ export interface InputCallbacks {
   onDropHoldEnd: () => void;
   onQuickThrow?: () => void;
   onUseItem: () => void;
+  onFlashlightToggle?: () => void;
   onUserGesture: () => void;
   onPauseToggle?: () => void;
 }
@@ -275,14 +276,14 @@ export class InputController {
         this.shiftHeld = true;
       } else if (e.code === 'KeyE' && !e.repeat) {
         this.callbacks.onInteract();
-      } else if (e.code === 'KeyT' && !e.repeat) {
+      } else if (e.code === 'KeyR' && !e.repeat) {
         this.callbacks.onTrap();
       } else if (e.code === 'KeyG' && !e.repeat) {
         this.callbacks.onDropHoldStart();
       } else if (e.code === 'KeyQ' && !e.repeat) {
-        this.callbacks.onQuickThrow?.();
-      } else if (e.code === 'KeyF' && !e.repeat) {
         this.callbacks.onUseItem();
+      } else if (e.code === 'KeyF' && !e.repeat) {
+        this.callbacks.onFlashlightToggle?.();
       }
     });
 

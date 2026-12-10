@@ -159,6 +159,13 @@ export class TeacherPark {
     this.zzzSprite.position.set(-0.65, 1.18, 0.05);
     this.root.add(this.zzzSprite);
 
+    this.bodyPivot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
     this.applyPose();
     scene.add(this.root);
   }

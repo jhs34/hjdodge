@@ -100,7 +100,10 @@ export class PlayerController {
     this.pitch = 0;
   }
 
-  public placeTrap(walls: readonly WallBox[]): PlacedTrap | null {
+  public placeTrap(
+    walls: readonly WallBox[],
+    ramps: readonly RampZone[] = [],
+  ): PlacedTrap | null {
     if (this.hidingSpot || this.trapsRemaining <= 0) {
       return null;
     }
@@ -117,12 +120,35 @@ export class PlayerController {
       walls,
     );
 
+    const sampled = sampleFloorHeightDetailed(
+      resolved.x,
+      resolved.z,
+      this.pos.y,
+      ramps,
+    );
+    const trapY = sampled.ramp ? sampled.y + 0.11 : sampled.y;
+    let rotX = 0;
+    let rotZ = 0;
+    if (sampled.ramp) {
+      const span = sampled.ramp.endPos - sampled.ramp.startPos;
+      if (Math.abs(span) > 0.01) {
+        const slope = Math.atan((sampled.ramp.endY - sampled.ramp.startY) / span);
+        if (sampled.ramp.axis === 'z') {
+          rotX = -slope;
+        } else {
+          rotZ = slope;
+        }
+      }
+    }
+
     this.trapsRemaining -= 1;
     const trap: PlacedTrap = {
       id: `trap_${MAX_TRAPS - this.trapsRemaining}`,
       x: resolved.x,
-      y: this.pos.y,
+      y: trapY,
       z: resolved.z,
+      rotX,
+      rotZ,
       triggered: false,
     };
     this.placedTraps.push(trap);

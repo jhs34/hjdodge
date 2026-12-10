@@ -1,4 +1,6 @@
-import type { RoomId, Vec3 } from '../types/game';
+import type { RoomId, Vec3, WallBox } from '../types/game';
+import { hasLineOfSight } from './collision';
+import { getRoomAtPosition } from './houseLayout';
 
 export interface NavNode {
   id: string;
@@ -12,6 +14,7 @@ export interface NavNode {
 export interface NavQueryOptions {
   blockGrannyBedroom?: boolean;
   allowPrisonBridge?: boolean;
+  walls?: readonly WallBox[];
 }
 
 const RAW_NODES: NavNode[] = [
@@ -23,14 +26,14 @@ const RAW_NODES: NavNode[] = [
 
   { id: 'hall_c', x: 0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['start_door', 'hall_w', 'hall_e', 'hall_arch'] },
   { id: 'hall_w', x: -7.0, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'master_door'] },
-  { id: 'hall_arch', x: 0.8, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_c', 'back_loop_e', 'back_loop_m'] },
+  { id: 'hall_arch', x: 0.8, y: 4.0, z: -2.8, room: 'hallway_2f', neighbors: ['hall_c', 'back_loop_e'] },
   { id: 'back_loop_e', x: 1.5, y: 4.0, z: -4.1, room: 'hallway_2f', neighbors: ['hall_arch', 'back_loop_m'] },
-  { id: 'back_loop_m', x: -5.5, y: 4.0, z: -4.1, room: 'hallway_2f', neighbors: ['hall_arch', 'back_loop_e', 'master_side_door'] },
+  { id: 'back_loop_m', x: -5.5, y: 4.0, z: -4.1, room: 'hallway_2f', neighbors: ['back_loop_e', 'master_side_door'] },
 
   { id: 'master_door', x: -12.0, y: 4.0, z: 0, room: 'master_bedroom', neighbors: ['hall_w', 'master_c'] },
   { id: 'master_side_door', x: -12.0, y: 4.0, z: -4.1, room: 'master_bedroom', neighbors: ['back_loop_m', 'master_ne'] },
-  { id: 'master_ne', x: -13.6, y: 4.0, z: -3.2, room: 'master_bedroom', neighbors: ['master_side_door', 'master_c'] },
-  { id: 'master_c', x: -14.8, y: 4.0, z: 0.2, room: 'master_bedroom', neighbors: ['master_door', 'master_ne', 'master_s'] },
+  { id: 'master_ne', x: -13.8, y: 4.0, z: -3.6, room: 'master_bedroom', neighbors: ['master_side_door', 'master_c'] },
+  { id: 'master_c', x: -14.8, y: 4.0, z: 0.0, room: 'master_bedroom', neighbors: ['master_door', 'master_ne', 'master_s'] },
   { id: 'master_s', x: -16.5, y: 4.0, z: 3.0, room: 'master_bedroom', neighbors: ['master_c'] },
 
   { id: 'hall_e', x: 8.4, y: 4.0, z: 0, room: 'hallway_2f', neighbors: ['hall_c', 'prison_door', 'bath_door', 's21_top'] },
@@ -39,7 +42,7 @@ const RAW_NODES: NavNode[] = [
   { id: 'prison_far', x: 21.0, y: 4.0, z: 0, room: 'prison', neighbors: ['prison_pre'] },
 
   { id: 'bath_door', x: 8.4, y: 4.0, z: 2.8, room: 'bathroom_2f', neighbors: ['hall_e', 'bath_c'] },
-  { id: 'bath_c', x: 7.8, y: 4.0, z: 6.5, room: 'bathroom_2f', neighbors: ['bath_door', 'bath_s'] },
+  { id: 'bath_c', x: 8.2, y: 4.0, z: 6.5, room: 'bathroom_2f', neighbors: ['bath_door', 'bath_s'] },
   { id: 'bath_s', x: 7.8, y: 4.0, z: 9.6, room: 'bathroom_2f', neighbors: ['bath_c'] },
 
   // =====================================================================
@@ -52,27 +55,29 @@ const RAW_NODES: NavNode[] = [
   { id: 's21_bot', x: 8.4, y: 0.0, z: -11.6, room: 'living_room', neighbors: ['s21_l', 'f1_land'] },
 
   // =====================================================================
-  // 1F (Y = 0.0) — Living perimeter loop + 2 Kitchen doors
+  // 1F (Y = 0.0) — Living perimeter loop + perpendicular Kitchen doorways
   // =====================================================================
   { id: 'f1_land', x: 8.8, y: 0.0, z: -13.6, room: 'living_room', neighbors: ['s21_bot', 'f1_ne', 's1b_top'] },
   { id: 'f1_ne', x: 4.5, y: 0.0, z: -13.0, room: 'living_room', neighbors: ['f1_land', 'f1_living_n', 'f1_living_e'] },
   { id: 'f1_living_n', x: -2.0, y: 0.0, z: -12.6, room: 'living_room', neighbors: ['f1_ne', 'f1_nw', 'f1_living_e'] },
-  { id: 'f1_nw', x: -7.5, y: 0.0, z: -11.5, room: 'living_room', neighbors: ['f1_living_n', 'f1_living_w', 'kitchen_door'] },
-  { id: 'f1_living_w', x: -7.5, y: 0.0, z: -5.5, room: 'living_room', neighbors: ['f1_nw', 'f1_sw', 'kitchen_door', 'kitchen_side_door'] },
-  { id: 'f1_sw', x: -7.5, y: 0.0, z: 0.5, room: 'living_room', neighbors: ['f1_living_w', 'f1_living_s', 'kitchen_side_door', 'granny_out'] },
+  { id: 'f1_nw', x: -7.5, y: 0.0, z: -11.5, room: 'living_room', neighbors: ['f1_living_n', 'f1_living_w', 'f1_kitchen_out'] },
+  { id: 'f1_living_w', x: -7.5, y: 0.0, z: -5.5, room: 'living_room', neighbors: ['f1_nw', 'f1_sw', 'f1_kitchen_out', 'f1_kitchen_side_out'] },
+  { id: 'f1_sw', x: -7.5, y: 0.0, z: 0.5, room: 'living_room', neighbors: ['f1_living_w', 'f1_living_s', 'f1_kitchen_side_out', 'granny_out'] },
+  { id: 'f1_kitchen_out', x: -9.2, y: 0.0, z: -8.5, room: 'living_room', neighbors: ['f1_nw', 'f1_living_w', 'kitchen_door'] },
+  { id: 'f1_kitchen_side_out', x: -9.2, y: 0.0, z: -2.0, room: 'living_room', neighbors: ['f1_living_w', 'f1_sw', 'kitchen_side_door'] },
   { id: 'f1_living_e', x: 3.8, y: 0.0, z: -6.5, room: 'living_room', neighbors: ['f1_ne', 'f1_living_n', 'f1_living_s'] },
   { id: 'f1_living_s', x: -2.0, y: 0.0, z: 0.5, room: 'living_room', neighbors: ['f1_sw', 'f1_living_e', 'granny_out', 'empty_out'] },
 
-  { id: 'kitchen_door', x: -11.0, y: 0.0, z: -8.5, room: 'kitchen', neighbors: ['f1_nw', 'f1_living_w', 'kitchen_ne'] },
-  { id: 'kitchen_side_door', x: -11.0, y: 0.0, z: -2.0, room: 'kitchen', neighbors: ['f1_living_w', 'f1_sw', 'kitchen_se'] },
-  { id: 'kitchen_ne', x: -12.8, y: 0.0, z: -9.8, room: 'kitchen', neighbors: ['kitchen_door', 'kitchen_nw', 'kitchen_se'] },
+  { id: 'kitchen_door', x: -11.0, y: 0.0, z: -8.5, room: 'kitchen', neighbors: ['f1_kitchen_out', 'kitchen_ne'] },
+  { id: 'kitchen_side_door', x: -11.0, y: 0.0, z: -2.0, room: 'kitchen', neighbors: ['f1_kitchen_side_out', 'kitchen_se'] },
+  { id: 'kitchen_ne', x: -13.0, y: 0.0, z: -8.5, room: 'kitchen', neighbors: ['kitchen_door', 'kitchen_nw', 'kitchen_se'] },
   { id: 'kitchen_nw', x: -18.5, y: 0.0, z: -10.5, room: 'kitchen', neighbors: ['kitchen_ne', 'kitchen_sink'] },
-  { id: 'kitchen_se', x: -13.2, y: 0.0, z: -2.2, room: 'kitchen', neighbors: ['kitchen_side_door', 'kitchen_ne', 'kitchen_sink'] },
+  { id: 'kitchen_se', x: -13.0, y: 0.0, z: -2.0, room: 'kitchen', neighbors: ['kitchen_side_door', 'kitchen_ne', 'kitchen_sink'] },
   { id: 'kitchen_sink', x: -18.5, y: 0.0, z: -3.2, room: 'kitchen', neighbors: ['kitchen_nw', 'kitchen_se'] },
 
   { id: 'granny_out', x: -5.6, y: 0.0, z: 1.2, room: 'living_room', neighbors: ['f1_sw', 'f1_living_s', 'granny_door'] },
   { id: 'granny_door', x: -5.6, y: 0.0, z: 2.8, room: 'granny_bedroom', neighbors: ['granny_out', 'granny_in'] },
-  { id: 'granny_in', x: -4.2, y: 0.0, z: 6.5, room: 'granny_bedroom', neighbors: ['granny_door'] },
+  { id: 'granny_in', x: -5.0, y: 0.0, z: 5.8, room: 'granny_bedroom', neighbors: ['granny_door'] },
 
   { id: 'empty_out', x: 3.2, y: 0.0, z: 1.2, room: 'living_room', neighbors: ['f1_living_s', 'f1_living_e', 'empty_door'] },
   { id: 'empty_door', x: 3.2, y: 0.0, z: 2.8, room: 'empty_room', neighbors: ['empty_out', 'empty_in'] },
@@ -89,13 +94,14 @@ const RAW_NODES: NavNode[] = [
   { id: 'b1_stair_land', x: 21.2, y: -4.0, z: -13.6, room: 'basement_hall', neighbors: ['s1b_bot', 'b1_e'] },
 
   // =====================================================================
-  // B1 (Y = -4.0) — Expanded garage, loop around pillars & rooms
+  // B1 (Y = -4.0) — Expanded garage, clean West loop around escape car
   // =====================================================================
   { id: 'b1_e', x: 20.8, y: -4.0, z: -6.5, room: 'basement_hall', neighbors: ['b1_stair_land', 'b1_c_n', 'b1_storage_out'] },
   { id: 'b1_c_n', x: 10.0, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_e', 'b1_garage_n', 'b1_c_m'] },
   { id: 'b1_c_m', x: 9.8, y: -4.0, z: -2.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_s', 'b1_storage_out'] },
-  { id: 'b1_garage_n', x: 0.5, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_w'] },
-  { id: 'b1_garage_w', x: -8.6, y: -4.0, z: -5.4, room: 'basement_hall', neighbors: ['b1_garage_n', 'b1_garage_s'] },
+  { id: 'b1_garage_n', x: 0.5, y: -4.0, z: -9.5, room: 'basement_hall', neighbors: ['b1_c_n', 'b1_garage_nw'] },
+  { id: 'b1_garage_nw', x: -8.8, y: -4.0, z: -9.2, room: 'basement_hall', neighbors: ['b1_garage_n', 'b1_garage_w'] },
+  { id: 'b1_garage_w', x: -8.8, y: -4.0, z: -1.5, room: 'basement_hall', neighbors: ['b1_garage_nw', 'b1_garage_s'] },
   { id: 'b1_garage_s', x: 0.5, y: -4.0, z: 1.5, room: 'basement_hall', neighbors: ['b1_garage_w', 'b1_c_m', 'b1_knife_out'] },
 
   { id: 'b1_knife_out', x: -2.8, y: -4.0, z: 2.8, room: 'basement_hall', neighbors: ['b1_garage_s', 'b1_knife_door'] },
@@ -138,22 +144,124 @@ function dist3(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, (a.y - b.y) * 1.4, a.z - b.z);
 }
 
+export function isWalkSegmentClear(
+  a: Vec3,
+  b: Vec3,
+  walls: readonly WallBox[],
+  clearance = 0.34,
+): boolean {
+  const walkWalls = walls.filter(
+    (w) => w.solid && !w.id?.startsWith('door_wall_'),
+  );
+  const ay = a.y + 0.55;
+  const by = b.y + 0.55;
+
+  if (!hasLineOfSight({ x: a.x, y: ay, z: a.z }, { x: b.x, y: by, z: b.z }, walkWalls)) {
+    return false;
+  }
+
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenXZ = Math.hypot(dx, dz);
+  if (lenXZ <= 0.05 || clearance <= 0) {
+    return true;
+  }
+
+  const px = (-dz / lenXZ) * clearance;
+  const pz = (dx / lenXZ) * clearance;
+
+  if (
+    !hasLineOfSight(
+      { x: a.x + px, y: ay, z: a.z + pz },
+      { x: b.x + px, y: by, z: b.z + pz },
+      walkWalls,
+    )
+  ) {
+    return false;
+  }
+  if (
+    !hasLineOfSight(
+      { x: a.x - px, y: ay, z: a.z - pz },
+      { x: b.x - px, y: by, z: b.z - pz },
+      walkWalls,
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function findNearestNavNode(
   pos: Vec3,
   options: NavQueryOptions = {},
 ): NavNode {
-  let best: NavNode = RAW_NODES[0];
-  let bestDist = Infinity;
+  if (!options.walls) {
+    let best: NavNode = RAW_NODES[0];
+    let bestDist = Infinity;
+
+    for (const node of RAW_NODES) {
+      if (!isNodeAllowed(node, options)) continue;
+      const d = dist3(pos, node);
+      if (d < bestDist) {
+        bestDist = d;
+        best = node;
+      }
+    }
+    return best;
+  }
+
+  const walls = options.walls;
+  const structuralWalkWalls = walls.filter(
+    (w) =>
+      w.solid &&
+      !w.id?.startsWith('furniture_') &&
+      !w.id?.startsWith('door_wall_'),
+  );
+  const posRoom = getRoomAtPosition(pos);
+
+  const tierBest: Array<{ node: NavNode; dist: number } | null> = [
+    null,
+    null,
+    null,
+    null,
+    null,
+  ];
 
   for (const node of RAW_NODES) {
     if (!isNodeAllowed(node, options)) continue;
     const d = dist3(pos, node);
-    if (d < bestDist) {
-      bestDist = d;
-      best = node;
+    const sameFloor = Math.abs(node.y - pos.y) <= 1.6;
+    const sameRoom = posRoom !== null && node.room === posRoom;
+
+    let tier = 4;
+    if (sameFloor && isWalkSegmentClear(pos, node, walls, 0.3)) {
+      tier = 0;
+    } else if (
+      sameFloor &&
+      sameRoom &&
+      hasLineOfSight(
+        { x: pos.x, y: pos.y + 0.55, z: pos.z },
+        { x: node.x, y: node.y + 0.55, z: node.z },
+        structuralWalkWalls,
+      )
+    ) {
+      tier = 1;
+    } else if (sameFloor && sameRoom) {
+      tier = 2;
+    } else if (sameFloor) {
+      tier = 3;
+    }
+
+    const prev = tierBest[tier];
+    if (!prev || d < prev.dist) {
+      tierBest[tier] = { node, dist: d };
     }
   }
-  return best;
+
+  for (const candidate of tierBest) {
+    if (candidate) return candidate.node;
+  }
+  return RAW_NODES[0];
 }
 
 function isPointAlongSegment(
@@ -215,7 +323,8 @@ export function findNavPath(
       }
       while (
         chain.length >= 2 &&
-        isPointAlongSegment(fromPos, chain[0], chain[1], 1.12)
+        isPointAlongSegment(fromPos, chain[0], chain[1], 1.12) &&
+        (!options.walls || isWalkSegmentClear(fromPos, chain[1], options.walls, 0.36))
       ) {
         chain.shift();
       }
@@ -226,7 +335,9 @@ export function findNavPath(
           chain[chain.length - 2],
           chain[chain.length - 1],
           0.92,
-        )
+        ) &&
+        (!options.walls ||
+          isWalkSegmentClear(chain[chain.length - 2], toPos, options.walls, 0.36))
       ) {
         chain.pop();
       }

@@ -11,8 +11,8 @@ import {
 import {
   computeSpatialAudio,
   SoundEngine,
-  type SurfaceType,
 } from '../audio/soundEngine';
+import { resolveRoomSurface } from '../audio/soundProfiles';
 import { GrannyAI } from '../entities/grannyAI';
 import { GrannyVisual } from '../entities/grannyModel';
 import { HeldItemView } from '../entities/heldItemView';
@@ -51,6 +51,7 @@ import {
   FLOOR_2F_Y,
   FLOOR_B1_Y,
   getRoomAtPosition,
+  GRANDFATHER_CLOCK_POS,
   PLAYER_START_SPAWN,
   type FullHouseWorldSpec,
 } from '../world/houseLayout';
@@ -152,6 +153,9 @@ export class GameEngine {
   private bambooShakeTimer = 0;
   private lastGruntTime = -10;
   private pendingNeedleCooldownOnPickup = false;
+  private readonly onGlobalGestureUnlock = (): void => {
+    this.sound.unlock();
+  };
 
   // Integrated drop / charge-throw state
   private throwHoldActive = false;
@@ -301,10 +305,16 @@ export class GameEngine {
       onDropHoldStart: () => this.handleDropHoldStart(),
       onDropHoldEnd: () => this.handleDropHoldEnd(),
       onUseItemClick: () => this.handleUseNeedle(),
-      onMenuOpen: () => this.pauseForModal(),
+      onMenuOpen: () => {
+        this.pauseForModal();
+        this.sound.setGameplayPaused(true);
+        this.sound.setMenuMusicActive(true);
+      },
       onDialogClose: () => {
         this.sound.playUiTap();
         if (this.phase === 'PLAYING' || this.phase === 'HIDING') {
+          this.sound.setMenuMusicActive(false);
+          this.sound.setGameplayPaused(false);
           this.input.setEnabled(true);
         }
       },
@@ -400,6 +410,14 @@ export class GameEngine {
       }
     });
 
+    window.addEventListener('pointerdown', this.onGlobalGestureUnlock, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener('keydown', this.onGlobalGestureUnlock, {
+      passive: true,
+      capture: true,
+    });
     this.syncCameraToPlayer();
     this.hud.setDeathVideoSrc(
       resolveAssetUrl('assets/custom/video/death_blackout.mp4'),
@@ -408,6 +426,9 @@ export class GameEngine {
     this.hud.showTitle(loadEndingsProgress());
     if (import.meta.env.DEV) {
       this.applyDevSceneFromUrl();
+    }
+    if (this.phase === 'TITLE') {
+      this.sound.setMenuMusicActive(true);
     }
     this.lastTime = performance.now();
     this.loop(this.lastTime);
@@ -539,9 +560,11 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setGameplayPaused(false);
+    this.sound.setMenuMusicActive(true);
     this.builtScene.tvStatic.setActive(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
     this.heldItemView.setHeldItem(null);
     this.cutscene.reset();
     this.builtScene.setCutsceneFloorMode('NONE');
@@ -582,6 +605,7 @@ export class GameEngine {
     this.ending2ImageSrc = createEnding2FallbackDataUrl();
 
     const manifest = await loadCustomAssetManifest();
+    this.sound.preloadAudioManifest(manifest.audio, import.meta.env.BASE_URL);
     const tvRel = manifest.images.tv_static_photo;
     if (tvRel) {
       const img = new Image();
@@ -664,6 +688,10 @@ export class GameEngine {
     this.sound.unlock();
     this.hud.unlockDeathVideo();
     this.sound.playUiTap();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
 
     this.clearTrapMeshes();
     this.builtScene.dispose();
@@ -781,7 +809,10 @@ export class GameEngine {
     this.builtScene.resetAllRoomLightsOff();
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
     this.builtScene.tvStatic.setActive(false);
     this.recoverLostItemsTo(this.lastSafePos);
     this.needleProjectile.clear();
@@ -1230,7 +1261,11 @@ export class GameEngine {
         this.player.yaw,
         16,
       );
-      this.sound.playDoorCreak(true, spatial.pan);
+      this.sound.playDoorCreak(
+        true,
+        spatial.pan,
+        doorVis.def.id === 'prison_door',
+      );
     }
   }
 
@@ -1239,10 +1274,18 @@ export class GameEngine {
     this.sound.unlock();
 
     if (this.phase === 'HIDING') {
+      const prevHideType = this.player.hidingSpot?.type;
       this.player.exitHiding();
       this.granny.notifyPlayerExitedHide();
       this.phase = 'PLAYING';
-      this.sound.playHide(false);
+      this.sound.playHide(
+        false,
+        prevHideType === 'locker'
+          ? 'closet'
+          : prevHideType === 'table'
+            ? 'table'
+            : 'bed',
+      );
       this.hud.showToast('은신처에서 나왔다.', 1600);
       return;
     }
@@ -1288,7 +1331,11 @@ export class GameEngine {
         this.player.yaw,
         16,
       );
-      this.sound.playDoorCreak(doorVis.def.isOpen, spatial.pan);
+      this.sound.playDoorCreak(
+        doorVis.def.isOpen,
+        spatial.pan,
+        target.doorId === 'prison_door',
+      );
       return;
     }
 
@@ -1332,7 +1379,14 @@ export class GameEngine {
       this.throwHoldActive = false;
       this.throwHoldElapsed = 0;
       this.phase = 'HIDING';
-      this.sound.playHide(true);
+      this.sound.playHide(
+        true,
+        spot.type === 'locker'
+          ? 'closet'
+          : spot.type === 'table'
+            ? 'table'
+            : 'bed',
+      );
       this.hud.showToast(
         spotted
           ? '들킨 채로 숨었다!'
@@ -1423,7 +1477,7 @@ export class GameEngine {
         this.state.startNeedleRecoveryCooldown();
         this.heldItemView.setHeldItem('needle');
         this.syncWorldItemsVisuals();
-        this.sound.playItemPickup();
+        this.sound.playNeedleReload();
         this.hud.showToast('바늘 회수! (재사용 대기 1분 30초)', 3000);
       }
       return;
@@ -1679,6 +1733,11 @@ export class GameEngine {
         if (this.teacherPark.isPlayerInsideStorage(dropPos)) {
           this.madeLoudNoiseInStorage = true;
         }
+        if (target.itemId === 'needle') {
+          this.sound.playNeedleReload();
+        }
+      } else if (target.itemId === 'needle') {
+        this.sound.playNeedleReload();
       } else {
         this.sound.playItemPickup();
       }
@@ -1966,8 +2025,7 @@ export class GameEngine {
         seq.videoFallbackElapsed = 0;
         seq.lastVideoTime = 0;
         seq.videoStallSec = 0;
-        this.sound.updateTensionHeartbeat(0, 0, false);
-        this.sound.setTvStaticVolume(false);
+        this.sound.stopGameplayLoops();
         this.hud.showJumpscare(false);
         this.hud.startDeathBlackoutVideo(
           this.settings.volume,
@@ -2148,6 +2206,8 @@ export class GameEngine {
     this.updateLivingRoomTv(dt);
     if (!this.hud.isOpaqueScreenVisible() && !this.hud.isModalOpen()) {
       this.builtScene.updateAmbientDust(dt);
+      this.builtScene.clockPendulumPivot.rotation.z =
+        Math.sin(this.elapsed * Math.PI) * 0.14;
     }
 
     if (this.phase === 'DYING') {
@@ -2202,7 +2262,16 @@ export class GameEngine {
       if (this.teacherGraceTimer > 0) {
         this.teacherGraceTimer = Math.max(0, this.teacherGraceTimer - dt);
       }
+      const prevNeedleCooldown = this.state.needleCooldownSec;
       this.state.tickTimers(dt);
+      if (
+        prevNeedleCooldown > 0 &&
+        this.state.needleCooldownSec <= 0 &&
+        this.state.heldItem === 'needle'
+      ) {
+        this.sound.playNeedleReload();
+        this.hud.showToast('바늘 재장전 완료!', 2000);
+      }
 
       if (this.throwHoldActive) {
         if (!this.state.heldItem || this.phase !== 'PLAYING') {
@@ -2274,16 +2343,7 @@ export class GameEngine {
           this.sound.playWoodCreak();
           this.alertGrannyNoise(this.player.pos, 14.5);
         } else {
-          const stepRoom = getRoomAtPosition(this.player.pos);
-          const surface: SurfaceType =
-            stepRoom === 'bathroom_2f' || stepRoom === 'kitchen'
-              ? 'tile'
-              : stepRoom === 'prison' ||
-                  stepRoom === 'basement_hall' ||
-                  stepRoom === 'knife_room' ||
-                  stepRoom === 'storage_room'
-                ? 'concrete'
-                : 'wood';
+          const surface = resolveRoomSurface(getRoomAtPosition(this.player.pos));
           this.sound.playFootstep(events.fastStep, surface);
           this.alertGrannyNoise(this.player.pos, events.fastStep ? 16.0 : 6.0);
         }
@@ -2608,7 +2668,17 @@ export class GameEngine {
       );
 
       if (grannyRes.stepped) {
-        this.sound.playGrannyFootstep(grannySpatial.gain, grannySpatial.pan);
+        const grannySurface = resolveRoomSurface(
+          getRoomAtPosition(this.granny.pos),
+        );
+        const grannyRunning =
+          this.granny.state === 'CHASE' || this.granny.state === 'RUSH_TO_BED';
+        this.sound.playGrannyFootstep(
+          grannySpatial.gain,
+          grannySpatial.pan,
+          grannySurface,
+          grannyRunning,
+        );
       }
 
       this.grannyVisual.root.visible =
@@ -2691,6 +2761,13 @@ export class GameEngine {
         grannyDanger,
         this.phase === 'HIDING',
       );
+      this.sound.updateHouseAmbience(
+        dt,
+        this.player.pos,
+        this.player.yaw,
+        GRANDFATHER_CLOCK_POS,
+        true,
+      );
       this.syncCameraToPlayer();
       this.activeTarget = this.findTargetedInteractable();
 
@@ -2768,8 +2845,10 @@ export class GameEngine {
     this.phase = 'ENDING_1';
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
     this.needleProjectile.clear();
     this.thrownItem.clear();
     this.heldItemView.setHeldItem(null);
@@ -2786,8 +2865,10 @@ export class GameEngine {
     this.phase = 'ENDING_2';
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
-    this.sound.setTvStaticVolume(false);
-    this.sound.updateTensionHeartbeat(0, 0, false);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
+    this.sound.setGameplayPaused(false);
     this.needleProjectile.clear();
     this.thrownItem.clear();
     this.heldItemView.setHeldItem(null);
@@ -2806,6 +2887,7 @@ export class GameEngine {
     );
     if (!devScene) return;
 
+    this.sound.setMenuMusicActive(false);
     this.hud.titleScreen.hidden = true;
     this.hud.dayCurtain.hidden = true;
 
@@ -3327,10 +3409,34 @@ export class GameEngine {
       this.activeTarget = this.findTargetedInteractable();
       return;
     }
+
+    if (devScene === 'living_clock') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.sound.setMenuMusicActive(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('living_room', true);
+      this.player.resetPosition({ x: 2.9, y: FLOOR_1F_Y, z: -5.6 });
+      this.player.yaw = -Math.PI / 2;
+      this.player.pitch = 0.04;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
   }
 
   public destroy(): void {
     cancelAnimationFrame(this.rafId);
+    window.removeEventListener('pointerdown', this.onGlobalGestureUnlock, true);
+    window.removeEventListener('keydown', this.onGlobalGestureUnlock, true);
+    this.sound.stopGameplayLoops();
+    this.sound.stopJumpscare();
+    this.sound.setMenuMusicActive(false);
     this.releaseWakeLock();
     this.clearTrapMeshes();
     this.needleProjectile.clear();

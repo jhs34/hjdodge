@@ -278,4 +278,24 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
     expect(state.flashlightOn).toBe(false);
     expect(state.toggleFlashlight()).toBe('EMPTY');
   });
+
+  it('resets flashlight battery to 100% and turns flashlight off when respawning on next day after death', () => {
+    const world = createFullHouseWorldSpec();
+    const state = new GameState([1, 2, 3], 0, 0);
+
+    expect(state.toggleFlashlight()).toBe('ON');
+    state.tickFlashlight(180);
+    expect(state.flashlightBattery).toBeCloseTo(40, 4);
+    expect(state.flashlightOn).toBe(true);
+
+    const outcome = state.advanceDayOrGameOver(
+      '형진할매에게 붙잡혔다.',
+      { x: 0, y: FLOOR_2F_Y, z: 0 },
+      world.items,
+    );
+    expect(outcome).toBe('NEXT_DAY');
+    expect(state.day).toBe(2);
+    expect(state.flashlightOn).toBe(false);
+    expect(state.flashlightBattery).toBe(FLASHLIGHT_MAX_BATTERY);
+  });
 });

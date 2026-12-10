@@ -938,6 +938,10 @@ export class HudController {
     }, 150);
   }
 
+  public isPauseMenuOpen(): boolean {
+    return this.pauseDialog.open;
+  }
+
   public isModalOpen(): boolean {
     return (
       this.pauseDialog.open ||

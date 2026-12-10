@@ -31,6 +31,7 @@ import {
   FLOOR_1F_Y,
   FLOOR_2F_Y,
   FLOOR_B1_Y,
+  GRANDFATHER_CLOCK_POS,
 } from './houseLayout';
 
 export interface DoorVisual {
@@ -59,6 +60,7 @@ export interface BuiltHouseScene {
   batteryMeshes: Map<string, THREE.Group>;
   roomLights: Map<RoomLightId, RoomLightRig>;
   trapsGroup: THREE.Group;
+  clockPendulumPivot: THREE.Object3D;
   emptyRoomLight: THREE.PointLight;
   emptyBulbMat: THREE.MeshBasicMaterial;
   blanketHeatLight: THREE.PointLight;
@@ -1126,6 +1128,162 @@ export function buildFullHouseScene(
 
   b1f.flushInto(floor1Group);
 
+  // 1F Living Room Antique Grandfather Clock (East wall, facing West into Living Room)
+  const clockGroup = new THREE.Group();
+  clockGroup.position.set(GRANDFATHER_CLOCK_POS.x, f1, GRANDFATHER_CLOCK_POS.z);
+  clockGroup.rotation.y = -Math.PI / 2;
+
+  const clockWoodMat = woodMat;
+  const clockTrimMat = new THREE.MeshPhongMaterial({
+    color: 0x261610,
+    shininess: 22,
+  });
+  const clockCavityMat = new THREE.MeshPhongMaterial({
+    color: 0x0d0907,
+    shininess: 4,
+  });
+  const clockBrassMat = new THREE.MeshPhongMaterial({
+    color: 0xc9a046,
+    emissive: 0x261b05,
+    emissiveIntensity: 0.35,
+    shininess: 85,
+  });
+  const clockGlassMat = new THREE.MeshPhongMaterial({
+    color: 0x8ea4a0,
+    transparent: true,
+    opacity: 0.2,
+    shininess: 90,
+  });
+
+  // Plinth base & stepped waist collar
+  addBox(clockGroup, 0.84, 0.42, 0.78, 0, 0.21, 0, clockWoodMat);
+  addBox(clockGroup, 0.76, 0.08, 0.7, 0, 0.46, 0, clockTrimMat);
+  // Waist housing with recessed pendulum window
+  addBox(clockGroup, 0.68, 1.24, 0.16, 0, 1.12, -0.22, clockWoodMat);
+  addBox(clockGroup, 0.12, 1.24, 0.56, -0.28, 1.12, 0.04, clockWoodMat);
+  addBox(clockGroup, 0.12, 1.24, 0.56, 0.28, 1.12, 0.04, clockWoodMat);
+  addBox(clockGroup, 0.44, 1.16, 0.04, 0, 1.12, -0.13, clockCavityMat, false, true);
+  // Front waist frame & smoked glass door
+  addBox(clockGroup, 0.68, 0.07, 0.06, 0, 1.71, 0.3, clockTrimMat);
+  addBox(clockGroup, 0.68, 0.07, 0.06, 0, 0.53, 0.3, clockTrimMat);
+  addBox(clockGroup, 0.44, 1.12, 0.014, 0, 1.12, 0.29, clockGlassMat, false, false);
+
+  // Hood housing, arched pediment crown & brass finials
+  addBox(clockGroup, 0.76, 0.64, 0.68, 0, 2.04, 0.02, clockWoodMat);
+  addBox(clockGroup, 0.84, 0.1, 0.74, 0, 2.38, 0.02, clockTrimMat);
+  const archMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.32, 0.68, 16, 1, false, -Math.PI / 2, Math.PI),
+    clockWoodMat,
+  );
+  archMesh.rotation.set(-Math.PI / 2, 0, 0);
+  archMesh.position.set(0, 2.43, 0.02);
+  archMesh.castShadow = true;
+  clockGroup.add(archMesh);
+  for (const fx of [-0.34, 0, 0.34]) {
+    const fy = fx === 0 ? 2.81 : 2.52;
+    const finial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.036, 0.15, 10),
+      clockBrassMat,
+    );
+    finial.position.set(fx, fy, 0.26);
+    clockGroup.add(finial);
+  }
+
+  // Procedural antique parchment Roman dial texture
+  const dialCanvas = document.createElement('canvas');
+  dialCanvas.width = 256;
+  dialCanvas.height = 256;
+  const dCtx = dialCanvas.getContext('2d');
+  if (dCtx) {
+    const grad = dCtx.createRadialGradient(128, 128, 14, 128, 128, 124);
+    grad.addColorStop(0, '#ddd2b6');
+    grad.addColorStop(0.76, '#b5a27d');
+    grad.addColorStop(1, '#5d492d');
+    dCtx.fillStyle = grad;
+    dCtx.fillRect(0, 0, 256, 256);
+
+    dCtx.strokeStyle = '#241a10';
+    dCtx.lineWidth = 4;
+    dCtx.beginPath();
+    dCtx.arc(128, 128, 112, 0, Math.PI * 2);
+    dCtx.stroke();
+
+    dCtx.lineWidth = 1.6;
+    dCtx.beginPath();
+    dCtx.arc(128, 128, 98, 0, Math.PI * 2);
+    dCtx.stroke();
+
+    const romans = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+    dCtx.fillStyle = '#1b130b';
+    dCtx.font = 'bold 18px Georgia, serif';
+    dCtx.textAlign = 'center';
+    dCtx.textBaseline = 'middle';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+      dCtx.fillText(romans[i], 128 + Math.cos(a) * 78, 128 + Math.sin(a) * 78);
+    }
+    // Grim clock hands near midnight (11:55)
+    dCtx.strokeStyle = '#150e08';
+    dCtx.lineCap = 'round';
+    dCtx.lineWidth = 6;
+    dCtx.beginPath();
+    dCtx.moveTo(128, 128);
+    dCtx.lineTo(128 - 22, 128 - 44);
+    dCtx.stroke();
+    dCtx.lineWidth = 4;
+    dCtx.beginPath();
+    dCtx.moveTo(128, 128);
+    dCtx.lineTo(128 - 20, 128 - 78);
+    dCtx.stroke();
+    dCtx.fillStyle = '#5c1812';
+    dCtx.beginPath();
+    dCtx.arc(128, 128, 6, 0, Math.PI * 2);
+    dCtx.fill();
+  }
+  const dialTexture = new THREE.CanvasTexture(dialCanvas);
+  dialTexture.colorSpace = THREE.SRGBColorSpace;
+  staticBuiltTextures.push(dialTexture);
+
+  const dialBezel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.26, 0.04, 24),
+    clockBrassMat,
+  );
+  dialBezel.rotation.x = Math.PI / 2;
+  dialBezel.position.set(0, 2.05, 0.35);
+  clockGroup.add(dialBezel);
+
+  const dialFace = new THREE.Mesh(
+    new THREE.CircleGeometry(0.23, 24),
+    new THREE.MeshPhongMaterial({
+      map: dialTexture,
+      emissive: 0x382d1a,
+      emissiveIntensity: 0.28,
+      shininess: 18,
+    }),
+  );
+  dialFace.position.set(0, 2.05, 0.374);
+  clockGroup.add(dialFace);
+
+  // Swinging brass pendulum inside waist recess
+  const clockPendulumPivot = new THREE.Group();
+  clockPendulumPivot.position.set(0, 1.62, 0.11);
+  const pRod = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.014, 0.86, 8),
+    clockBrassMat,
+  );
+  pRod.position.y = -0.43;
+  clockPendulumPivot.add(pRod);
+  const pBob = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.115, 0.115, 0.036, 18),
+    clockBrassMat,
+  );
+  pBob.rotation.x = Math.PI / 2;
+  pBob.position.y = -0.84;
+  clockPendulumPivot.add(pBob);
+  clockGroup.add(clockPendulumPivot);
+
+  floor1Group.add(clockGroup);
+
   // Kitchen Sink
   const kitchenSinkGroup = new THREE.Group();
   kitchenSinkGroup.position.set(-20.5, f1, -3.6);
@@ -1926,6 +2084,7 @@ export function buildFullHouseScene(
     batteryMeshes,
     roomLights,
     trapsGroup,
+    clockPendulumPivot,
     emptyRoomLight,
     emptyBulbMat,
     blanketHeatLight,

@@ -1,4 +1,21 @@
-export type SurfaceType = 'wood' | 'tile' | 'concrete';
+import {
+  advanceSlowMotorCycle,
+  computeFootstepVariation,
+  computeGrannyLaughPitchCurve,
+  computeHeavyRingFadeSchedule,
+  computeTrapPitch,
+  createSlowMotorState,
+  getAudioClipSpec,
+  getFootstepSlotPool,
+  pickVariationIndex,
+  resolveDoorSlot,
+  resolveHideSlot,
+  rollClockHeavyRingIntervalSec,
+  type SlowMotorState,
+  type SurfaceType,
+} from './soundProfiles';
+
+export type { SurfaceType } from './soundProfiles';
 
 export interface SpatialAudioParams {
   gain: number;
@@ -31,12 +48,25 @@ export function computeSpatialAudio(
   return { gain, pan };
 }
 
+function resolveAudioAssetUrl(baseUrl: string, relPath: string): string {
+  if (/^(https?:|data:|blob:)/i.test(relPath)) return relPath;
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const cleanRel = relPath.startsWith('/') ? relPath.slice(1) : relPath;
+  return `${normalizedBase}${cleanRel}`;
+}
+
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private gameplayGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private ambienceGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
+  private menuMusicGain: GainNode | null = null;
+  private jumpscareGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private hallConvolver: ConvolverNode | null = null;
+  private hallReverbBuffer: AudioBuffer | null = null;
 
   private noiseBuffer: AudioBuffer | null = null;
   private ambienceStarted = false;
@@ -49,11 +79,43 @@ export class SoundEngine {
   private muted = false;
   private masterVolume = 0.8;
   private paused = false;
+  private gameplayPaused = false;
 
   private grannyFootstepUrl: string | null = null;
   private grannyFootstepBuffer: AudioBuffer | null = null;
   private grannyFootstepLoading = false;
   private activeCustomAudio: HTMLAudioElement | null = null;
+
+  private manifestUrls = new Map<string, string>();
+  private rawAudioBytes = new Map<string, ArrayBuffer>();
+  private audioBank = new Map<string, AudioBuffer>();
+  private fetchingSlots = new Set<string>();
+  private decodingSlots = new Set<string>();
+
+  private lastStepIndices = new Map<string, number>();
+  private lastGrannyLaughIndex = -1;
+
+  private menuMusicDesired = false;
+  private menuMusicSource: AudioBufferSourceNode | null = null;
+  private menuMusicGeneration = 0;
+
+  private houseAmbienceRunning = false;
+  private slowMotorState: SlowMotorState = createSlowMotorState(16.0);
+  private slowMotorSource: AudioBufferSourceNode | null = null;
+  private slowMotorDryGain: GainNode | null = null;
+  private slowMotorWetGain: GainNode | null = null;
+
+  private clockTickSource: AudioBufferSourceNode | null = null;
+  private clockTickGain: GainNode | null = null;
+  private clockTickPanner: StereoPannerNode | null = null;
+
+  private clockRingTimer = 22.0;
+  private clockRingActive = false;
+  private clockRingSource: AudioBufferSourceNode | null = null;
+  private clockRingDistGain: GainNode | null = null;
+  private clockRingPanner: StereoPannerNode | null = null;
+
+  private activeJumpscareSource: AudioBufferSourceNode | null = null;
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -84,21 +146,60 @@ export class SoundEngine {
     ) {
       void this.decodeGrannyFootstep(this.grannyFootstepUrl);
     }
+
+    for (const [slot, bytes] of this.rawAudioBytes.entries()) {
+      if (!this.audioBank.has(slot) && !this.decodingSlots.has(slot)) {
+        void this.decodeRawSlot(slot, bytes);
+      }
+    }
+    for (const [slot, url] of this.manifestUrls.entries()) {
+      if (
+        !this.audioBank.has(slot) &&
+        !this.rawAudioBytes.has(slot) &&
+        !this.fetchingSlots.has(slot)
+      ) {
+        void this.fetchAndCacheSlot(slot, url);
+      }
+    }
+
+    if (this.menuMusicDesired && !this.menuMusicSource) {
+      this.tryStartMenuMusic();
+    }
   }
 
   private setupMasterBus(): void {
     if (!this.ctx) return;
     const ctx = this.ctx;
     this.masterGain = ctx.createGain();
+    this.gameplayGain = ctx.createGain();
     this.sfxGain = ctx.createGain();
     this.ambienceGain = ctx.createGain();
+    this.uiGain = ctx.createGain();
+    this.menuMusicGain = ctx.createGain();
+    this.jumpscareGain = ctx.createGain();
 
     this.sfxGain.gain.value = 1.0;
-    this.ambienceGain.gain.value = 0.85;
-    this.masterGain.gain.value = this.muted || this.paused ? 0 : this.masterVolume;
+    this.ambienceGain.gain.value = 0.88;
+    this.gameplayGain.gain.value = this.gameplayPaused ? 0 : 1.0;
+    this.uiGain.gain.value = 1.0;
+    this.menuMusicGain.gain.value = 0;
+    this.jumpscareGain.gain.value = 1.0;
+    this.masterGain.gain.value =
+      this.muted || this.paused ? 0 : this.masterVolume;
 
-    this.sfxGain.connect(this.masterGain);
-    this.ambienceGain.connect(this.masterGain);
+    this.sfxGain.connect(this.gameplayGain);
+    this.ambienceGain.connect(this.gameplayGain);
+    this.gameplayGain.connect(this.masterGain);
+    this.uiGain.connect(this.masterGain);
+    this.menuMusicGain.connect(this.masterGain);
+    this.jumpscareGain.connect(this.masterGain);
+
+    if (typeof ctx.createConvolver === 'function') {
+      const convolver = ctx.createConvolver();
+      convolver.buffer = this.getHallReverbBuffer();
+      convolver.connect(this.ambienceGain);
+      this.hallConvolver = convolver;
+    }
 
     if (typeof ctx.createDynamicsCompressor === 'function') {
       this.compressor = ctx.createDynamicsCompressor();
@@ -114,13 +215,55 @@ export class SoundEngine {
     }
   }
 
+  private getHallReverbBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (this.hallReverbBuffer) return this.hallReverbBuffer;
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.floor(sampleRate * 2.4);
+    const buffer = this.ctx.createBuffer(2, length, sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const earlyBoost = i < sampleRate * 0.12 ? 1.35 : 1.0;
+        const env = Math.pow(1 - t, 2.75) * earlyBoost;
+        const sample = (Math.random() * 2 - 1) * env;
+        lp = lp * 0.72 + sample * 0.28;
+        data[i] = lp;
+      }
+    }
+    this.hallReverbBuffer = buffer;
+    return buffer;
+  }
+
   private syncMasterGain(): void {
-    const target = this.muted || this.paused ? 0 : this.masterVolume;
+    const masterTarget = this.muted || this.paused ? 0 : this.masterVolume;
+    const gameplayTarget = this.gameplayPaused ? 0 : 1;
     if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(
+        masterTarget,
+        this.ctx.currentTime,
+        0.02,
+      );
+    }
+    if (this.ctx && this.gameplayGain) {
+      this.gameplayGain.gain.setTargetAtTime(
+        gameplayTarget,
+        this.ctx.currentTime,
+        0.025,
+      );
     }
     if (this.activeCustomAudio) {
-      this.activeCustomAudio.volume = Math.max(0, Math.min(1, target * 0.92));
+      this.activeCustomAudio.volume = Math.max(
+        0,
+        Math.min(
+          1,
+          (this.muted || this.paused || this.gameplayPaused
+            ? 0
+            : masterTarget) * 0.92,
+        ),
+      );
     }
   }
 
@@ -147,6 +290,497 @@ export class SoundEngine {
     }
     if (paused && this.activeCustomAudio) {
       this.activeCustomAudio.pause();
+    }
+  }
+
+  public setGameplayPaused(paused: boolean): void {
+    this.gameplayPaused = paused;
+    this.syncMasterGain();
+    if (paused && this.activeCustomAudio) {
+      this.activeCustomAudio.pause();
+    }
+  }
+
+  public preloadAudioManifest(
+    audioMap: Record<string, string>,
+    baseUrl: string,
+  ): void {
+    const priorityOrder = [
+      'bg_menu_loop',
+      'granny_jumpscare',
+      'door_open',
+      'door_close',
+      'closet_open',
+      'closet_close',
+      'metal_door_open',
+      'player_heartbeat',
+      'bear_trap',
+      'gun_shot',
+      'gun_reload',
+      'granny_laugh_1',
+      'granny_laugh_2',
+      'player_step_wood_1',
+      'player_step_wood_2',
+      'player_run_wood_1',
+      'player_run_wood_2',
+      'granny_step_wood_1',
+      'granny_step_wood_2',
+      'granny_run_wood_1',
+      'granny_run_wood_2',
+      'player_step_stone_1',
+      'player_run_stone_1',
+      'granny_step_stone_1',
+      'granny_run_stone_1',
+      'player_step_metal_1',
+      'player_step_metal_2',
+      'player_run_metal_1',
+      'player_run_metal_2',
+      'granny_step_metal_1',
+      'granny_step_metal_2',
+      'granny_run_metal_1',
+      'granny_run_metal_2',
+      'clock_ticking',
+      'slow_motor_loop',
+      'clock_heavy_ring',
+    ];
+    const entries = Object.entries(audioMap);
+    entries.sort(([a], [b]) => {
+      const ia = priorityOrder.indexOf(a);
+      const ib = priorityOrder.indexOf(b);
+      if (ia === -1 && ib === -1) return 0;
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+    for (const [slot, relPath] of entries) {
+      if (!relPath) continue;
+      const fullUrl = resolveAudioAssetUrl(baseUrl, relPath);
+      this.manifestUrls.set(slot, fullUrl);
+    }
+
+    const queue = [...entries];
+    const workerCount = Math.min(4, queue.length);
+    for (let i = 0; i < workerCount; i++) {
+      void (async () => {
+        while (queue.length > 0) {
+          const item = queue.shift();
+          if (!item) break;
+          const [slot] = item;
+          const url = this.manifestUrls.get(slot);
+          if (url && !this.audioBank.has(slot) && !this.rawAudioBytes.has(slot)) {
+            await this.fetchAndCacheSlot(slot, url);
+          }
+        }
+      })();
+    }
+  }
+
+  private async fetchAndCacheSlot(slot: string, url: string): Promise<void> {
+    if (this.fetchingSlots.has(slot) || this.audioBank.has(slot)) return;
+    this.fetchingSlots.add(slot);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const arr = await res.arrayBuffer();
+      this.rawAudioBytes.set(slot, arr);
+      if (this.ctx) {
+        await this.decodeRawSlot(slot, arr);
+      }
+    } catch {
+      // Keep synth fallback intact if fetch fails offline
+    } finally {
+      this.fetchingSlots.delete(slot);
+    }
+  }
+
+  private async decodeRawSlot(slot: string, bytes: ArrayBuffer): Promise<void> {
+    if (!this.ctx || this.audioBank.has(slot) || this.decodingSlots.has(slot)) {
+      return;
+    }
+    this.decodingSlots.add(slot);
+    try {
+      const decoded = await this.ctx.decodeAudioData(bytes.slice(0));
+      this.audioBank.set(slot, decoded);
+      this.rawAudioBytes.delete(slot);
+      if (slot === 'bg_menu_loop' && this.menuMusicDesired) {
+        this.tryStartMenuMusic();
+      } else if (this.houseAmbienceRunning) {
+        if (slot === 'slow_motor_loop' && !this.slowMotorSource) {
+          this.ensureSlowMotorRunning();
+        } else if (slot === 'clock_ticking' && !this.clockTickSource) {
+          this.ensureClockTickRunning();
+        }
+      }
+    } catch {
+      // Fall back to synthesized SFX if decode fails
+    } finally {
+      this.decodingSlots.delete(slot);
+    }
+  }
+
+  private playDecodedSlot(
+    slot: string,
+    opts: {
+      gain?: number;
+      rate?: number;
+      pan?: number;
+      filterHz?: number;
+      bus?: 'sfx' | 'jumpscare';
+    } = {},
+  ): boolean {
+    if (!this.ctx || this.muted) return false;
+    const buffer = this.audioBank.get(slot);
+    if (!buffer) return false;
+
+    const spec = getAudioClipSpec(slot);
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    if (opts.rate !== undefined) {
+      src.playbackRate.setValueAtTime(opts.rate, now);
+    }
+
+    const gain = this.ctx.createGain();
+    const level = Math.max(
+      0.001,
+      Math.min(1.4, (opts.gain ?? 0.6) * spec.gainBoost),
+    );
+    gain.gain.setValueAtTime(level, now);
+
+    let lastNode: AudioNode = src;
+    if (opts.filterHz !== undefined && opts.filterHz > 120) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(opts.filterHz, now);
+      lastNode.connect(filter);
+      lastNode = filter;
+    }
+
+    lastNode.connect(gain);
+
+    if (opts.bus === 'jumpscare') {
+      this.stopJumpscare();
+      gain.connect(this.jumpscareGain ?? this.masterGain ?? this.ctx.destination);
+      this.activeJumpscareSource = src;
+      src.onended = () => {
+        if (this.activeJumpscareSource === src) {
+          this.activeJumpscareSource = null;
+        }
+      };
+    } else {
+      this.connectSfx(gain, opts.pan ?? 0);
+    }
+
+    const offset = Math.min(
+      Math.max(0, buffer.duration - 0.04),
+      spec.trimStartSec,
+    );
+    src.start(now, offset);
+    return true;
+  }
+
+  public setMenuMusicActive(active: boolean): void {
+    this.menuMusicDesired = active;
+    if (active) {
+      this.tryStartMenuMusic();
+      return;
+    }
+    if (this.ctx && this.menuMusicGain) {
+      this.menuMusicGeneration += 1;
+      const gen = this.menuMusicGeneration;
+      const now = this.ctx.currentTime;
+      this.menuMusicGain.gain.setTargetAtTime(0, now, 0.08);
+      window.setTimeout(() => {
+        if (!this.menuMusicDesired && this.menuMusicGeneration === gen) {
+          this.stopMenuMusicSource();
+        }
+      }, 360);
+    } else {
+      this.stopMenuMusicSource();
+    }
+  }
+
+  private tryStartMenuMusic(): void {
+    if (!this.menuMusicDesired || !this.ctx || !this.menuMusicGain) return;
+    const buffer = this.audioBank.get('bg_menu_loop');
+    if (!buffer) return;
+
+    this.menuMusicGeneration += 1;
+    const now = this.ctx.currentTime;
+    if (!this.menuMusicSource) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(this.menuMusicGain);
+      src.start(now);
+      this.menuMusicSource = src;
+    }
+    this.menuMusicGain.gain.setTargetAtTime(0.24, now, 0.14);
+  }
+
+  private stopMenuMusicSource(): void {
+    if (this.menuMusicSource) {
+      try {
+        this.menuMusicSource.stop();
+        this.menuMusicSource.disconnect();
+      } catch {
+        // Ignore stopped source errors
+      }
+      this.menuMusicSource = null;
+    }
+  }
+
+  private ensureSlowMotorRunning(): void {
+    if (!this.ctx || !this.ambienceGain || this.slowMotorSource) return;
+    const buffer = this.audioBank.get('slow_motor_loop');
+    if (!buffer) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const dry = this.ctx.createGain();
+    dry.gain.value = this.slowMotorState.dryGain;
+    src.connect(dry);
+    dry.connect(this.ambienceGain);
+
+    const wet = this.ctx.createGain();
+    wet.gain.value = this.slowMotorState.wetGain;
+    src.connect(wet);
+    if (this.hallConvolver) {
+      wet.connect(this.hallConvolver);
+    } else {
+      wet.connect(this.ambienceGain);
+    }
+
+    src.start(this.ctx.currentTime);
+    this.slowMotorSource = src;
+    this.slowMotorDryGain = dry;
+    this.slowMotorWetGain = wet;
+  }
+
+  private ensureClockTickRunning(): void {
+    if (!this.ctx || !this.ambienceGain || this.clockTickSource) return;
+    const buffer = this.audioBank.get('clock_ticking');
+    if (!buffer) return;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+
+    const wet = this.ctx.createGain();
+    wet.gain.value = 0.08;
+
+    src.connect(gain);
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = 0;
+      gain.connect(panner);
+      panner.connect(this.ambienceGain);
+      this.clockTickPanner = panner;
+    } else {
+      gain.connect(this.ambienceGain);
+    }
+
+    gain.connect(wet);
+    if (this.hallConvolver) {
+      wet.connect(this.hallConvolver);
+    }
+
+    src.start(this.ctx.currentTime);
+    this.clockTickSource = src;
+    this.clockTickGain = gain;
+  }
+
+  private startClockHeavyRing(spatial: SpatialAudioParams): void {
+    if (!this.ctx || !this.ambienceGain || this.clockRingActive) return;
+    const buffer = this.audioBank.get('clock_heavy_ring');
+    if (!buffer) return;
+
+    const sched = computeHeavyRingFadeSchedule();
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const envGain = this.ctx.createGain();
+    envGain.gain.setValueAtTime(1.0, now);
+    envGain.gain.setValueAtTime(1.0, now + sched.fadeStartSec);
+    envGain.gain.linearRampToValueAtTime(0.0001, now + sched.fadeEndSec);
+
+    const distGain = this.ctx.createGain();
+    distGain.gain.setValueAtTime(
+      Math.max(0.06, Math.min(0.68, spatial.gain * 0.68)),
+      now,
+    );
+
+    const wetGain = this.ctx.createGain();
+    wetGain.gain.setValueAtTime(0.32, now);
+
+    src.connect(envGain);
+    envGain.connect(distGain);
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(spatial.pan, now);
+      distGain.connect(panner);
+      panner.connect(this.ambienceGain);
+      this.clockRingPanner = panner;
+    } else {
+      distGain.connect(this.ambienceGain);
+    }
+
+    distGain.connect(wetGain);
+    if (this.hallConvolver) {
+      wetGain.connect(this.hallConvolver);
+    }
+
+    this.clockRingActive = true;
+    this.clockRingSource = src;
+    this.clockRingDistGain = distGain;
+    src.onended = () => {
+      if (this.clockRingSource === src) {
+        this.clockRingActive = false;
+        this.clockRingSource = null;
+        this.clockRingDistGain = null;
+        this.clockRingPanner = null;
+      }
+    };
+
+    src.start(now, 0);
+    src.stop(now + sched.stopSec);
+  }
+
+  public updateHouseAmbience(
+    dt: number,
+    playerPos: { x: number; y: number; z: number },
+    playerYaw: number,
+    clockPos: { x: number; y: number; z: number },
+    isPlaying: boolean,
+  ): void {
+    if (!isPlaying) {
+      this.stopGameplayLoops();
+      return;
+    }
+
+    this.houseAmbienceRunning = true;
+    if (!this.ctx) return;
+
+    this.ensureSlowMotorRunning();
+    this.ensureClockTickRunning();
+
+    const now = this.ctx.currentTime;
+    this.slowMotorState = advanceSlowMotorCycle(this.slowMotorState, dt);
+    if (this.slowMotorDryGain) {
+      this.slowMotorDryGain.gain.setTargetAtTime(
+        this.slowMotorState.dryGain,
+        now,
+        0.08,
+      );
+    }
+    if (this.slowMotorWetGain) {
+      this.slowMotorWetGain.gain.setTargetAtTime(
+        this.slowMotorState.wetGain,
+        now,
+        0.08,
+      );
+    }
+
+    const tickSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 20);
+    if (this.clockTickGain) {
+      this.clockTickGain.gain.setTargetAtTime(
+        tickSpatial.gain * 0.24,
+        now,
+        0.06,
+      );
+    }
+    if (this.clockTickPanner) {
+      this.clockTickPanner.pan.setTargetAtTime(tickSpatial.pan, now, 0.06);
+    }
+
+    const ringSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 34);
+    if (this.clockRingActive) {
+      if (this.clockRingDistGain) {
+        this.clockRingDistGain.gain.setTargetAtTime(
+          Math.max(0.05, Math.min(0.68, ringSpatial.gain * 0.68)),
+          now,
+          0.08,
+        );
+      }
+      if (this.clockRingPanner) {
+        this.clockRingPanner.pan.setTargetAtTime(ringSpatial.pan, now, 0.08);
+      }
+    } else {
+      this.clockRingTimer -= dt;
+      if (this.clockRingTimer <= 0) {
+        this.clockRingTimer = rollClockHeavyRingIntervalSec();
+        this.startClockHeavyRing(ringSpatial);
+      }
+    }
+  }
+
+  public stopGameplayLoops(): void {
+    this.houseAmbienceRunning = false;
+    this.setTvStaticVolume(false);
+    this.updateTensionHeartbeat(0, 0, false);
+
+    if (this.slowMotorSource) {
+      try {
+        this.slowMotorSource.stop();
+        this.slowMotorSource.disconnect();
+      } catch {
+        // Ignore already stopped source
+      }
+      this.slowMotorSource = null;
+      this.slowMotorDryGain = null;
+      this.slowMotorWetGain = null;
+    }
+
+    if (this.clockTickSource) {
+      try {
+        this.clockTickSource.stop();
+        this.clockTickSource.disconnect();
+      } catch {
+        // Ignore already stopped source
+      }
+      this.clockTickSource = null;
+      this.clockTickGain = null;
+      this.clockTickPanner = null;
+    }
+
+    if (this.clockRingSource) {
+      try {
+        this.clockRingSource.stop();
+        this.clockRingSource.disconnect();
+      } catch {
+        // Ignore already stopped source
+      }
+      this.clockRingSource = null;
+      this.clockRingActive = false;
+      this.clockRingDistGain = null;
+      this.clockRingPanner = null;
+    }
+
+    this.slowMotorState = createSlowMotorState(16.0);
+    this.clockRingTimer = 22.0;
+  }
+
+  public stopJumpscare(): void {
+    if (this.activeJumpscareSource) {
+      try {
+        this.activeJumpscareSource.stop();
+        this.activeJumpscareSource.disconnect();
+      } catch {
+        // Ignore stopped jumpscare
+      }
+      this.activeJumpscareSource = null;
+    }
+    if (this.activeCustomAudio) {
+      this.activeCustomAudio.pause();
+      this.activeCustomAudio = null;
     }
   }
 
@@ -203,6 +837,12 @@ export class SoundEngine {
     node.connect(target);
   }
 
+  private connectUi(node: AudioNode): void {
+    if (!this.ctx) return;
+    const target = this.uiGain ?? this.masterGain ?? this.ctx.destination;
+    node.connect(target);
+  }
+
   private startRoomAmbience(): void {
     if (!this.ctx) return;
     const ctx = this.ctx;
@@ -225,7 +865,7 @@ export class SoundEngine {
     filter.frequency.value = 115;
 
     const gain = ctx.createGain();
-    gain.gain.value = 0.055;
+    gain.gain.value = 0.02;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -302,7 +942,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.07, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     osc.connect(gain);
-    this.connectSfx(gain);
+    this.connectUi(gain);
     osc.start(now);
     osc.stop(now + 0.07);
   }
@@ -318,7 +958,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.045, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
     osc.connect(gain);
-    this.connectSfx(gain);
+    this.connectUi(gain);
     osc.start(now);
     osc.stop(now + 0.036);
   }
@@ -328,37 +968,55 @@ export class SoundEngine {
     surface: SurfaceType = 'wood',
   ): void {
     if (!this.ctx || this.muted) return;
+
+    const pool = getFootstepSlotPool('player', fast, surface);
+    const poolKey = `player_${fast ? 'run' : 'step'}_${surface}`;
+    const lastIdx = this.lastStepIndices.get(poolKey) ?? -1;
+    const idx = pickVariationIndex(pool.length, lastIdx);
+    this.lastStepIndices.set(poolKey, idx);
+    const slot = pool[idx];
+    const variation = computeFootstepVariation(fast, false);
+    if (
+      this.playDecodedSlot(slot, {
+        gain: (fast ? 0.44 : 0.22) * variation.gainMul,
+        rate: variation.rate,
+        filterHz: variation.filterHz,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const ctx = this.ctx;
 
-    if (surface === 'tile') {
-      // Porcelain/tile crisp tap
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime((fast ? 440 : 540) + Math.random() * 45, now);
-      osc.frequency.exponentialRampToValueAtTime(160, now + 0.06);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(fast ? 0.14 : 0.048, now + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      osc.connect(gain);
-      this.connectSfx(gain);
-      osc.start(now);
-      osc.stop(now + 0.08);
-    } else if (surface === 'concrete') {
-      // Gritty basement step: filtered noise + low heel
+    if (surface === 'stone') {
+      // Crisp hard stone/tile tap
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime((fast ? 150 : 195) + Math.random() * 18, now);
-      osc.frequency.exponentialRampToValueAtTime(54, now + 0.08);
+      osc.frequency.setValueAtTime((fast ? 260 : 320) + Math.random() * 35, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.065);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(fast ? 0.16 : 0.045, now + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      gain.gain.linearRampToValueAtTime(fast ? 0.14 : 0.048, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
       osc.connect(gain);
       this.connectSfx(gain);
       osc.start(now);
-      osc.stop(now + 0.1);
+      osc.stop(now + 0.085);
+    } else if (surface === 'metal') {
+      // Metallic stair/cell clang: resonant tone + filtered hiss
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime((fast ? 340 : 410) + Math.random() * 45, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(fast ? 0.1 : 0.036, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(gain);
+      this.connectSfx(gain);
+      osc.start(now);
+      osc.stop(now + 0.11);
 
       const buffer = this.getNoiseBuffer();
       if (buffer) {
@@ -366,16 +1024,16 @@ export class SoundEngine {
         noise.buffer = buffer;
         const band = ctx.createBiquadFilter();
         band.type = 'bandpass';
-        band.frequency.value = fast ? 1400 : 1050;
-        band.Q.value = 1.8;
+        band.frequency.value = fast ? 1850 : 1450;
+        band.Q.value = 2.4;
         const nGain = ctx.createGain();
         nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(fast ? 0.055 : 0.02, now + 0.005);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        nGain.gain.linearRampToValueAtTime(fast ? 0.05 : 0.02, now + 0.004);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
         noise.connect(band);
         band.connect(nGain);
         this.connectSfx(nGain);
-        noise.start(now, Math.random() * 1.4, 0.055);
+        noise.start(now, Math.random() * 1.4, 0.065);
       }
       return;
     } else {
@@ -444,8 +1102,20 @@ export class SoundEngine {
     osc.stop(now + 0.32);
   }
 
-  public playDoorCreak(opening: boolean, pan = 0): void {
+  public playDoorCreak(opening: boolean, pan = 0, isMetal = false): void {
     if (!this.ctx || this.muted) return;
+
+    const slot = resolveDoorSlot(isMetal, opening);
+    if (
+      this.playDecodedSlot(slot, {
+        gain: 0.56,
+        rate: 0.96 + Math.random() * 0.08,
+        pan,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
@@ -457,7 +1127,7 @@ export class SoundEngine {
     osc.frequency.linearRampToValueAtTime(opening ? 190 : 98, now + 0.45);
 
     filter.type = 'bandpass';
-    filter.frequency.value = 420;
+    filter.frequency.value = isMetal ? 680 : 420;
     filter.Q.value = 4;
 
     gain.gain.setValueAtTime(0.001, now);
@@ -471,8 +1141,23 @@ export class SoundEngine {
     osc.stop(now + 0.5);
   }
 
-  public playHide(entering: boolean): void {
+  public playHide(
+    entering: boolean,
+    hideType: 'closet' | 'bed' | 'table' = 'closet',
+  ): void {
     if (!this.ctx || this.muted) return;
+
+    const slot = resolveHideSlot(hideType, entering);
+    if (
+      slot &&
+      this.playDecodedSlot(slot, {
+        gain: 0.54,
+        rate: 0.96 + Math.random() * 0.08,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -500,7 +1185,13 @@ export class SoundEngine {
       0,
       Math.min(1, isHiding ? Math.max(0.32, grannyDanger) : grannyDanger),
     );
-    if (effective <= 0.08 || !this.ctx || this.paused || this.muted) {
+    if (
+      effective <= 0.08 ||
+      !this.ctx ||
+      this.paused ||
+      this.gameplayPaused ||
+      this.muted
+    ) {
       if (effective <= 0.08) this.heartbeatTimer = 0;
       return;
     }
@@ -513,6 +1204,16 @@ export class SoundEngine {
 
   private playHeartbeat(intensityScale = 1): void {
     if (!this.ctx) return;
+
+    if (
+      this.playDecodedSlot('player_heartbeat', {
+        gain: Math.max(0.18, Math.min(0.82, 0.34 * intensityScale)),
+        rate: 0.96 + Math.random() * 0.08,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const beats: Array<[number, number, number, number]> = [
       [0, 115, 68, 0.14 * intensityScale],
@@ -544,6 +1245,16 @@ export class SoundEngine {
 
   public playTrapPlace(): void {
     if (!this.ctx || this.muted) return;
+
+    if (
+      this.playDecodedSlot('bear_trap', {
+        gain: 0.52,
+        rate: computeTrapPitch('place'),
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -745,7 +1456,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain);
-    this.connectSfx(gain);
+    this.connectUi(gain);
     osc.start(now);
     osc.stop(now + 0.25);
   }
@@ -802,8 +1513,33 @@ export class SoundEngine {
     osc.stop(now + 1.05);
   }
 
-  public playGrannyFootstep(distanceFactor: number, pan = 0): void {
+  public playGrannyFootstep(
+    distanceFactor: number,
+    pan = 0,
+    surface: SurfaceType = 'wood',
+    isRunning = false,
+  ): void {
     if (!this.ctx || this.muted || distanceFactor <= 0.02) return;
+
+    const pool = getFootstepSlotPool('granny', isRunning, surface);
+    const poolKey = `granny_${isRunning ? 'run' : 'step'}_${surface}`;
+    const lastIdx = this.lastStepIndices.get(poolKey) ?? -1;
+    const idx = pickVariationIndex(pool.length, lastIdx);
+    this.lastStepIndices.set(poolKey, idx);
+    const slot = pool[idx];
+    const variation = computeFootstepVariation(isRunning, true);
+    const distFilter = Math.min(variation.filterHz, 950 + distanceFactor * 2850);
+    if (
+      this.playDecodedSlot(slot, {
+        gain: Math.min(0.84, (isRunning ? 0.78 : 0.56) * distanceFactor) * variation.gainMul,
+        rate: variation.rate,
+        filterHz: distFilter,
+        pan,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const vol = Math.min(0.28, 0.25 * distanceFactor);
 
@@ -847,6 +1583,17 @@ export class SoundEngine {
 
   public playTrapSnap(pan = 0): void {
     if (!this.ctx || this.muted) return;
+
+    if (
+      this.playDecodedSlot('bear_trap', {
+        gain: 0.68,
+        rate: computeTrapPitch('snap'),
+        pan,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     for (const [offset, freq] of [
       [0, 780],
@@ -868,6 +1615,16 @@ export class SoundEngine {
 
   public playNeedleShoot(): void {
     if (!this.ctx || this.muted) return;
+
+    if (
+      this.playDecodedSlot('gun_shot', {
+        gain: 0.58,
+        rate: 0.96 + Math.random() * 0.08,
+      })
+    ) {
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -880,6 +1637,32 @@ export class SoundEngine {
     this.connectSfx(gain);
     osc.start(now);
     osc.stop(now + 0.14);
+  }
+
+  public playNeedleReload(): void {
+    if (!this.ctx || this.muted) return;
+
+    if (
+      this.playDecodedSlot('gun_reload', {
+        gain: 0.48,
+        rate: 0.98 + Math.random() * 0.04,
+      })
+    ) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(940, now + 0.08);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    this.connectSfx(gain);
+    osc.start(now);
+    osc.stop(now + 0.12);
   }
 
   public playNeedleHit(pan = 0): void {
@@ -973,23 +1756,34 @@ export class SoundEngine {
   }
 
   public playGrannyJumpscare(customAudioUrl?: string): void {
-    this.playCustomOrFallback(customAudioUrl, () => {
-      if (!this.ctx || this.muted) return;
-      const now = this.ctx.currentTime;
-      for (const freq of [195, 290, 415, 760]) {
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now);
-        osc.frequency.linearRampToValueAtTime(freq * 0.72, now + 0.85);
-        gain.gain.setValueAtTime(0.11, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
-        osc.connect(gain);
-        this.connectSfx(gain);
-        osc.start(now);
-        osc.stop(now + 0.95);
-      }
-    });
+    if (
+      this.playDecodedSlot('granny_jumpscare', {
+        gain: 0.92,
+        bus: 'jumpscare',
+      })
+    ) {
+      return;
+    }
+    this.playCustomOrFallback(
+      customAudioUrl ?? this.manifestUrls.get('granny_jumpscare'),
+      () => {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        for (const freq of [195, 290, 415, 760]) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.linearRampToValueAtTime(freq * 0.72, now + 0.85);
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+          osc.connect(gain);
+          this.connectSfx(gain);
+          osc.start(now);
+          osc.stop(now + 0.95);
+        }
+      },
+    );
   }
 
   public playKnifeWhoosh(pan = 0): void {
@@ -1230,7 +2024,7 @@ export class SoundEngine {
       gain.gain.linearRampToValueAtTime(ok ? 0.09 : 0.075, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.11);
       osc.connect(gain);
-      this.connectSfx(gain);
+      this.connectUi(gain);
       osc.start(start);
       osc.stop(start + 0.12);
     });
@@ -1238,6 +2032,55 @@ export class SoundEngine {
 
   public playGrannyAlertGrunt(pan = 0): void {
     if (!this.ctx || this.muted) return;
+
+    const laughPool = ['granny_laugh_1', 'granny_laugh_2'] as const;
+    const idx = pickVariationIndex(laughPool.length, this.lastGrannyLaughIndex);
+    this.lastGrannyLaughIndex = idx;
+    const slot = laughPool[idx];
+    const buffer = this.audioBank.get(slot);
+    if (buffer) {
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const spec = getAudioClipSpec(slot);
+      const curve = computeGrannyLaughPitchCurve();
+
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.setValueAtTime(curve.startRate, now);
+      src.playbackRate.exponentialRampToValueAtTime(
+        curve.midRate,
+        now + curve.midTimeSec,
+      );
+      src.playbackRate.exponentialRampToValueAtTime(
+        curve.endRate,
+        now + curve.endTimeSec,
+      );
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2800, now);
+      filter.frequency.exponentialRampToValueAtTime(1250, now + curve.endTimeSec);
+
+      const gain = ctx.createGain();
+      const peak = 0.66 * spec.gainBoost;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.04);
+      gain.gain.setValueAtTime(peak, now + 2.35);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 3.25);
+
+      src.connect(filter);
+      filter.connect(gain);
+      this.connectSfx(gain, pan);
+
+      const offset = Math.min(
+        Math.max(0, buffer.duration - 0.1),
+        spec.trimStartSec,
+      );
+      src.start(now, offset);
+      src.stop(now + 3.3);
+      return;
+    }
+
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();

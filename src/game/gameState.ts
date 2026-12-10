@@ -225,6 +225,7 @@ export class GameState {
     this.day += 1;
     this.hp = MAX_PLAYER_HP;
     this.needleCooldownSec = 0;
+    this.flashlightBattery = FLASHLIGHT_MAX_BATTERY;
     return 'NEXT_DAY';
   }
 

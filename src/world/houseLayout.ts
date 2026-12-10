@@ -27,6 +27,12 @@ export const PLAYER_START_SPAWN: Vec3 = {
   z: 7.2,
 };
 
+export const GRANDFATHER_CLOCK_POS: Vec3 = {
+  x: 6.45,
+  y: FLOOR_1F_Y + 1.45,
+  z: -5.6,
+};
+
 export interface FullHouseWorldSpec {
   walls: WallBox[];
   ramps: RampZone[];
@@ -177,6 +183,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'furniture_f1_sofa', minX: -3.4, maxX: -0.6, minZ: -4.05, maxZ: -2.75, minY: f1, maxY: f1 + 1.0, solid: true },
     { id: 'furniture_f1_tv', minX: -2.85, maxX: -1.15, minZ: -10.35, maxZ: -9.25, minY: f1, maxY: f1 + 1.45, solid: true },
     { id: 'furniture_living_locker', minX: 5.9, maxX: 6.85, minZ: -0.65, maxZ: 0.65, minY: f1, maxY: f1 + 2.15, solid: true },
+    { id: 'furniture_grandfather_clock', minX: 6.02, maxX: 6.88, minZ: -6.02, maxZ: -5.18, minY: f1, maxY: f1 + 2.58, solid: true },
 
     // =====================================================================
     // 1F KITCHEN (X in [-21.5, -11.0], Z in [-13.5, +0.5])

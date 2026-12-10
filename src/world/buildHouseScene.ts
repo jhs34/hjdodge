@@ -1025,11 +1025,16 @@ export function buildFullHouseScene(
   b1f.addBox(1.1, 0.9, 10.2, -20.7, f1 + 0.45, -6.6, woodMat);
   b1f.addBox(1.0, 0.96, 1.5, -20.7, f1 + 0.48, -9.8, prisonStoneMat);
   b1f.addBox(2.3, 0.08, 1.8, -15.8, f1 + 0.78, -6.5, woodMat);
+  b1f.addBox(2.34, 0.02, 1.84, -15.8, f1 + 0.825, -6.5, fabricMat);
+  b1f.addBox(2.34, 0.2, 0.025, -15.8, f1 + 0.66, -7.41, fabricMat);
+  b1f.addBox(2.34, 0.2, 0.025, -15.8, f1 + 0.66, -5.59, fabricMat);
+  b1f.addBox(0.025, 0.2, 1.84, -14.64, f1 + 0.66, -6.5, fabricMat);
+  b1f.addBox(0.025, 0.2, 1.84, -16.96, f1 + 0.66, -6.5, fabricMat);
   for (const [tx, tz] of [[-0.95, -0.72], [0.95, -0.72], [-0.95, 0.72], [0.95, 0.72]]) {
     b1f.addBox(0.08, 0.76, 0.08, -15.8 + tx, f1 + 0.38, -6.5 + tz, woodMat);
   }
-  b1f.addBox(0.06, 0.03, 0.14, -15.3, f1 + 0.84, -6.0, woodMat);
-  b1f.addBox(0.04, 0.02, 0.24, -15.3, f1 + 0.84, -6.2, metalMat);
+  b1f.addBox(0.06, 0.03, 0.14, -15.3, f1 + 0.85, -6.0, woodMat);
+  b1f.addBox(0.04, 0.02, 0.24, -15.3, f1 + 0.85, -6.2, metalMat);
 
   // Granny Bedroom + Empty Room
   b1f.addBox(0.24, h1, 9.64, -11.0, y1Mid, 7.5, wallMat);

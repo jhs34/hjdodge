@@ -850,6 +850,7 @@ export class GameEngine {
     return {
       blockGrannyBedroom: this.state.isGrannyRoomHeated(),
       allowPrisonBridge: this.state.prisonBridgeLocked,
+      walls: this.world.walls,
     };
   }
 
@@ -1195,9 +1196,11 @@ export class GameEngine {
           ? '들킨 채로 숨었다!'
           : spot.type === 'bed'
             ? '침대 아래에 숨었다.'
-            : spot.type === 'tub'
-              ? '욕조 안에 몸을 숙였다.'
-              : '문 틈 사이로 밖을 살핀다.',
+            : spot.type === 'table'
+              ? '식탁 아래에 숨었다.'
+              : spot.type === 'tub'
+                ? '욕조 안에 몸을 숙였다.'
+                : '문 틈 사이로 밖을 살핀다.',
         2400,
       );
       return;
@@ -1570,9 +1573,11 @@ export class GameEngine {
 
       const dot =
         (dx * lookDir.x + dy * lookDir.y + dz * lookDir.z) / dist;
-      const isBedHide =
-        item.kind === 'hide' && Boolean(item.hidingSpotId?.includes('bed'));
-      let minDot = isBedHide
+      const isLowHide =
+        item.kind === 'hide' &&
+        (Boolean(item.hidingSpotId?.includes('bed')) ||
+          Boolean(item.hidingSpotId?.includes('table')));
+      let minDot = isLowHide
         ? dist < 1.6
           ? 0.42
           : 0.62
@@ -1586,6 +1591,8 @@ export class GameEngine {
       if (item.kind === 'dresser') {
         if (lookDir.y >= -0.08) continue;
         minDot = Math.max(minDot, 0.8);
+      } else if (item.kind === 'kitchen_knife') {
+        minDot = Math.max(minDot, 0.88);
       }
       if (dot < minDot) continue;
 
@@ -2758,6 +2765,46 @@ export class GameEngine {
       this.player.yaw = 2.52;
       this.player.pitch = -0.14;
       this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'kitchen_table') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('kitchen', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.player.resetPosition({ x: -14.0, y: FLOOR_1F_Y, z: -6.5 });
+      this.player.yaw = Math.PI / 2;
+      this.player.pitch = -0.35;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'kitchen_table_hide') {
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('kitchen', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.player.hasExitedStartRoom = true;
+      const spot = this.world.hidingSpots.find((s) => s.id === 'kitchen_table');
+      if (spot) {
+        this.player.enterHiding(spot);
+      }
+      this.phase = 'HIDING';
       this.granny.resetForNewDay(true);
       this.syncWorldItemsVisuals();
       this.syncCameraToPlayer();

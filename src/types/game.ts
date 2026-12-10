@@ -34,7 +34,7 @@ export type GamePhase =
   | 'ENDING_1'
   | 'ENDING_2';
 
-export type HidingType = 'bed' | 'locker' | 'tub';
+export type HidingType = 'bed' | 'locker' | 'tub' | 'table';
 
 export type NoiseLevel = 'quiet' | 'medium' | 'loud';
 

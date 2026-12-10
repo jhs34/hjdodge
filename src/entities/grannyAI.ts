@@ -16,6 +16,7 @@ import {
 import { FLOOR_1F_Y, getRoomAtPosition } from '../world/houseLayout';
 import {
   findNavPath,
+  findNearestNavNode,
   NAV_NODES,
   PATROL_NODE_IDS,
   type NavQueryOptions,
@@ -77,14 +78,29 @@ export interface GrannyUpdateResult {
   justSpottedPlayer: boolean;
 }
 
-function appendExactTarget(path: Vec3[], exactTarget: Vec3): Vec3[] {
+function appendExactTarget(
+  path: Vec3[],
+  exactTarget: Vec3,
+  walls?: readonly WallBox[],
+): Vec3[] {
+  let safeTarget = exactTarget;
+  if (walls) {
+    const resolved = resolveCircleVsWalls(
+      exactTarget.x,
+      exactTarget.z,
+      GRANNY_RADIUS + 0.06,
+      exactTarget.y,
+      walls,
+    );
+    safeTarget = { x: resolved.x, y: exactTarget.y, z: resolved.z };
+  }
   const last = path[path.length - 1];
   if (
     !last ||
-    Math.hypot(last.x - exactTarget.x, last.z - exactTarget.z) > 0.35 ||
-    Math.abs(last.y - exactTarget.y) > 0.5
+    Math.hypot(last.x - safeTarget.x, last.z - safeTarget.z) > 0.35 ||
+    Math.abs(last.y - safeTarget.y) > 0.5
   ) {
-    return [...path, { ...exactTarget }];
+    return [...path, { ...safeTarget }];
   }
   return path;
 }
@@ -115,6 +131,11 @@ export class GrannyAI {
   private lastKnownPos: Vec3 | null = null;
   private searchSweepTimer = 0;
   private steerSide: 1 | -1 = 1;
+  private progressAnchor: Vec3 = { ...GRANNY_SPAWN };
+  private noProgressTimer = 0;
+  private recoveryStage: 0 | 1 | 2 = 0;
+  private localSteerTimer = 0;
+  private localSteerTarget: Vec3 | null = null;
   private targetLightSwitchId: RoomLightId | null = null;
   private switchCooldowns = new Map<RoomLightId, number>();
 
@@ -138,6 +159,11 @@ export class GrannyAI {
     this.lastKnownPos = null;
     this.searchSweepTimer = 0;
     this.steerSide = 1;
+    this.progressAnchor = { ...GRANNY_SPAWN };
+    this.noProgressTimer = 0;
+    this.recoveryStage = 0;
+    this.localSteerTimer = 0;
+    this.localSteerTarget = null;
     this.targetLightSwitchId = null;
     this.switchCooldowns.clear();
   }
@@ -148,9 +174,15 @@ export class GrannyAI {
     this.investigateHoldTimer = 8.0;
     this.searchSweepTimer = 0;
     this.targetLightSwitchId = null;
+    this.progressAnchor = { ...this.pos };
+    this.noProgressTimer = 0;
+    this.recoveryStage = 0;
+    this.localSteerTimer = 0;
+    this.localSteerTarget = null;
     this.currentPath = appendExactTarget(
       findNavPath(this.pos, targetPos, options),
       targetPos,
+      options.walls,
     );
   }
 
@@ -203,9 +235,15 @@ export class GrannyAI {
     this.targetLightSwitchId = null;
     this.lastKnownPos = { ...noisePos };
     if (!sameInvestTarget) {
+      this.progressAnchor = { ...this.pos };
+      this.noProgressTimer = 0;
+      this.recoveryStage = 0;
+      this.localSteerTimer = 0;
+      this.localSteerTarget = null;
       this.currentPath = appendExactTarget(
         findNavPath(this.pos, noisePos, options),
         noisePos,
+        options.walls,
       );
     }
     return true;
@@ -222,6 +260,10 @@ export class GrannyAI {
     this.chaseGraceTimer = 0;
     this.lastKnownPos = null;
     this.searchSweepTimer = 0;
+    this.localSteerTimer = 0;
+    this.localSteerTarget = null;
+    this.noProgressTimer = 0;
+    this.recoveryStage = 0;
     this.targetLightSwitchId = null;
   }
 
@@ -267,18 +309,47 @@ export class GrannyAI {
     playerPos: Vec3,
     walls: readonly WallBox[],
   ): boolean {
-    const spotted =
-      (this.state === 'CHASE' &&
-        (this.chaseGraceTimer > 2.2 || this.canSeePosition(playerPos, walls))) ||
-      (this.state !== 'DORMANT' &&
-        this.state !== 'STUNNED' &&
-        this.state !== 'TRAPPED' &&
-        this.canSeePosition(playerPos, walls));
+    if (
+      this.state === 'DORMANT' ||
+      this.state === 'STUNNED' ||
+      this.state === 'TRAPPED' ||
+      this.state === 'HEAT_BLOCKED'
+    ) {
+      this.sawPlayerHide = false;
+      this.spottedHideSpotId = null;
+      return false;
+    }
+
+    const dy = Math.abs(playerPos.y - this.pos.y);
+    const dx = playerPos.x - this.pos.x;
+    const dz = playerPos.z - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+
+    let spotted = false;
+    if (dy <= 2.0 && dist <= 11.0) {
+      const fwdX = Math.sin(this.yaw);
+      const fwdZ = Math.cos(this.yaw);
+      const facingPlayer =
+        dist <= 2.4 ||
+        (dist > 0.001 && (dx * fwdX + dz * fwdZ) / dist >= 0.38);
+      if (facingPlayer) {
+        const losOccluders = walls.filter(
+          (w) => !w.id?.startsWith('furniture_') || w.maxY - w.minY >= 1.95,
+        );
+        spotted = hasLineOfSight(
+          { x: this.pos.x, y: this.pos.y + 1.52, z: this.pos.z },
+          { x: playerPos.x, y: playerPos.y + 1.35, z: playerPos.z },
+          losOccluders,
+        );
+      }
+    }
 
     if (spotted) {
       this.sawPlayerHide = true;
       this.spottedHideSpotId = spotId;
+      this.state = 'CHASE';
       this.chaseGraceTimer = GRANNY_CHASE_PERSIST_SECONDS;
+      this.targetLightSwitchId = null;
       return true;
     }
 
@@ -286,8 +357,20 @@ export class GrannyAI {
     this.spottedHideSpotId = null;
     if (this.state === 'CHASE') {
       this.chaseGraceTimer = 0;
-      this.state = 'PATROL';
-      this.currentPath = [];
+      this.targetLightSwitchId = null;
+      if (this.lastKnownPos) {
+        this.state = 'INVESTIGATE';
+        this.investigateHoldTimer = 4.5;
+        this.searchSweepTimer = 0;
+        this.currentPath = appendExactTarget(
+          findNavPath(this.pos, this.lastKnownPos, { walls }),
+          this.lastKnownPos,
+          walls,
+        );
+      } else {
+        this.state = 'PATROL';
+        this.currentPath = [];
+      }
     }
     return false;
   }
@@ -496,6 +579,7 @@ export class GrannyAI {
     const navOptions: NavQueryOptions = {
       blockGrannyBedroom: ctx.grannyRoomHeated,
       allowPrisonBridge: ctx.prisonBridgeLocked,
+      walls: ctx.walls,
     };
 
     const playerHidden = ctx.playerHidingSpotId !== null;
@@ -515,6 +599,10 @@ export class GrannyAI {
           this.currentPath = [];
           this.chaseGraceTimer = 0;
           this.stuckTimer = 0;
+          this.noProgressTimer = 0;
+          this.recoveryStage = 0;
+          this.localSteerTimer = 0;
+          this.localSteerTarget = null;
           this.targetLightSwitchId = null;
           result.blockedByHeat = true;
           return result;
@@ -551,6 +639,7 @@ export class GrannyAI {
         this.currentPath = appendExactTarget(
           findNavPath(this.pos, investTarget, navOptions),
           investTarget,
+          ctx.walls,
         );
       }
     }
@@ -635,6 +724,7 @@ export class GrannyAI {
             this.currentPath = appendExactTarget(
               findNavPath(this.pos, chaseTarget, navOptions),
               chaseTarget,
+              ctx.walls,
             );
           }
           moveTarget = this.currentPath[0] ?? chaseTarget;
@@ -646,6 +736,7 @@ export class GrannyAI {
           this.currentPath = appendExactTarget(
             findNavPath(this.pos, chaseTarget, navOptions),
             chaseTarget,
+            ctx.walls,
           );
         }
         moveTarget = this.currentPath[0] ?? chaseTarget;
@@ -701,6 +792,7 @@ export class GrannyAI {
             this.currentPath = appendExactTarget(
               findNavPath(this.pos, targetSw.standPos, navOptions),
               targetSw.standPos,
+              ctx.walls,
             );
           }
         }
@@ -713,9 +805,38 @@ export class GrannyAI {
     }
 
     if (moveTarget) {
-      const dx = moveTarget.x - this.pos.x;
-      const dy = moveTarget.y - this.pos.y;
-      const dz = moveTarget.z - this.pos.z;
+      const currentRamp = sampleFloorHeightDetailed(
+        this.pos.x,
+        this.pos.z,
+        this.pos.y,
+        ctx.ramps,
+      );
+      const onStairs = currentRamp.rampId !== null;
+      if (onStairs) {
+        this.localSteerTimer = 0;
+        this.localSteerTarget = null;
+      } else if (this.localSteerTimer > 0 && this.localSteerTarget) {
+        this.localSteerTimer = Math.max(0, this.localSteerTimer - dt);
+        if (
+          Math.hypot(
+            this.localSteerTarget.x - this.pos.x,
+            this.localSteerTarget.z - this.pos.z,
+          ) < 0.25 ||
+          this.localSteerTimer <= 0
+        ) {
+          this.localSteerTimer = 0;
+          this.localSteerTarget = null;
+        }
+      }
+
+      const activeGoal =
+        !onStairs && this.localSteerTimer > 0 && this.localSteerTarget
+          ? this.localSteerTarget
+          : moveTarget;
+
+      const dx = activeGoal.x - this.pos.x;
+      const dy = activeGoal.y - this.pos.y;
+      const dz = activeGoal.z - this.pos.z;
       const distXZ = Math.hypot(dx, dz);
 
       if (distXZ > 0.02) {
@@ -746,6 +867,10 @@ export class GrannyAI {
           this.currentPath = [];
           this.chaseGraceTimer = 0;
           this.stuckTimer = 0;
+          this.noProgressTimer = 0;
+          this.recoveryStage = 0;
+          this.localSteerTimer = 0;
+          this.localSteerTarget = null;
           this.targetLightSwitchId = null;
           result.blockedByHeat = true;
           return result;
@@ -763,18 +888,39 @@ export class GrannyAI {
           resolved.z - this.pos.z,
         );
 
-        if (stepDist > 0.01 && actualMove < stepDist * 0.35) {
+        this.pos.x = resolved.x;
+        this.pos.z = resolved.z;
+        const rampY = sampleFloorHeight(
+          this.pos.x,
+          this.pos.z,
+          nextY,
+          ctx.ramps,
+        );
+        this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
+
+        this.stepAccumulator += actualMove;
+        if (this.stepAccumulator >= 0.82) {
+          this.stepAccumulator -= 0.82;
+          result.stepped = true;
+        }
+
+        // Local slide recovery when a step is obstructed off-stairs
+        if (stepDist > 0.01 && actualMove < stepDist * 0.45) {
           this.stuckTimer += dt;
+          if (!onStairs && this.localSteerTimer <= 0) {
+            const steered = this.findLocalSteeredTarget(moveTarget, ctx.walls);
+            if (steered) {
+              this.localSteerTarget = steered;
+              this.localSteerTimer = 0.35;
+            }
+          }
           if (this.state === 'CHASE' && this.stuckTimer >= 0.16) {
             this.stuckTimer = 0;
             this.forceNavTimer = 1.1;
             this.currentPath = appendExactTarget(
-              findNavPath(
-                { x: resolved.x, y: nextY, z: resolved.z },
-                chaseTarget,
-                navOptions,
-              ),
+              findNavPath(this.pos, chaseTarget, navOptions),
               chaseTarget,
+              ctx.walls,
             );
           } else if (
             this.state === 'INVESTIGATE' &&
@@ -785,12 +931,9 @@ export class GrannyAI {
               this.currentPath.shift();
             } else if (this.lastKnownPos) {
               this.currentPath = appendExactTarget(
-                findNavPath(
-                  { x: resolved.x, y: nextY, z: resolved.z },
-                  this.lastKnownPos,
-                  navOptions,
-                ),
+                findNavPath(this.pos, this.lastKnownPos, navOptions),
                 this.lastKnownPos,
+                ctx.walls,
               );
             } else {
               this.currentPath = [];
@@ -813,33 +956,117 @@ export class GrannyAI {
           this.stuckTimer = 0;
         }
 
-        this.pos.x = resolved.x;
-        this.pos.z = resolved.z;
-        const rampY = sampleFloorHeight(
-          this.pos.x,
-          this.pos.z,
-          nextY,
-          ctx.ramps,
+        // True net-progress monitor prevents oscillation/wedge traps against walls or corners
+        const netDist = Math.hypot(
+          this.pos.x - this.progressAnchor.x,
+          this.pos.z - this.progressAnchor.z,
         );
-        this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
-
-        this.stepAccumulator += actualMove;
-        if (this.stepAccumulator >= 0.82) {
-          this.stepAccumulator -= 0.82;
-          result.stepped = true;
+        const netDy = Math.abs(this.pos.y - this.progressAnchor.y);
+        if (netDist >= 0.45 || netDy >= 0.35) {
+          this.progressAnchor = { ...this.pos };
+          this.noProgressTimer = 0;
+          this.recoveryStage = 0;
+        } else {
+          this.noProgressTimer += dt;
+          if (this.noProgressTimer >= 0.65 && this.recoveryStage === 0) {
+            this.recoveryStage = 1;
+            this.steerSide = this.steerSide === 1 ? -1 : 1;
+            this.localSteerTimer = 0;
+            this.localSteerTarget = null;
+            this.forceNavTimer = 1.4;
+            if (this.state === 'INVESTIGATE') {
+              const distToLast = this.lastKnownPos
+                ? Math.hypot(
+                    this.lastKnownPos.x - this.pos.x,
+                    this.lastKnownPos.z - this.pos.z,
+                  )
+                : 0;
+              if (!this.lastKnownPos || distToLast < 2.4) {
+                this.state = 'PATROL';
+                this.currentPath = [];
+                this.pickNextPatrolPath(navOptions);
+              } else {
+                this.currentPath = appendExactTarget(
+                  findNavPath(this.pos, this.lastKnownPos, navOptions),
+                  this.lastKnownPos,
+                  ctx.walls,
+                );
+              }
+            } else if (this.state === 'PATROL' && this.targetLightSwitchId) {
+              this.switchCooldowns.set(this.targetLightSwitchId, 12.0);
+              this.targetLightSwitchId = null;
+              this.currentPath = [];
+              this.pickNextPatrolPath(navOptions);
+            } else if (this.state === 'CHASE') {
+              this.currentPath = appendExactTarget(
+                findNavPath(this.pos, chaseTarget, navOptions),
+                chaseTarget,
+                ctx.walls,
+              );
+            } else {
+              this.pickNextPatrolPath(navOptions);
+            }
+          } else if (this.noProgressTimer >= 1.45 && this.recoveryStage === 1) {
+            this.recoveryStage = 2;
+            this.localSteerTimer = 0;
+            this.localSteerTarget = null;
+            const safeNode = findNearestNavNode(this.pos, navOptions);
+            this.currentPath = [
+              { x: safeNode.x, y: safeNode.y, z: safeNode.z },
+              ...this.currentPath,
+            ];
+          } else if (this.noProgressTimer >= 2.2) {
+            const safeNode = findNearestNavNode(this.pos, navOptions);
+            this.pos = { x: safeNode.x, y: safeNode.y, z: safeNode.z };
+            this.progressAnchor = { ...this.pos };
+            this.noProgressTimer = 0;
+            this.recoveryStage = 0;
+            this.stuckTimer = 0;
+            this.localSteerTimer = 0;
+            this.localSteerTarget = null;
+            if (this.state === 'INVESTIGATE') {
+              this.state = 'PATROL';
+              this.currentPath = [];
+              this.pickNextPatrolPath(navOptions);
+            } else if (this.state === 'PATROL') {
+              if (this.targetLightSwitchId) {
+                this.switchCooldowns.set(this.targetLightSwitchId, 12.0);
+                this.targetLightSwitchId = null;
+              }
+              this.currentPath = [];
+              this.pickNextPatrolPath(navOptions);
+            } else {
+              this.currentPath = appendExactTarget(
+                findNavPath(this.pos, chaseTarget, navOptions),
+                chaseTarget,
+                ctx.walls,
+              );
+            }
+          }
         }
       }
 
       if (
         this.currentPath.length > 0 &&
-        Math.hypot(moveTarget.x - this.pos.x, moveTarget.z - this.pos.z) < 0.5 &&
-        Math.abs(moveTarget.y - this.pos.y) < 0.9
+        Math.hypot(
+          this.currentPath[0].x - this.pos.x,
+          this.currentPath[0].z - this.pos.z,
+        ) < 0.5 &&
+        Math.abs(this.currentPath[0].y - this.pos.y) < 0.9
       ) {
         this.currentPath.shift();
+        this.localSteerTimer = 0;
+        this.localSteerTarget = null;
       }
+    } else {
+      this.progressAnchor = { ...this.pos };
+      this.noProgressTimer = 0;
+      this.recoveryStage = 0;
+      this.localSteerTimer = 0;
+      this.localSteerTarget = null;
     }
 
-    // Open closed doors when Granny approaches them head-on
+    // Open closed doors when Granny approaches them
     const fwdX = Math.sin(this.yaw);
     const fwdZ = Math.cos(this.yaw);
     for (const door of ctx.doors) {
@@ -852,9 +1079,9 @@ export class GrannyAI {
       const toDoorX = doorCenterX - this.pos.x;
       const toDoorZ = doorCenterZ - this.pos.z;
       const d = Math.hypot(toDoorX, toDoorZ);
-      if (d < 1.5) {
+      if (d < 1.85) {
         const dot = d > 0.001 ? (toDoorX * fwdX + toDoorZ * fwdZ) / d : 1;
-        if (d < 0.95 || dot > 0.3) {
+        if (d < 0.75 || dot > 0.15) {
           result.nearDoorId = door.id;
           break;
         }

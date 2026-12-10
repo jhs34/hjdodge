@@ -248,6 +248,27 @@ export class HudController {
     this.updateEndingsProgress(loadEndingsProgress());
   }
 
+  private bindInstantActionButton(
+    btn: HTMLButtonElement,
+    handler: () => void,
+  ): void {
+    let lastPointerTime = 0;
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      lastPointerTime = performance.now();
+      handler();
+    });
+    btn.addEventListener('click', (e) => {
+      if (btn.disabled) return;
+      if (performance.now() - lastPointerTime < 450) return;
+      e.stopPropagation();
+      handler();
+    });
+  }
+
   private bindEvents(): void {
     this.btnStart.addEventListener('click', () => {
       void this.requestFullscreenLandscapeIfMobile();
@@ -268,28 +289,29 @@ export class HudController {
       this.callbacks.onReturnToTitle?.();
     });
 
-    this.btnInteract.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnInteract, () => {
       this.callbacks.onInteractClick();
     });
-    this.btnHideExit.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnHideExit, () => {
       this.callbacks.onInteractClick();
     });
-    this.btnSprint.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnSprint, () => {
       this.callbacks.onSprintToggleClick();
     });
-    this.btnTrap.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnTrap, () => {
       this.callbacks.onTrapClick();
     });
-    this.btnUseItem.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnUseItem, () => {
       this.callbacks.onUseItemClick();
     });
-    this.btnFlashlight.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnFlashlight, () => {
       this.callbacks.onFlashlightClick?.();
     });
 
     this.btnDrop.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
+      e.stopPropagation();
       this.dropHoldActive = true;
       this.dropPointerId = e.pointerId;
       this.btnDrop.setPointerCapture?.(e.pointerId);
@@ -298,6 +320,7 @@ export class HudController {
     const endDrop = (e: PointerEvent) => {
       if (!this.dropHoldActive) return;
       if (this.dropPointerId !== null && e.pointerId !== this.dropPointerId) return;
+      e.stopPropagation();
       this.dropHoldActive = false;
       this.dropPointerId = null;
       this.callbacks.onDropHoldEnd();
@@ -312,7 +335,7 @@ export class HudController {
       }
     });
 
-    this.btnMenu.addEventListener('click', () => {
+    this.bindInstantActionButton(this.btnMenu, () => {
       this.openPauseMenu();
     });
 

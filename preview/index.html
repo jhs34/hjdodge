@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-hSPV-49B.js"></script>
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-BCCweGZe.js"></script>
     <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-DuJZSm9i.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-FD1vi5gY.css">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-n06WAAka.css">
   </head>
   <body>
     <div id="game-root">
@@ -57,7 +57,24 @@
           <img id="jumpscare-img" alt="형진할매" />
         </div>
         <div id="death-blackout" hidden>
-          <p id="death-blackout-text" hidden></p>
+          <video
+            id="death-blackout-video"
+            playsinline
+            webkit-playsinline
+            preload="auto"
+            disablepictureinpicture
+            disableremoteplayback
+            aria-hidden="true"
+          ></video>
+          <div id="death-blackout-stage" aria-live="assertive">
+            <div id="death-blackout-text-wrap" hidden>
+              <p id="death-blackout-text" class="vhs-death-text"></p>
+              <span id="death-blackout-ghost-r" class="vhs-death-ghost is-red" aria-hidden="true"></span>
+              <span id="death-blackout-ghost-c" class="vhs-death-ghost is-cyan" aria-hidden="true"></span>
+              <span id="death-blackout-glitch-slice" class="vhs-death-ghost is-slice" aria-hidden="true"></span>
+            </div>
+          </div>
+          <div id="death-blackout-scanlines" aria-hidden="true"></div>
         </div>
 
         <header id="hud-top">

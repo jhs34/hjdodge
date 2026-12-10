@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-C5lI_5kA.js"></script>
-    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-SvR6lrG2.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-C1RdXMbF.css">
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-Cl_Rv5Q1.js"></script>
+    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-CaM0K0YI.js">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-Cdljgi-i.css">
   </head>
   <body>
     <div id="game-root">
@@ -67,6 +67,10 @@
             <div id="trap-pill" class="hud-pill" title="남은 덫">
               <span>🪤</span>
               <span id="trap-count">2/2</span>
+            </div>
+            <div id="battery-pill" class="hud-pill is-battery" title="후레쉬 배터리">
+              <span>🔦</span>
+              <span id="battery-pct">100%</span>
             </div>
             <div id="needle-cooldown-pill" class="hud-pill is-cooldown" hidden>
               <span>💉</span>
@@ -129,7 +133,7 @@
             <div id="action-row-item" class="action-row" hidden>
               <button id="btn-use-item" type="button" class="action-btn is-needle" hidden>
                 <span>바늘 쏘기</span>
-                <kbd>F</kbd>
+                <kbd>Q</kbd>
               </button>
               <button id="btn-drop" type="button" class="action-btn" hidden>
                 <span>놓기/던지기</span>
@@ -137,13 +141,18 @@
               </button>
             </div>
             <div id="action-row-base" class="action-row">
+              <button id="btn-flashlight" type="button" class="action-btn is-flashlight" aria-label="후레쉬 켜기/끄기">
+                <span aria-hidden="true">🔦</span>
+                <span class="btn-label-text">후레쉬</span>
+                <kbd>F</kbd>
+              </button>
               <button id="btn-sprint" type="button" class="action-btn">
                 <span>달리기</span>
                 <kbd>Shift</kbd>
               </button>
               <button id="btn-trap" type="button" class="action-btn">
                 <span>덫 <strong id="btn-trap-badge">2</strong></span>
-                <kbd>T</kbd>
+                <kbd>R</kbd>
               </button>
             </div>
             <button id="btn-hide-exit" type="button" class="action-btn is-warn" hidden>
@@ -232,6 +241,13 @@
               </button>
             </div>
 
+            <div class="setting-row">
+              <span class="setting-label">그림자 품질</span>
+              <button id="btn-shadow-toggle" type="button" class="btn-secondary btn-compact">
+                보통
+              </button>
+            </div>
+
             <label class="slider-row" for="slider-volume">
               <span class="slider-head">
                 <span class="setting-label">음량</span>
@@ -269,8 +285,8 @@
             <summary>조작 안내 (PC / 모바일)</summary>
             <div class="controls-list">
               <p><strong>이동 / 시점</strong>: 좌측 조이스틱(<code>WASD</code>) · 우측 드래그(마우스/<code>←→</code>)</p>
-              <p><strong>달리기 / 덫</strong>: 달리기(<code>Shift</code>) · 덫 놓기(<code>T</code>)</p>
-              <p><strong>행동</strong>: 상호작용(<code>E</code>) · 바늘 쏘기(<code>F</code>) · 놓기 / 길게 던지기(<code>G</code>)</p>
+              <p><strong>달리기 / 덫</strong>: 달리기(<code>Shift</code>) · 덫 놓기(<code>R</code>)</p>
+              <p><strong>행동</strong>: 상호작용(<code>E</code>) · 후레쉬(<code>F</code>) · 바늘 쏘기(<code>Q</code>) · 놓기 / 던지기(<code>G</code>)</p>
             </div>
           </details>
 

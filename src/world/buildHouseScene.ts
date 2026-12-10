@@ -572,6 +572,73 @@ export function buildFullHouseScene(
 
   const staticBuiltTextures: THREE.Texture[] = [];
   const runClueTextures: THREE.Texture[] = [];
+  const portraitBrassTrimMat = new THREE.MeshPhongMaterial({
+    color: 0x3b2c1a,
+    shininess: 32,
+  });
+
+  const addFramedPortrait = (
+    parent: THREE.Group,
+    slot: string,
+    width: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+  ): void => {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.rotation.y = rotY;
+
+    addBox(group, width + 0.14, height + 0.14, 0.055, 0, 0, 0, woodMat);
+    addBox(
+      group,
+      width + 0.05,
+      height + 0.05,
+      0.065,
+      0,
+      0,
+      0.002,
+      portraitBrassTrimMat,
+      false,
+      true,
+    );
+
+    const artMat = new THREE.MeshPhongMaterial({
+      map: textures.portraitFallback,
+      emissive: 0xffffff,
+      emissiveMap: textures.portraitFallback,
+      emissiveIntensity: 0.14,
+      shininess: 14,
+    });
+    const artPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, height),
+      artMat,
+    );
+    artPlane.position.set(0, 0, 0.036);
+    artPlane.receiveShadow = true;
+    group.add(artPlane);
+    parent.add(group);
+
+    void loadCustomTextureOrFallback(slot, () => textures.portraitFallback).then(
+      async (primaryTex) => {
+        const finalTex =
+          primaryTex === textures.portraitFallback && slot !== 'granny_face'
+            ? await loadCustomTextureOrFallback(
+                'granny_face',
+                () => textures.portraitFallback,
+              )
+            : primaryTex;
+        artMat.map = finalTex;
+        artMat.emissiveMap = finalTex;
+        artMat.needsUpdate = true;
+        if (finalTex !== textures.portraitFallback) {
+          staticBuiltTextures.push(finalTex);
+        }
+      },
+    );
+  };
 
   // =====================================================================
   // 2F EXPANDED BATCHED GEOMETRY
@@ -1041,7 +1108,6 @@ export function buildFullHouseScene(
   b1f.addBox(0.24, h1, 9.64, -0.5, y1Mid, 7.5, wallMat);
   b1f.addBox(18.24, h1, 0.24, -2.0, y1Mid, 12.2, wallMat);
   b1f.addBox(0.24, h1, 9.64, 7.0, y1Mid, 7.5, wallMat);
-  b1f.addBox(0.08, 1.1, 0.9, -10.82, f1 + 1.85, 7.2, woodMat);
   // Empty Room Light Switch moved deep onto East wall at (+6.88, f1+1.35, +7.2)
   b1f.addBox(0.08, 0.24, 0.14, 6.86, f1 + 1.35, 7.2, porcelainMat);
   b1f.addBox(0.05, 0.08, 0.05, 6.81, f1 + 1.35, 7.2, metalMat);
@@ -1129,26 +1195,13 @@ export function buildFullHouseScene(
   bGrannyBed.addBed(-7.8, f1, 8.6, 0, 1.15, woodMat, fabricMat, blanketMat, pillowMat);
   bGrannyBed.flushInto(floor1Group);
 
-  const portraitMat = new THREE.MeshPhongMaterial({
-    map: textures.portraitFallback,
-    emissive: 0xffffff,
-    emissiveMap: textures.portraitFallback,
-    emissiveIntensity: 0.16,
-    shininess: 14,
-  });
-  const portraitPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.94), portraitMat);
-  portraitPlane.rotation.y = Math.PI / 2;
-  portraitPlane.position.set(-10.77, f1 + 1.85, 7.2);
-  portraitPlane.receiveShadow = true;
-  floor1Group.add(portraitPlane);
-  void loadCustomTextureOrFallback('granny_face', () => textures.portraitFallback).then((tex) => {
-    portraitMat.map = tex;
-    portraitMat.emissiveMap = tex;
-    portraitMat.needsUpdate = true;
-    if (tex !== textures.portraitFallback) {
-      staticBuiltTextures.push(tex);
-    }
-  });
+  // 6 Haunted Framed Horror Portraits across 2F & 1F
+  addFramedPortrait(floor2Group, 'portrait_3', 0.68, 0.9, -4.05, f2 + 1.92, 5.85, Math.PI / 2);
+  addFramedPortrait(floor2Group, 'portrait_1', 0.78, 1.02, -2.4, f2 + 1.88, -2.65, 0);
+  addFramedPortrait(floor2Group, 'portrait_2', 0.74, 0.96, -15.8, f2 + 1.88, 4.85, Math.PI);
+  addFramedPortrait(floor1Group, 'portrait_1', 0.92, 1.2, -2.0, f1 + 1.95, 2.65, Math.PI);
+  addFramedPortrait(floor1Group, 'portrait_2', 0.74, 0.96, -15.8, f1 + 1.88, 0.35, Math.PI);
+  addFramedPortrait(floor1Group, 'portrait_3', 0.74, 0.96, -10.85, f1 + 1.85, 7.2, Math.PI / 2);
 
   const emptyBulbMat = new THREE.MeshBasicMaterial({ color: 0x22201d });
   const emptyBulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), emptyBulbMat);

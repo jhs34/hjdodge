@@ -30,12 +30,16 @@ export class GrannyVisual {
       shininess: 4,
     });
     const skinMat = new THREE.MeshPhongMaterial({
-      color: 0xa69b86,
+      color: 0x766c5d,
       shininess: 10,
     });
     const hairMat = new THREE.MeshPhongMaterial({
-      color: 0x7d7a74,
+      color: 0x4e4b48,
       shininess: 8,
+    });
+    const headShellMat = new THREE.MeshPhongMaterial({
+      color: 0x1d1b1c,
+      shininess: 4,
     });
     const batMat = new THREE.MeshPhongMaterial({
       color: 0x4b2f1c,
@@ -118,7 +122,7 @@ export class GrannyVisual {
     this.headGroup.position.set(0, 1.58, 0.1);
     const headBox = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.36, 0.32),
-      skinMat,
+      headShellMat,
     );
     this.headGroup.add(headBox);
 
@@ -130,10 +134,10 @@ export class GrannyVisual {
     this.headGroup.add(bun);
 
     const hairCap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.11, 0.34),
+      new THREE.BoxGeometry(0.33, 0.1, 0.3),
       hairMat,
     );
-    hairCap.position.set(0, 0.16, -0.01);
+    hairCap.position.set(0, 0.16, -0.025);
     this.headGroup.add(hairCap);
 
     const fallbackTex = createGrannyFaceFallbackTexture();
@@ -141,21 +145,21 @@ export class GrannyVisual {
       map: fallbackTex,
       emissive: 0xffffff,
       emissiveMap: fallbackTex,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.28,
       shininess: 16,
     });
     const facePlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.3, 0.34),
+      new THREE.PlaneGeometry(0.324, 0.364),
       faceMat,
     );
-    facePlane.position.set(0, 0, 0.164);
+    facePlane.position.set(0, 0, 0.163);
     this.headGroup.add(facePlane);
 
     this.chaseEyeMat = new THREE.MeshBasicMaterial({ color: 0xff2e2e });
     const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
     for (const ex of [-0.056, 0.056]) {
       const eye = new THREE.Mesh(eyeGeo, this.chaseEyeMat);
-      eye.position.set(ex, 0.036, 0.168);
+      eye.position.set(ex, 0.018, 0.168);
       eye.visible = false;
       this.headGroup.add(eye);
       this.chaseEyes.push(eye);

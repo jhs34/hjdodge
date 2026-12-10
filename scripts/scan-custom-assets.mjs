@@ -15,6 +15,9 @@ const IMAGE_SLOTS = [
   'granny_ending2',
   'teacher_park',
   'tv_static_photo',
+  'portrait_1',
+  'portrait_2',
+  'portrait_3',
 ];
 
 const AUDIO_SLOTS = [

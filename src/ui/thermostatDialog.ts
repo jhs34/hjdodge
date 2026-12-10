@@ -10,6 +10,7 @@ export class ThermostatDialogController {
   private holdDelayTimer: number | null = null;
   private holdRepeatTimer: number | null = null;
   private isClosing = false;
+  private openedAt = 0;
 
   constructor(
     private readonly onConfirm: (tempC: number) => void,
@@ -47,7 +48,17 @@ export class ThermostatDialogController {
     });
 
     this.dialog.addEventListener('click', (e) => {
-      if (e.target === this.dialog && !('closedBy' in HTMLDialogElement.prototype)) {
+      if (e.target !== this.dialog) return;
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (this.dialog.getAttribute('closedby') !== 'any') return;
+      if (performance.now() - this.openedAt < 220) return;
+      const rect = this.dialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!isDialogContent) {
         this.requestClose();
       }
     });
@@ -127,6 +138,7 @@ export class ThermostatDialogController {
     this.dialog.removeAttribute('data-closing');
     this.render();
     if (!this.dialog.open) {
+      this.openedAt = performance.now();
       this.dialog.showModal();
     }
   }

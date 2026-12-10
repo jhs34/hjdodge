@@ -152,6 +152,10 @@ export class HudController {
   private currentSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private pauseClosing = false;
   private noteClosing = false;
+  private activeActionPointerId: number | null = null;
+  private readonly activePointers = new Set<number>();
+  private pauseOpenedAt = 0;
+  private noteOpenedAt = 0;
 
   constructor(private readonly callbacks: HudCallbacks) {
     this.canvasHost = getEl('canvas-host');
@@ -244,26 +248,215 @@ export class HudController {
 
     this.bindEvents();
     this.bindAntiZoomGuards();
+    this.bindGlobalPointerTracker();
     this.syncFullscreenUi();
     this.updateEndingsProgress(loadEndingsProgress());
+  }
+
+  private bindGlobalPointerTracker(): void {
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.activePointers.add(e.pointerId);
+      },
+      true,
+    );
+    const dropPointer = (e: PointerEvent) => {
+      this.activePointers.delete(e.pointerId);
+    };
+    window.addEventListener('pointerup', dropPointer, true);
+    window.addEventListener('pointercancel', dropPointer, true);
+    window.addEventListener('blur', () => {
+      this.activePointers.clear();
+    });
+  }
+
+  public deferModalOpen(fn: () => void): void {
+    this.runAfterPointerRelease(fn);
+  }
+
+  public guardDialogLightDismiss(dialog: HTMLDialogElement): void {
+    const heldAtOpen = new Set(this.activePointers);
+    dialog.setAttribute('closedby', 'closerequest');
+
+    let settleTimer: number | null = null;
+    let safetyTimer: number | null = null;
+    let cleaned = false;
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      window.removeEventListener('pointerup', onRelease, true);
+      window.removeEventListener('pointercancel', onRelease, true);
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      if (safetyTimer !== null) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+    };
+
+    const restore = () => {
+      cleanup();
+      dialog.setAttribute('closedby', 'any');
+    };
+
+    const onRelease = (e: PointerEvent) => {
+      if (!heldAtOpen.has(e.pointerId)) return;
+      heldAtOpen.delete(e.pointerId);
+      if (heldAtOpen.size === 0 && settleTimer === null) {
+        settleTimer = window.setTimeout(restore, 120);
+      }
+    };
+
+    dialog.addEventListener('close', restore, { once: true });
+
+    if (heldAtOpen.size === 0) {
+      settleTimer = window.setTimeout(restore, 120);
+    } else {
+      window.addEventListener('pointerup', onRelease, true);
+      window.addEventListener('pointercancel', onRelease, true);
+      safetyTimer = window.setTimeout(restore, 4000);
+    }
+  }
+
+  private runAfterPointerRelease(fn: () => void): void {
+    const pid = this.activeActionPointerId;
+    if (pid === null) {
+      fn();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+      window.clearTimeout(fallbackTimer);
+      if (this.activeActionPointerId === pid) {
+        this.activeActionPointerId = null;
+      }
+      window.setTimeout(fn, 0);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId === pid) {
+        finish();
+      }
+    };
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    const fallbackTimer = window.setTimeout(finish, 220);
   }
 
   private bindInstantActionButton(
     btn: HTMLButtonElement,
     handler: () => void,
   ): void {
-    let lastPointerTime = 0;
+    let pointerHandled = false;
+    let lastPointerUpAt = -Infinity;
     btn.addEventListener('pointerdown', (e) => {
       if (btn.disabled) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      lastPointerTime = performance.now();
-      handler();
+      pointerHandled = true;
+      this.activeActionPointerId = e.pointerId;
+      try {
+        handler();
+      } finally {
+        if (this.activeActionPointerId === e.pointerId) {
+          const releasePid = e.pointerId;
+          const clearPid = (ev: PointerEvent) => {
+            if (ev.pointerId !== releasePid) return;
+            window.removeEventListener('pointerup', clearPid, true);
+            window.removeEventListener('pointercancel', clearPid, true);
+            if (this.activeActionPointerId === releasePid) {
+              this.activeActionPointerId = null;
+            }
+          };
+          window.addEventListener('pointerup', clearPid, true);
+          window.addEventListener('pointercancel', clearPid, true);
+        }
+      }
+    });
+    btn.addEventListener('pointerup', () => {
+      lastPointerUpAt = performance.now();
+    });
+    btn.addEventListener('pointercancel', () => {
+      pointerHandled = false;
     });
     btn.addEventListener('click', (e) => {
       if (btn.disabled) return;
-      if (performance.now() - lastPointerTime < 450) return;
+      const wasPointer = pointerHandled;
+      pointerHandled = false;
+      if (
+        e.detail !== 0 &&
+        (wasPointer || performance.now() - lastPointerUpAt < 1000)
+      ) {
+        e.stopPropagation();
+        return;
+      }
+      e.stopPropagation();
+      handler();
+    });
+  }
+
+  private bindTapReleaseButton(
+    btn: HTMLButtonElement,
+    handler: () => void,
+  ): void {
+    let activePointerId: number | null = null;
+    let startX = 0;
+    let startY = 0;
+    let pointerHandled = false;
+    let lastPointerTime = -Infinity;
+
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      btn.setPointerCapture?.(e.pointerId);
+    });
+
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.disabled) return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) <= 56) {
+        pointerHandled = true;
+        lastPointerTime = performance.now();
+        window.setTimeout(() => handler(), 0);
+      }
+    };
+
+    const onCancel = (e: PointerEvent) => {
+      if (e.pointerId === activePointerId) {
+        activePointerId = null;
+        pointerHandled = false;
+      }
+    };
+
+    btn.addEventListener('pointerup', onUp);
+    btn.addEventListener('pointercancel', onCancel);
+    btn.addEventListener('click', (e) => {
+      if (btn.disabled) return;
+      const wasPointer = pointerHandled;
+      pointerHandled = false;
+      if (
+        e.detail !== 0 &&
+        (wasPointer || performance.now() - lastPointerTime < 1000)
+      ) {
+        e.stopPropagation();
+        return;
+      }
       e.stopPropagation();
       handler();
     });
@@ -335,7 +528,7 @@ export class HudController {
       }
     });
 
-    this.bindInstantActionButton(this.btnMenu, () => {
+    this.bindTapReleaseButton(this.btnMenu, () => {
       this.openPauseMenu();
     });
 
@@ -407,10 +600,17 @@ export class HudController {
 
     // Dialog animations & Safari fallback for closedby="any"
     this.pauseDialog.addEventListener('click', (e) => {
-      if (
-        e.target === this.pauseDialog &&
-        !('closedBy' in HTMLDialogElement.prototype)
-      ) {
+      if (e.target !== this.pauseDialog) return;
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (this.pauseDialog.getAttribute('closedby') !== 'any') return;
+      if (performance.now() - this.pauseOpenedAt < 220) return;
+      const rect = this.pauseDialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!isDialogContent) {
         this.closePauseMenu();
       }
     });
@@ -425,10 +625,17 @@ export class HudController {
     });
 
     this.noteDialog.addEventListener('click', (e) => {
-      if (
-        e.target === this.noteDialog &&
-        !('closedBy' in HTMLDialogElement.prototype)
-      ) {
+      if (e.target !== this.noteDialog) return;
+      if ('closedBy' in HTMLDialogElement.prototype) return;
+      if (this.noteDialog.getAttribute('closedby') !== 'any') return;
+      if (performance.now() - this.noteOpenedAt < 220) return;
+      const rect = this.noteDialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= e.clientY &&
+        e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX &&
+        e.clientX <= rect.left + rect.width;
+      if (!isDialogContent) {
         this.closeNoteDialog();
       }
     });
@@ -633,7 +840,14 @@ export class HudController {
     this.pauseDialog.removeAttribute('data-closing');
     if (!this.pauseDialog.open) {
       this.callbacks.onMenuOpen();
-      this.pauseDialog.showModal();
+      this.runAfterPointerRelease(() => {
+        if (this.pauseDialog.open || this.isModalOpen()) return;
+        this.pauseClosing = false;
+        this.pauseDialog.removeAttribute('data-closing');
+        this.pauseOpenedAt = performance.now();
+        this.guardDialogLightDismiss(this.pauseDialog);
+        this.pauseDialog.showModal();
+      });
     }
   }
 
@@ -669,7 +883,14 @@ export class HudController {
     this.noteClosing = false;
     this.noteDialog.removeAttribute('data-closing');
     if (!this.noteDialog.open) {
-      this.noteDialog.showModal();
+      this.runAfterPointerRelease(() => {
+        if (this.noteDialog.open || this.isModalOpen()) return;
+        this.noteClosing = false;
+        this.noteDialog.removeAttribute('data-closing');
+        this.noteOpenedAt = performance.now();
+        this.guardDialogLightDismiss(this.noteDialog);
+        this.noteDialog.showModal();
+      });
     }
   }
 
@@ -962,7 +1183,7 @@ export class HudController {
       0,
       Math.min(100, Math.ceil(snapshot.flashlightBattery)),
     );
-    this.batteryPill.hidden = isHiding;
+    this.batteryPill.hidden = false;
     this.batteryPct.textContent = `${batPct}%`;
     this.batteryPill.classList.toggle('is-on', snapshot.flashlightOn);
     this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
@@ -973,8 +1194,8 @@ export class HudController {
     this.batteryPill.classList.toggle('is-empty', batPct <= 0);
 
     this.joystickZone.hidden = isHiding;
-    this.actionRowBase.hidden = isHiding;
-    this.btnFlashlight.hidden = isHiding;
+    this.actionRowBase.hidden = false;
+    this.btnFlashlight.hidden = false;
     this.btnFlashlight.classList.toggle('is-on', snapshot.flashlightOn);
     this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
     this.btnFlashlight.setAttribute(

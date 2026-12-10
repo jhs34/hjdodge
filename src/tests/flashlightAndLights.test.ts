@@ -219,4 +219,64 @@ describe('Flashlight, Batteries, Room Light Switches & Granny AI', () => {
     expect(granny.state).toBe('CHASE');
     expect(chaseRes.turnedOffSwitchId).toBeNull();
   });
+
+  it('registers all 8 custom horror WebP assets in manifest.json and backs them on disk', async () => {
+    const fsModuleId = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsModuleId)) as {
+      existsSync: (p: URL) => boolean;
+      readFileSync: (p: URL, encoding: 'utf8') => string;
+      statSync: (p: URL) => { size: number };
+    };
+    const manifestUrl = new URL(
+      '../../public/assets/custom/manifest.json',
+      import.meta.url,
+    );
+    expect(fs.existsSync(manifestUrl)).toBe(true);
+
+    const parsed = JSON.parse(fs.readFileSync(manifestUrl, 'utf8')) as {
+      images: Record<string, string>;
+    };
+    const requiredSlots = [
+      'granny_face',
+      'granny_jumpscare',
+      'granny_ending1',
+      'granny_ending2',
+      'tv_static_photo',
+      'portrait_1',
+      'portrait_2',
+      'portrait_3',
+    ];
+    for (const slot of requiredSlots) {
+      const rel = parsed.images[slot];
+      expect(rel).toMatch(/^assets\/custom\/.+\.webp$/);
+      const assetUrl = new URL(`../../public/${rel}`, import.meta.url);
+      expect(fs.existsSync(assetUrl)).toBe(true);
+      expect(fs.statSync(assetUrl).size).toBeGreaterThan(1024);
+    }
+  });
+
+  it('allows toggling and draining flashlight across hiding transitions at >0% and rejects at 0%', () => {
+    const state = new GameState([1, 2, 3], 0, 0);
+    expect(state.toggleFlashlight()).toBe('ON');
+    expect(state.flashlightOn).toBe(true);
+
+    // Entering hiding preserves flashlightOn and drains normally while hiding
+    const tickMid = state.tickFlashlight(60);
+    expect(tickMid.depleted).toBe(false);
+    expect(state.flashlightOn).toBe(true);
+    expect(state.flashlightBattery).toBeCloseTo(80, 4);
+
+    // Toggle off and back on inside hiding
+    expect(state.toggleFlashlight()).toBe('OFF');
+    expect(state.flashlightOn).toBe(false);
+    expect(state.toggleFlashlight()).toBe('ON');
+    expect(state.flashlightOn).toBe(true);
+
+    // Drain remaining battery
+    const tickEnd = state.tickFlashlight(250);
+    expect(tickEnd.depleted).toBe(true);
+    expect(state.flashlightBattery).toBe(0);
+    expect(state.flashlightOn).toBe(false);
+    expect(state.toggleFlashlight()).toBe('EMPTY');
+  });
 });

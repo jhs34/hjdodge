@@ -66,6 +66,12 @@ import {
 
 type DeathSequenceKind = 'pit' | 'drown' | 'spider' | 'hp' | 'granny';
 
+const FLASHLIGHT_ON_INTENSITY = 11.2;
+const NEAR_LIGHT_BASE_INTENSITY = 0.3;
+const NEAR_LIGHT_BASE_DISTANCE = 4.4;
+const NEAR_LIGHT_FLASH_INTENSITY = 1.15;
+const NEAR_LIGHT_FLASH_DISTANCE = 7.5;
+
 export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
@@ -163,12 +169,12 @@ export class GameEngine {
     this.camera.rotation.order = 'YXZ';
 
     this.flashlight = new THREE.SpotLight(
-      0xffe9c8,
+      0xfff0d4,
       0,
-      26,
-      Math.PI / 3.4,
-      0.62,
-      1.05,
+      32,
+      Math.PI / 2.95,
+      0.52,
+      0.85,
     );
     this.flashlight.castShadow = true;
     this.flashlight.shadow.mapSize.set(512, 512);
@@ -176,15 +182,20 @@ export class GameEngine {
     this.flashlight.shadow.bias = -0.0005;
     this.flashlight.shadow.normalBias = 0.025;
     this.flashlight.shadow.camera.near = 0.18;
-    this.flashlight.shadow.camera.far = 26;
-    this.flashlight.shadow.camera.fov = 62;
+    this.flashlight.shadow.camera.far = 32;
+    this.flashlight.shadow.camera.fov = 72;
     this.flashTarget = new THREE.Object3D();
     this.flashTarget.position.set(0, 0, -4);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashTarget);
     this.flashlight.target = this.flashTarget;
 
-    this.nearLight = new THREE.PointLight(0xd9c7a8, 0.3, 4.4, 1.55);
+    this.nearLight = new THREE.PointLight(
+      0xd9c7a8,
+      NEAR_LIGHT_BASE_INTENSITY,
+      NEAR_LIGHT_BASE_DISTANCE,
+      1.55,
+    );
     this.camera.add(this.nearLight);
     this.scene.add(this.camera);
 
@@ -488,6 +499,8 @@ export class GameEngine {
     this.knifeGauntlet.setVisible(false);
     this.teacherPark.setVisible(false);
     this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
     this.builtScene.resetAllRoomLightsOff();
     this.builtScene.setRoomLightState('living_room', true);
     this.player.resetPosition(PLAYER_START_SPAWN);
@@ -614,6 +627,8 @@ export class GameEngine {
     );
     this.builtScene.resetAllRoomLightsOff();
     this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
     this.builtScene.applyRunClues(
       this.state.prisonPassword,
       this.state.clueSinkIndex,
@@ -698,6 +713,8 @@ export class GameEngine {
     this.phase = 'DAY_INTRO';
     this.state.flashlightOn = false;
     this.flashlight.intensity = 0;
+    this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+    this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
     for (const sw of this.world.lightSwitches) {
       const interact = this.world.interactables.find(
         (t) => t.lightSwitchId === sw.id,
@@ -1184,8 +1201,6 @@ export class GameEngine {
         this.world.walls,
       );
       this.player.enterHiding(spot);
-      this.state.flashlightOn = false;
-      this.flashlight.intensity = 0;
       this.input.setTouchSprintMode(false);
       this.throwHoldActive = false;
       this.throwHoldElapsed = 0;
@@ -1236,7 +1251,13 @@ export class GameEngine {
         return;
       }
       this.pauseForModal();
-      this.keypad.open();
+      this.hud.deferModalOpen(() => {
+        const dlg = document.getElementById('keypad-dialog');
+        if (dlg instanceof HTMLDialogElement) {
+          this.hud.guardDialogLightDismiss(dlg);
+        }
+        this.keypad.open();
+      });
       return;
     }
 
@@ -1313,7 +1334,13 @@ export class GameEngine {
 
     if (target.kind === 'electric_blanket') {
       this.pauseForModal();
-      this.thermostat.open();
+      this.hud.deferModalOpen(() => {
+        const dlg = document.getElementById('thermostat-dialog');
+        if (dlg instanceof HTMLDialogElement) {
+          this.hud.guardDialogLightDismiss(dlg);
+        }
+        this.thermostat.open();
+      });
       return;
     }
 
@@ -1532,7 +1559,12 @@ export class GameEngine {
   }
 
   private handleToggleFlashlight(): void {
-    if (this.phase !== 'PLAYING' || this.hud.isModalOpen()) return;
+    if (
+      (this.phase !== 'PLAYING' && this.phase !== 'HIDING') ||
+      this.hud.isModalOpen()
+    ) {
+      return;
+    }
     this.sound.unlock();
     if (!this.state.flashlightOn && this.state.flashlightBattery <= 0) {
       this.sound.playUiTap();
@@ -2376,15 +2408,25 @@ export class GameEngine {
         this.sound.playFlashlightClick(false);
         this.hud.showToast('후레쉬 배터리가 모두 소모되었다!', 2400);
       }
-      if (this.phase === 'PLAYING' && this.state.flashlightOn) {
+      if (
+        (this.phase === 'PLAYING' || this.phase === 'HIDING') &&
+        this.state.flashlightOn
+      ) {
         const lowBatFlicker =
           this.state.flashlightBattery <= 15 &&
           Math.sin(this.elapsed * 37) * Math.sin(this.elapsed * 13) > 0.78
             ? 0.35
             : 1.0;
-        this.flashlight.intensity = 6.4 * lowBatFlicker;
+        this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY * lowBatFlicker;
+        this.nearLight.intensity =
+          NEAR_LIGHT_BASE_INTENSITY +
+          (NEAR_LIGHT_FLASH_INTENSITY - NEAR_LIGHT_BASE_INTENSITY) *
+            lowBatFlicker;
+        this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
       } else {
         this.flashlight.intensity = 0;
+        this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+        this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       }
 
       // Sync first-person bottom-right held item model
@@ -2706,15 +2748,13 @@ export class GameEngine {
 
     if (devScene === 'ending1') {
       this.phase = 'PLAYING';
-      this.ending1ImageSrc = createEnding1FallbackDataUrl();
-      this.startEnding1();
+      void this.initCustomMedia().then(() => this.startEnding1());
       return;
     }
 
     if (devScene === 'ending2') {
       this.phase = 'PLAYING';
-      this.ending2ImageSrc = createEnding2FallbackDataUrl();
-      this.startEnding2();
+      void this.initCustomMedia().then(() => this.startEnding2());
       return;
     }
 
@@ -2725,6 +2765,8 @@ export class GameEngine {
       this.builtScene.resetAllRoomLightsOff();
       this.state.flashlightOn = false;
       this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       this.player.resetPosition({ x: 0.25, y: FLOOR_2F_Y, z: 6.4 });
       this.player.yaw = -0.24;
       this.player.pitch = -0.08;
@@ -2743,6 +2785,8 @@ export class GameEngine {
       this.builtScene.setRoomLightState('start_room', true);
       this.state.flashlightOn = false;
       this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       this.player.resetPosition({ x: 1.5, y: FLOOR_2F_Y, z: 8.6 });
       this.player.yaw = 0.72;
       this.player.pitch = -0.2;
@@ -2760,7 +2804,9 @@ export class GameEngine {
       this.builtScene.resetAllRoomLightsOff();
       this.builtScene.setRoomLightState('living_room', true);
       this.state.flashlightOn = true;
-      this.flashlight.intensity = 6.4;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
       this.player.resetPosition({ x: 2.2, y: FLOOR_1F_Y, z: -11.4 });
       this.player.yaw = 2.52;
       this.player.pitch = -0.14;
@@ -2780,6 +2826,8 @@ export class GameEngine {
       this.builtScene.setRoomLightState('kitchen', true);
       this.state.flashlightOn = false;
       this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       this.player.resetPosition({ x: -14.0, y: FLOOR_1F_Y, z: -6.5 });
       this.player.yaw = Math.PI / 2;
       this.player.pitch = -0.35;
@@ -2799,6 +2847,8 @@ export class GameEngine {
       this.builtScene.setRoomLightState('kitchen', true);
       this.state.flashlightOn = false;
       this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
       this.player.hasExitedStartRoom = true;
       const spot = this.world.hidingSpots.find((s) => s.id === 'kitchen_table');
       if (spot) {
@@ -2809,6 +2859,78 @@ export class GameEngine {
       this.syncWorldItemsVisuals();
       this.syncCameraToPlayer();
       this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'hide_flash') {
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.hasExitedStartRoom = true;
+      const spot = this.world.hidingSpots.find((s) => s.id === 'kitchen_table');
+      if (spot) {
+        this.player.enterHiding(spot);
+      }
+      this.phase = 'HIDING';
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'granny_closeup') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.state.flashlightOn = true;
+      this.flashlight.intensity = FLASHLIGHT_ON_INTENSITY;
+      this.nearLight.intensity = NEAR_LIGHT_FLASH_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_FLASH_DISTANCE;
+      this.player.resetPosition({ x: -2.4, y: FLOOR_2F_Y, z: 1.8 });
+      this.player.yaw = -0.15;
+      this.player.pitch = -0.02;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.granny.pos = { x: -1.45, y: FLOOR_2F_Y, z: -0.85 };
+      this.granny.yaw = -0.35;
+      this.granny.state = 'TRAPPED';
+      this.granny.trapTimer = 60;
+      this.grannyVisual.root.visible = true;
+      this.grannyVisual.update(0, this.granny.pos, this.granny.yaw, 'TRAPPED', 0);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows();
+      return;
+    }
+
+    if (devScene === 'jumpscare') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('hallway_2f', true);
+      this.player.resetPosition({ x: -2.4, y: FLOOR_2F_Y, z: 1.6 });
+      this.granny.resetForNewDay(true);
+      this.syncCameraToPlayer();
+      void this.initCustomMedia().then(() => {
+        this.hud.showJumpscare(true);
+        const img = document.getElementById('jumpscare-img');
+        if (img) {
+          img.style.animation = 'none';
+        }
+        this.renderScenePasses();
+        cancelAnimationFrame(this.rafId);
+        window.requestAnimationFrame(() => {
+          cancelAnimationFrame(this.rafId);
+        });
+      });
     }
   }
 

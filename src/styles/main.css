@@ -409,9 +409,10 @@ button:active {
 }
 
 #jumpscare-img {
-  width: min(75vw, 420px);
-  max-height: 75dvh;
+  width: min(82vw, 480px);
+  max-height: 78dvh;
   object-fit: contain;
+  border-radius: 6px;
   filter: drop-shadow(0 0 28px rgba(210, 20, 20, 0.85));
   animation: scare-jolt 0.14s infinite alternate;
 }

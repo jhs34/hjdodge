@@ -1,5 +1,14 @@
 {
-  "generatedAt": "2026-12-10T04:05:57.884Z",
-  "images": {},
+  "generatedAt": "2026-12-10T05:36:31.115Z",
+  "images": {
+    "granny_face": "assets/custom/granny_face.webp",
+    "granny_jumpscare": "assets/custom/granny_jumpscare.webp",
+    "granny_ending1": "assets/custom/granny_ending1.webp",
+    "granny_ending2": "assets/custom/granny_ending2.webp",
+    "tv_static_photo": "assets/custom/tv_static_photo.webp",
+    "portrait_1": "assets/custom/portrait_1.webp",
+    "portrait_2": "assets/custom/portrait_2.webp",
+    "portrait_3": "assets/custom/portrait_3.webp"
+  },
   "audio": {}
 }

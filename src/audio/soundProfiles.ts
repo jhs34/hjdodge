@@ -107,6 +107,10 @@ export function getFootstepSlotPool(
   return [`${actor}_${mode}_wood_1`, `${actor}_${mode}_wood_2`];
 }
 
+export function isGrannyRunningState(state: string): boolean {
+  return state === 'CHASE' || state === 'RUSH_TO_BED';
+}
+
 export function computeFootstepVariation(
   isRunning: boolean,
   isGranny: boolean,
@@ -115,12 +119,38 @@ export function computeFootstepVariation(
   const r1 = Math.min(0.999999, Math.max(0, rand()));
   const r2 = Math.min(0.999999, Math.max(0, rand()));
   const r3 = Math.min(0.999999, Math.max(0, rand()));
-  const baseRate = isGranny ? 0.93 : 1.0;
-  const runShift = isRunning ? 0.04 : 0.0;
-  const rate = Math.max(0.84, Math.min(1.16, baseRate + runShift + (r1 - 0.5) * 0.14));
+  const baseRate = isGranny
+    ? isRunning
+      ? 1.02
+      : 0.91
+    : isRunning
+      ? 1.04
+      : 1.0;
+  const rate = Math.max(0.84, Math.min(1.16, baseRate + (r1 - 0.5) * 0.12));
   const gainMul = 0.88 + r2 * 0.24;
   const filterHz = 2600 + r3 * 1600;
   return { rate, gainMul, filterHz };
+}
+
+export function computeGrannyFootstepMix(
+  distanceFactor: number,
+  isRunning: boolean,
+  rand: () => number = Math.random
+): { gain: number; rate: number; filterHz: number } {
+  const d = Math.max(0, Math.min(1, distanceFactor));
+  const variation = computeFootstepVariation(isRunning, true, rand);
+  if (isRunning) {
+    return {
+      gain: Math.min(1.22, 1.08 * Math.pow(d, 0.72) * variation.gainMul),
+      rate: variation.rate,
+      filterHz: Math.min(6800, 2200 + d * 4400),
+    };
+  }
+  return {
+    gain: Math.min(0.46, 0.4 * Math.pow(d, 1.15) * variation.gainMul),
+    rate: variation.rate,
+    filterHz: Math.min(2400, 680 + d * 1720),
+  };
 }
 
 export function computeTrapPitch(

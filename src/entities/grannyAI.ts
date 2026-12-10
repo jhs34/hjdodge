@@ -63,6 +63,8 @@ export const GRANNY_GROGGY_CHASE_SPEED = 2.75;
 export const GRANNY_TRAP_SECONDS = 10;
 export const GRANNY_STUN_SECONDS = 30;
 export const GRANNY_CHASE_PERSIST_SECONDS = 3.0;
+export const GRANNY_WALK_STEP_STRIDE = 0.86;
+export const GRANNY_RUN_STEP_STRIDE = 0.6;
 
 export interface GrannyLightSwitchInfo {
   id: RoomLightId;
@@ -775,8 +777,8 @@ export class GrannyAI {
         this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
 
         this.stepAccumulator += actualMove;
-        if (this.stepAccumulator >= 0.82) {
-          this.stepAccumulator -= 0.82;
+        if (this.stepAccumulator >= GRANNY_RUN_STEP_STRIDE) {
+          this.stepAccumulator -= GRANNY_RUN_STEP_STRIDE;
           result.stepped = true;
         }
 
@@ -1183,9 +1185,13 @@ export class GrannyAI {
         );
         this.pos.y = Math.abs(rampY - nextY) < 0.8 ? rampY : nextY;
 
+        const stepStride =
+          this.state === 'CHASE'
+            ? GRANNY_RUN_STEP_STRIDE
+            : GRANNY_WALK_STEP_STRIDE;
         this.stepAccumulator += actualMove;
-        if (this.stepAccumulator >= 0.82) {
-          this.stepAccumulator -= 0.82;
+        if (this.stepAccumulator >= stepStride) {
+          this.stepAccumulator -= stepStride;
           result.stepped = true;
         }
 

@@ -12,7 +12,10 @@ import {
   computeSpatialAudio,
   SoundEngine,
 } from '../audio/soundEngine';
-import { resolveRoomSurface } from '../audio/soundProfiles';
+import {
+  isGrannyRunningState,
+  resolveRoomSurface,
+} from '../audio/soundProfiles';
 import { GrannyAI } from '../entities/grannyAI';
 import { GrannyVisual } from '../entities/grannyModel';
 import { HeldItemView } from '../entities/heldItemView';
@@ -2594,7 +2597,7 @@ export class GameEngine {
         this.granny.pos,
         this.player.pos,
         this.player.yaw,
-        18,
+        isGrannyRunningState(this.granny.state) ? 24 : 18,
       );
 
       if (grannyRes.nearDoorId) {
@@ -2671,8 +2674,7 @@ export class GameEngine {
         const grannySurface = resolveRoomSurface(
           getRoomAtPosition(this.granny.pos),
         );
-        const grannyRunning =
-          this.granny.state === 'CHASE' || this.granny.state === 'RUSH_TO_BED';
+        const grannyRunning = isGrannyRunningState(this.granny.state);
         this.sound.playGrannyFootstep(
           grannySpatial.gain,
           grannySpatial.pan,

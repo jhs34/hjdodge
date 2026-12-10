@@ -1,6 +1,7 @@
 import {
   advanceSlowMotorCycle,
   computeFootstepVariation,
+  computeGrannyFootstepMix,
   computeGrannyLaughPitchCurve,
   computeHeavyRingFadeSchedule,
   computeTrapPitch,
@@ -203,11 +204,11 @@ export class SoundEngine {
 
     if (typeof ctx.createDynamicsCompressor === 'function') {
       this.compressor = ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -12;
-      this.compressor.knee.value = 16;
-      this.compressor.ratio.value = 4;
-      this.compressor.attack.value = 0.005;
-      this.compressor.release.value = 0.14;
+      this.compressor.threshold.value = -5;
+      this.compressor.knee.value = 10;
+      this.compressor.ratio.value = 3;
+      this.compressor.attack.value = 0.008;
+      this.compressor.release.value = 0.16;
       this.masterGain.connect(this.compressor);
       this.compressor.connect(ctx.destination);
     } else {
@@ -1527,13 +1528,12 @@ export class SoundEngine {
     const idx = pickVariationIndex(pool.length, lastIdx);
     this.lastStepIndices.set(poolKey, idx);
     const slot = pool[idx];
-    const variation = computeFootstepVariation(isRunning, true);
-    const distFilter = Math.min(variation.filterHz, 950 + distanceFactor * 2850);
+    const mix = computeGrannyFootstepMix(distanceFactor, isRunning);
     if (
       this.playDecodedSlot(slot, {
-        gain: Math.min(0.84, (isRunning ? 0.78 : 0.56) * distanceFactor) * variation.gainMul,
-        rate: variation.rate,
-        filterHz: distFilter,
+        gain: mix.gain,
+        rate: mix.rate,
+        filterHz: mix.filterHz,
         pan,
       })
     ) {

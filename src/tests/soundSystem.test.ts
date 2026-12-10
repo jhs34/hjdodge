@@ -4,12 +4,14 @@ import {
   ALL_CUSTOM_AUDIO_SLOTS,
   advanceSlowMotorCycle,
   computeFootstepVariation,
+  computeGrannyFootstepMix,
   computeGrannyLaughPitchCurve,
   computeHeavyRingFadeSchedule,
   computeTrapPitch,
   createSlowMotorState,
   getAudioClipSpec,
   getFootstepSlotPool,
+  isGrannyRunningState,
   pickVariationIndex,
   resolveDoorSlot,
   resolveHideSlot,
@@ -21,6 +23,10 @@ import {
   SLOW_MOTOR_SUSTAIN_MAX_SEC,
   SLOW_MOTOR_SUSTAIN_MIN_SEC,
 } from '../audio/soundProfiles';
+import {
+  GRANNY_RUN_STEP_STRIDE,
+  GRANNY_WALK_STEP_STRIDE,
+} from '../entities/grannyAI';
 import {
   createFullHouseWorldSpec,
   FLOOR_1F_Y,
@@ -227,5 +233,24 @@ describe('Custom audio manifest & 36 SFX integration', () => {
     );
     expect(nearClock.gain).toBeGreaterThan(0.7);
     expect(nearClock.pan).toBeGreaterThan(0.8);
+  });
+
+  it('tightens Granny chase stride and boosts acoustic contrast between walking steps and CHASE running steps', () => {
+    expect(GRANNY_RUN_STEP_STRIDE).toBeLessThan(GRANNY_WALK_STEP_STRIDE);
+    expect(GRANNY_RUN_STEP_STRIDE).toBe(0.6);
+    expect(GRANNY_WALK_STEP_STRIDE).toBe(0.86);
+
+    expect(isGrannyRunningState('CHASE')).toBe(true);
+    expect(isGrannyRunningState('RUSH_TO_BED')).toBe(true);
+    expect(isGrannyRunningState('INVESTIGATE')).toBe(false);
+    expect(isGrannyRunningState('PATROL')).toBe(false);
+    expect(isGrannyRunningState('DORMANT')).toBe(false);
+
+    for (const d of [0.35, 0.6, 0.9]) {
+      const walkMix = computeGrannyFootstepMix(d, false, () => 0.5);
+      const runMix = computeGrannyFootstepMix(d, true, () => 0.5);
+      expect(runMix.gain / walkMix.gain).toBeGreaterThanOrEqual(2.2);
+      expect(runMix.filterHz / walkMix.filterHz).toBeGreaterThanOrEqual(2.0);
+    }
   });
 });

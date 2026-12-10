@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T13:54:01.184Z",
+  "generatedAt": "2026-12-10T16:11:53.540Z",
   "images": {
     "granny_face": "assets/custom/granny_face.webp",
     "granny_jumpscare": "assets/custom/granny_jumpscare.webp",
@@ -10,7 +10,44 @@
     "portrait_2": "assets/custom/portrait_2.webp",
     "portrait_3": "assets/custom/portrait_3.webp"
   },
-  "audio": {},
+  "audio": {
+    "bg_menu_loop": "assets/custom/audio/bg_menu_loop.mp3",
+    "bear_trap": "assets/custom/audio/bear_trap.mp3",
+    "gun_shot": "assets/custom/audio/gun_shot.mp3",
+    "gun_reload": "assets/custom/audio/gun_reload.mp3",
+    "granny_jumpscare": "assets/custom/audio/granny_jumpscare.wav",
+    "granny_laugh_1": "assets/custom/audio/granny_laugh_1.mp3",
+    "granny_laugh_2": "assets/custom/audio/granny_laugh_2.mp3",
+    "granny_step_wood_1": "assets/custom/audio/granny_step_wood_1.wav",
+    "granny_step_wood_2": "assets/custom/audio/granny_step_wood_2.wav",
+    "granny_step_stone_1": "assets/custom/audio/granny_step_stone_1.wav",
+    "granny_step_metal_1": "assets/custom/audio/granny_step_metal_1.wav",
+    "granny_step_metal_2": "assets/custom/audio/granny_step_metal_2.wav",
+    "granny_run_wood_1": "assets/custom/audio/granny_run_wood_1.wav",
+    "granny_run_wood_2": "assets/custom/audio/granny_run_wood_2.wav",
+    "granny_run_stone_1": "assets/custom/audio/granny_run_stone_1.wav",
+    "granny_run_metal_1": "assets/custom/audio/granny_run_metal_1.wav",
+    "granny_run_metal_2": "assets/custom/audio/granny_run_metal_2.wav",
+    "player_step_wood_1": "assets/custom/audio/player_step_wood_1.wav",
+    "player_step_wood_2": "assets/custom/audio/player_step_wood_2.wav",
+    "player_step_stone_1": "assets/custom/audio/player_step_stone_1.wav",
+    "player_step_metal_1": "assets/custom/audio/player_step_metal_1.wav",
+    "player_step_metal_2": "assets/custom/audio/player_step_metal_2.wav",
+    "player_run_wood_1": "assets/custom/audio/player_run_wood_1.wav",
+    "player_run_wood_2": "assets/custom/audio/player_run_wood_2.wav",
+    "player_run_stone_1": "assets/custom/audio/player_run_stone_1.wav",
+    "player_run_metal_1": "assets/custom/audio/player_run_metal_1.wav",
+    "player_run_metal_2": "assets/custom/audio/player_run_metal_2.wav",
+    "player_heartbeat": "assets/custom/audio/player_heartbeat.mp3",
+    "slow_motor_loop": "assets/custom/audio/slow_motor_loop.mp3",
+    "clock_ticking": "assets/custom/audio/clock_ticking.mp3",
+    "clock_heavy_ring": "assets/custom/audio/clock_heavy_ring.mp3",
+    "closet_open": "assets/custom/audio/closet_open.mp3",
+    "closet_close": "assets/custom/audio/closet_close.mp3",
+    "door_open": "assets/custom/audio/door_open.mp3",
+    "door_close": "assets/custom/audio/door_close.mp3",
+    "metal_door_open": "assets/custom/audio/metal_door_open.mp3"
+  },
   "video": {
     "death_blackout": "assets/custom/video/death_blackout.mp4"
   }

@@ -1,7 +1,7 @@
 {
   "name": "형진할매 피하기",
-  "short_name": "형진할매",
-  "description": "폐가에서 형진할매를 피해 단서를 모아 탈출하는 3D 공포 잠입 게임",
+  "short_name": "형할피",
+  "description": "형진할매를 피해 탈출해야 합니다.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

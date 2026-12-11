@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { computeSpatialAudio } from '../audio/soundEngine';
 import { GrannyAI } from '../entities/grannyAI';
 import { ThrownItemController } from '../entities/thrownItem';
-import { FLOOR_1F_Y, FLOOR_2F_Y, createFullHouseWorldSpec } from '../world/houseLayout';
+import {
+  FLOOR_1F_Y,
+  FLOOR_2F_Y,
+  FLOOR_B1_Y,
+  createFullHouseWorldSpec,
+} from '../world/houseLayout';
 
 describe('gameplaySafety upgrades', () => {
   it('computes directional stereo pan relative to listener yaw', () => {
@@ -160,6 +165,72 @@ describe('gameplaySafety upgrades', () => {
     expect(recovered).not.toBeNull();
     expect(recovered!.pos.x).toBeLessThanOrEqual(14.0);
     expect(recovered!.pos.y).toBeCloseTo(FLOOR_2F_Y, 1);
+    thrown.clear();
+  });
+
+  it('keeps items thrown upward toward 1F kitchen sink ceiling or B1 ceiling on their starting floor', () => {
+    const scene = new THREE.Scene();
+    const world = createFullHouseWorldSpec();
+    const thrown = new ThrownItemController(scene);
+
+    // 1) Throw diagonally up toward the 1F kitchen sink & ceiling
+    thrown.launch(
+      'key1',
+      { x: -19.2, y: FLOOR_1F_Y + 1.62, z: -3.6 },
+      { x: -0.45, y: 0.89, z: 0 },
+      1.0,
+      FLOOR_1F_Y,
+    );
+    let maxFlightY = -Infinity;
+    let kitchenLanded = null;
+    for (let i = 0; i < 120 && !kitchenLanded; i++) {
+      const res = thrown.update(0.033, world.walls, world.ramps, false);
+      const meshY = scene.children.find((c) => c.visible)?.position.y;
+      if (meshY !== undefined) maxFlightY = Math.max(maxFlightY, meshY);
+      if (res) kitchenLanded = res;
+    }
+    expect(maxFlightY).toBeLessThanOrEqual(3.55);
+    expect(kitchenLanded).not.toBeNull();
+    expect(kitchenLanded!.pos.y).toBeCloseTo(FLOOR_1F_Y, 1);
+    expect(kitchenLanded!.pos.x).toBeGreaterThanOrEqual(-20.1);
+    expect(kitchenLanded!.pos.x).toBeLessThanOrEqual(-11.0);
+    expect(kitchenLanded!.pos.z).toBeGreaterThanOrEqual(-13.5);
+    expect(kitchenLanded!.pos.z).toBeLessThanOrEqual(0.5);
+
+    // 2) Throw straight up inside the 1F kitchen
+    thrown.launch(
+      'key2',
+      { x: -19.2, y: FLOOR_1F_Y + 1.62, z: -3.6 },
+      { x: 0, y: 1, z: 0 },
+      1.0,
+      FLOOR_1F_Y,
+    );
+    let straightUp1F = null;
+    for (let i = 0; i < 120 && !straightUp1F; i++) {
+      straightUp1F = thrown.update(0.033, world.walls, world.ramps, false);
+    }
+    expect(straightUp1F).not.toBeNull();
+    expect(straightUp1F!.pos.y).toBeCloseTo(FLOOR_1F_Y, 1);
+
+    // 3) Throw straight up in B1 basement hall
+    thrown.launch(
+      'water_jug',
+      { x: 5.0, y: FLOOR_B1_Y + 1.62, z: -5.0 },
+      { x: 0, y: 1, z: 0 },
+      1.0,
+      FLOOR_B1_Y,
+    );
+    let maxB1Y = -Infinity;
+    let b1Landed = null;
+    for (let i = 0; i < 120 && !b1Landed; i++) {
+      const res = thrown.update(0.033, world.walls, world.ramps, false);
+      const meshY = scene.children.find((c) => c.visible)?.position.y;
+      if (meshY !== undefined) maxB1Y = Math.max(maxB1Y, meshY);
+      if (res) b1Landed = res;
+    }
+    expect(maxB1Y).toBeLessThanOrEqual(-0.45);
+    expect(b1Landed).not.toBeNull();
+    expect(b1Landed!.pos.y).toBeCloseTo(FLOOR_B1_Y, 1);
     thrown.clear();
   });
 });

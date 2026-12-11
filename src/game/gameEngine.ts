@@ -1097,6 +1097,7 @@ export class GameEngine {
       },
       { x: dir.x, y: dir.y, z: dir.z },
       power01,
+      this.player.pos.y,
     );
     this.sound.playItemThrow();
   }

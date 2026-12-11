@@ -10,6 +10,7 @@ export class ThermostatDialogController {
   private holdDelayTimer: number | null = null;
   private holdRepeatTimer: number | null = null;
   private isClosing = false;
+  private suppressNextCloseCallback = false;
   private openedAt = 0;
 
   constructor(
@@ -72,6 +73,10 @@ export class ThermostatDialogController {
       this.stopHoldRepeat();
       this.dialog.removeAttribute('data-closing');
       this.isClosing = false;
+      if (this.suppressNextCloseCallback) {
+        this.suppressNextCloseCallback = false;
+        return;
+      }
       this.onClose();
     });
 
@@ -135,6 +140,7 @@ export class ThermostatDialogController {
       this.value = Math.max(15, Math.min(85, Math.round(currentTemp)));
     }
     this.isClosing = false;
+    this.suppressNextCloseCallback = false;
     this.dialog.removeAttribute('data-closing');
     this.render();
     if (!this.dialog.open) {
@@ -155,6 +161,16 @@ export class ThermostatDialogController {
       this.dialog.removeAttribute('data-closing');
       this.isClosing = false;
     }, 150);
+  }
+
+  public forceClose(): void {
+    this.stopHoldRepeat();
+    this.dialog.removeAttribute('data-closing');
+    this.isClosing = false;
+    if (this.dialog.open) {
+      this.suppressNextCloseCallback = true;
+      this.dialog.close('abort');
+    }
   }
 
   private render(): void {

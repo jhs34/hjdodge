@@ -21,28 +21,34 @@
 
       <!-- Title Overlay (Translucent over live 3D lobby camera) -->
       <section id="title-screen" class="screen-overlay screen-title">
-        <div class="title-card">
-          <p class="eyebrow">2F ~ B1 폐가 잠입 호러</p>
-          <h1>형진할매 피하기</h1>
-          <p class="subtitle">할매의 시선과 발소리를 피해 단서를 모아 저택에서 탈출하라</p>
+        <div class="title-stage">
+          <div class="title-menu-col">
+            <div class="title-actions">
+              <button id="btn-start" type="button" class="btn-blood btn-lg">
+                게임 시작
+              </button>
+              <button id="btn-title-settings" type="button" class="btn-blood btn-lg">
+                설정
+              </button>
+            </div>
 
-          <div id="ending-collection" class="ending-collection" aria-label="엔딩 수집 현황">
-            <span id="badge-ending-1" class="ending-badge">엔딩 1</span>
-            <span id="badge-ending-2" class="ending-badge">엔딩 2</span>
+            <div id="ending-collection" class="ending-collection" aria-label="엔딩 수집 현황">
+              <span id="badge-ending-1" class="ending-badge">엔딩 1</span>
+              <span id="badge-ending-2" class="ending-badge">엔딩 2</span>
+            </div>
+
+            <p id="ios-fullscreen-hint" class="ios-fs-hint" hidden>
+              iPhone Safari: 하단 <strong>공유(□↑) → 홈 화면에 추가</strong>로 열면 전체화면이 됩니다.
+            </p>
           </div>
 
-          <div class="title-actions">
-            <button id="btn-start" type="button" class="btn-primary btn-lg">
-              게임 시작
-            </button>
+          <div class="title-brand-col">
+            <img
+              src="./assets/ui/logo.webp"
+              alt="할매 형진 피하기"
+              class="title-logo-img"
+            />
           </div>
-
-          <p id="ios-fullscreen-hint" class="ios-fs-hint" hidden>
-            iPhone Safari: 하단 <strong>공유(□↑) → 홈 화면에 추가</strong>로 열면 전체화면이 됩니다.
-          </p>
-          <p class="title-tip">
-            모바일 가로 화면 최적화 · 우측 상단 <strong>메뉴</strong>에서 전체화면/음량/감도 조절
-          </p>
         </div>
       </section>
 
@@ -81,10 +87,6 @@
               <span class="heart" data-idx="1">♥</span>
               <span class="heart" data-idx="2">♥</span>
             </div>
-            <div id="trap-pill" class="hud-pill" title="남은 덫">
-              <span>🪤</span>
-              <span id="trap-count">2/2</span>
-            </div>
             <div id="battery-pill" class="hud-pill is-battery" title="후레쉬 배터리">
               <span>🔦</span>
               <span id="battery-pct">100%</span>
@@ -93,26 +95,12 @@
               <span>💉</span>
               <span id="needle-cd-value">90s</span>
             </div>
-            <div id="hiding-pill" class="hud-pill is-hiding" hidden>
-              <span>👁</span>
-              <span>은신 중</span>
-            </div>
           </div>
 
           <div id="hud-top-center">
             <div id="day-pill" class="hud-pill is-day">
               <span id="day-text">DAY 1</span>
               <span id="timer-text" class="day-subtime">00:00</span>
-            </div>
-            <div id="hud-center-status">
-              <div id="heat-pill" class="hud-pill is-heat" hidden>
-                <span id="heat-icon">🔥</span>
-                <span id="heat-sec"></span>
-              </div>
-              <div id="stun-pill" class="hud-pill is-stun" hidden>
-                <span>💫</span>
-                <span id="stun-sec"></span>
-              </div>
             </div>
           </div>
 
@@ -132,6 +120,27 @@
           <div id="throw-reticle-fill"></div>
         </div>
 
+        <div id="interact-anchor">
+          <button
+            id="btn-interact"
+            type="button"
+            class="interact-icon-btn"
+            aria-label="상호작용"
+            hidden
+          >
+            <span id="interact-icon" class="interact-icon-slot" aria-hidden="true"></span>
+          </button>
+          <button
+            id="btn-hide-exit"
+            type="button"
+            class="interact-icon-btn is-exit"
+            aria-label="숨은 곳에서 나오기"
+            hidden
+          >
+            <span id="hide-exit-icon" class="interact-icon-slot" aria-hidden="true"></span>
+          </button>
+        </div>
+
         <div id="stamina-pill" aria-label="달리기 스태미나">
           <div id="stamina-fill"></div>
         </div>
@@ -144,11 +153,7 @@
           </div>
 
           <div id="action-buttons">
-            <button id="btn-interact" type="button" class="action-btn is-primary" hidden>
-              <span id="interact-label">상호작용</span>
-              <kbd>E</kbd>
-            </button>
-            <div id="action-row-item" class="action-row" hidden>
+            <div id="action-row-item" class="action-row">
               <button id="btn-use-item" type="button" class="action-btn is-needle" hidden>
                 <span>바늘 쏘기</span>
                 <kbd>Q</kbd>
@@ -159,6 +164,10 @@
               </button>
             </div>
             <div id="action-row-base" class="action-row">
+              <button id="btn-trap" type="button" class="action-btn">
+                <span>덫 <strong id="btn-trap-badge">2</strong></span>
+                <kbd>R</kbd>
+              </button>
               <button id="btn-flashlight" type="button" class="action-btn is-flashlight" aria-label="후레쉬 켜기/끄기">
                 <span aria-hidden="true">🔦</span>
                 <span class="btn-label-text">후레쉬</span>
@@ -168,19 +177,13 @@
                 <span>달리기</span>
                 <kbd>Shift</kbd>
               </button>
-              <button id="btn-trap" type="button" class="action-btn">
-                <span>덫 <strong id="btn-trap-badge">2</strong></span>
-                <kbd>R</kbd>
-              </button>
             </div>
-            <button id="btn-hide-exit" type="button" class="action-btn is-warn" hidden>
-              <span>나가기</span>
-              <kbd>E</kbd>
-            </button>
           </div>
         </div>
 
         <div id="toast" role="status" aria-live="polite" hidden></div>
+
+        <div id="teacher-impact-text" aria-live="assertive" hidden>자는데 조용히 해주시와요~</div>
 
         <div id="cutscene-banner" hidden>
           <p id="cutscene-caption"></p>
@@ -191,22 +194,22 @@
       <div id="day-curtain" hidden>
         <div class="day-curtain-inner">
           <h2 id="day-title">DAY 1</h2>
-          <p id="day-sub">살금살금 움직여 탈출 단서를 찾아라</p>
+          <p id="day-sub">집에서 탈출하세요.</p>
         </div>
       </div>
 
       <!-- Game Over Screen -->
       <section id="gameover-screen" class="screen-overlay screen-gameover" hidden>
-        <div class="result-card">
+        <div class="result-card is-horror-frame is-gameover">
           <p class="eyebrow is-danger">GAME OVER</p>
           <h1>붙잡혔다</h1>
           <p id="gameover-reason" class="result-reason">형진할매에게 발각되었다.</p>
           <p id="gameover-stats" class="result-stats"></p>
           <div class="screen-actions">
-            <button id="btn-retry-gameover" type="button" class="btn-primary btn-lg">
+            <button id="btn-retry-gameover" type="button" class="btn-blood btn-lg">
               다시 도전
             </button>
-            <button id="btn-gameover-title" type="button" class="btn-secondary">
+            <button id="btn-gameover-title" type="button" class="btn-blood is-muted">
               타이틀로
             </button>
           </div>
@@ -215,17 +218,17 @@
 
       <!-- Ending Screen -->
       <section id="ending-screen" class="screen-overlay screen-ending" hidden>
-        <div class="result-card is-ending">
+        <div class="result-card is-horror-frame is-ending">
           <p id="ending-badge" class="eyebrow">ENDING 1</p>
           <h1 id="ending-title">탈출 성공</h1>
           <img id="ending-image" alt="엔딩 일러스트" />
           <p id="ending-summary" class="result-reason"></p>
           <p id="ending-stats" class="result-stats"></p>
           <div class="screen-actions">
-            <button id="btn-play-again" type="button" class="btn-primary btn-lg">
+            <button id="btn-play-again" type="button" class="btn-blood btn-lg">
               다시 플레이
             </button>
-            <button id="btn-ending-title" type="button" class="btn-secondary">
+            <button id="btn-ending-title" type="button" class="btn-blood is-muted">
               타이틀로
             </button>
           </div>
@@ -234,103 +237,157 @@
 
       <!-- Pause & Settings Dialog -->
       <dialog id="pause-dialog" class="horror-dialog" closedby="any" aria-labelledby="pause-title">
-        <div class="dialog-panel pause-panel">
-          <h1 id="pause-title">일시정지 및 설정</h1>
+        <div class="pause-dialog-shell">
+          <img
+            src="./assets/ui/setting_title.webp"
+            alt=""
+            aria-hidden="true"
+            class="settings-title-img"
+          />
+          <h1 id="pause-title" class="sr-only">설정</h1>
+          <div class="dialog-panel pause-panel is-horror-frame">
 
-          <button id="btn-resume" type="button" class="btn-primary full-btn">
-            계속하기 <kbd>P</kbd>
-          </button>
-
-          <div class="settings-grid">
-            <div id="fullscreen-setting-row" class="setting-row">
-              <span class="setting-label">전체 화면</span>
-              <button id="btn-fullscreen-toggle" type="button" class="btn-secondary btn-compact">
-                켜기
-              </button>
+            <div class="settings-section-head">
+              <span>그래픽</span>
+              <small>(GRAPHICS)</small>
             </div>
-            <p id="pause-ios-fs-hint" class="ios-fs-hint" hidden>
-              iPhone Safari는 브라우저 제한으로 하단 <strong>공유(□↑) → 홈 화면에 추가</strong> 시 전체화면이 적용됩니다.
-            </p>
+            <div class="settings-grid is-horror-settings">
+              <div id="fullscreen-setting-row" class="setting-row">
+                <div class="setting-label-group">
+                  <span class="setting-label">전체 화면</span>
+                  <span class="setting-sub">Fullscreen</span>
+                </div>
+                <button id="btn-fullscreen-toggle" type="button" class="horror-toggle">
+                  [ 켜짐 ]
+                </button>
+              </div>
+              <p id="pause-ios-fs-hint" class="ios-fs-hint" hidden>
+                iPhone Safari는 브라우저 제한으로 하단 <strong>공유(□↑) → 홈 화면에 추가</strong> 시 전체화면이 적용됩니다.
+              </p>
 
-            <div class="setting-row">
-              <span class="setting-label">효과음 / 배경음</span>
-              <button id="btn-mute-toggle" type="button" class="btn-secondary btn-compact">
-                음소거: 꺼짐
-              </button>
+              <div class="setting-row">
+                <div class="setting-label-group">
+                  <span class="setting-label">그림자 품질</span>
+                  <span class="setting-sub">Shadow Quality</span>
+                </div>
+                <div class="horror-cycle">
+                  <button
+                    id="btn-shadow-prev"
+                    type="button"
+                    class="horror-chevron"
+                    aria-label="이전 그림자 품질"
+                  >&lt;</button>
+                  <button id="btn-shadow-toggle" type="button" class="horror-toggle">
+                    [ 보통 ]
+                  </button>
+                  <button
+                    id="btn-shadow-next"
+                    type="button"
+                    class="horror-chevron"
+                    aria-label="다음 그림자 품질"
+                  >&gt;</button>
+                </div>
+              </div>
             </div>
 
-            <div class="setting-row">
-              <span class="setting-label">그림자 품질</span>
-              <button id="btn-shadow-toggle" type="button" class="btn-secondary btn-compact">
-                보통
-              </button>
+            <div class="settings-section-head">
+              <span>오디오</span>
+              <small>(AUDIO)</small>
+            </div>
+            <div class="settings-grid is-horror-settings">
+              <div class="setting-row">
+                <div class="setting-label-group">
+                  <span class="setting-label">효과음 및 배경음</span>
+                  <span class="setting-sub">SFX and BGM</span>
+                </div>
+                <button id="btn-mute-toggle" type="button" class="horror-toggle">
+                  [ 켜짐 ]
+                </button>
+              </div>
+
+              <label class="slider-row is-grunge" for="slider-volume">
+                <span class="slider-head">
+                  <span class="setting-label-group">
+                    <span class="setting-label">음량 조절</span>
+                    <span class="setting-sub">SFX &amp; BGM Volume</span>
+                  </span>
+                  <span id="val-volume" class="slider-val is-splatter">80%</span>
+                </span>
+                <input
+                  id="slider-volume"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value="80"
+                  class="horror-slider is-grunge"
+                />
+              </label>
             </div>
 
-            <label class="slider-row" for="slider-volume">
-              <span class="slider-head">
-                <span class="setting-label">음량</span>
-                <span id="val-volume" class="slider-val">80%</span>
-              </span>
-              <input
-                id="slider-volume"
-                type="range"
-                min="0"
-                max="100"
-                step="5"
-                value="80"
-                class="horror-slider"
-              />
-            </label>
+            <div class="settings-section-head">
+              <span>조작</span>
+              <small>(CONTROLS)</small>
+            </div>
+            <div class="settings-grid is-horror-settings">
+              <label class="slider-row is-grunge" for="slider-sensitivity">
+                <span class="slider-head">
+                  <span class="setting-label-group">
+                    <span class="setting-label">화면 감도</span>
+                    <span class="setting-sub">Sensitivity</span>
+                  </span>
+                  <span id="val-sensitivity" class="slider-val is-splatter">100%</span>
+                </span>
+                <input
+                  id="slider-sensitivity"
+                  type="range"
+                  min="50"
+                  max="200"
+                  step="5"
+                  value="100"
+                  class="horror-slider is-grunge"
+                />
+              </label>
 
-            <label class="slider-row" for="slider-sensitivity">
-              <span class="slider-head">
-                <span class="setting-label">화면 감도</span>
-                <span id="val-sensitivity" class="slider-val">100%</span>
-              </span>
-              <input
-                id="slider-sensitivity"
-                type="range"
-                min="50"
-                max="200"
-                step="5"
-                value="100"
-                class="horror-slider"
-              />
-            </label>
+              <details class="controls-details is-blood-guide">
+                <summary>조작 가이드</summary>
+                <div class="controls-list">
+                  <p><strong>이동 / 시점</strong>: 좌측 조이스틱(<code>WASD</code>) · 우측 드래그(마우스/<code>←→</code>)</p>
+                  <p><strong>달리기 / 덫</strong>: 달리기(<code>Shift</code>) · 덫 놓기(<code>R</code>)</p>
+                  <p><strong>행동</strong>: 상호작용(<code>E</code>) · 후레쉬(<code>F</code>) · 바늘 쏘기(<code>Q</code>) · 놓기 / 던지기(<code>G</code>)</p>
+                </div>
+              </details>
+            </div>
           </div>
 
-          <details class="controls-details">
-            <summary>조작 안내 (PC / 모바일)</summary>
-            <div class="controls-list">
-              <p><strong>이동 / 시점</strong>: 좌측 조이스틱(<code>WASD</code>) · 우측 드래그(마우스/<code>←→</code>)</p>
-              <p><strong>달리기 / 덫</strong>: 달리기(<code>Shift</code>) · 덫 놓기(<code>R</code>)</p>
-              <p><strong>행동</strong>: 상호작용(<code>E</code>) · 후레쉬(<code>F</code>) · 바늘 쏘기(<code>Q</code>) · 놓기 / 던지기(<code>G</code>)</p>
+          <div class="pause-footer-actions">
+            <button id="btn-resume" type="button" class="btn-blood">
+              이어하기 <kbd>P</kbd>
+            </button>
+            <div id="pause-ingame-actions" class="pause-ingame-group">
+              <button id="btn-restart-run" type="button" class="btn-blood is-muted">
+                처음부터 다시
+              </button>
+              <button id="btn-back-title" type="button" class="btn-blood">
+                타이틀로
+              </button>
             </div>
-          </details>
-
-          <div class="dialog-actions pause-actions">
-            <button id="btn-restart-run" type="button" class="btn-secondary">
-              처음부터 다시
-            </button>
-            <button id="btn-back-title" type="button" class="btn-ghost">
-              타이틀로
-            </button>
           </div>
         </div>
       </dialog>
 
       <!-- Old Desk Note Dialog -->
       <dialog id="note-dialog" class="horror-dialog" closedby="any" aria-labelledby="note-title">
-        <div class="dialog-panel note-panel">
+        <div class="dialog-panel note-panel is-horror-frame">
           <h1 id="note-title">구겨진 메모</h1>
           <p id="note-body" class="note-paper">
-            문이 열리면 잠든 발소리가 깨어난다.<br /><br />
-            거울의 서리, 흐르는 물가, 빛 없는 방을 살펴라.<br />
-            불을 켜면 어둠 위에서 눈이 떨어진다.
+            형진할매를 피해 여러 단서를 찾아 탈출해..<br /><br />
+            5일 안에 탈출하지 못하면 밥 69그릇을 먹게 될거야..<br />
+            자동차를 탈취해..
           </p>
           <div class="dialog-actions">
             <form method="dialog">
-              <button type="submit" value="close" class="btn-primary">닫기</button>
+              <button type="submit" value="close" class="btn-blood">닫기</button>
             </form>
           </div>
         </div>
@@ -338,7 +395,7 @@
 
       <!-- Prison 3-Digit Keypad Dialog -->
       <dialog id="keypad-dialog" class="horror-dialog" closedby="any" aria-labelledby="keypad-title">
-        <div class="dialog-panel keypad-panel">
+        <div class="dialog-panel keypad-panel is-horror-frame">
           <h1 id="keypad-title">비밀번호 자물쇠</h1>
           <div id="keypad-display" class="keypad-display" aria-live="polite">---</div>
           <p id="keypad-status" class="keypad-status">3자리 숫자를 입력하세요</p>
@@ -358,9 +415,9 @@
           </div>
           <div class="dialog-actions keypad-actions">
             <form method="dialog">
-              <button type="submit" value="cancel" class="btn-secondary">닫기</button>
+              <button type="submit" value="cancel" class="btn-blood is-muted">닫기</button>
             </form>
-            <button id="kp-submit" type="button" class="btn-primary kp-confirm" disabled>
+            <button id="kp-submit" type="button" class="btn-blood kp-confirm" disabled>
               해제
             </button>
           </div>
@@ -369,20 +426,23 @@
 
       <!-- Granny Bedroom Thermostat Dialog -->
       <dialog id="thermostat-dialog" class="horror-dialog" closedby="any" aria-labelledby="thermo-title">
-        <div class="dialog-panel thermo-panel">
+        <div class="dialog-panel thermo-panel is-horror-frame">
           <h1 id="thermo-title">전기장판 온도 조절</h1>
           <div id="thermo-temp" class="thermo-readout">24°C</div>
           <div class="thermo-controls">
-            <input
-              id="thermo-slider"
-              type="range"
-              min="15"
-              max="85"
-              step="1"
-              value="24"
-              class="horror-slider"
-              aria-label="전기장판 온도"
-            />
+            <div class="thermo-slider-wrap">
+              <span class="thermo-worn-mark" aria-hidden="true"></span>
+              <input
+                id="thermo-slider"
+                type="range"
+                min="15"
+                max="85"
+                step="1"
+                value="24"
+                class="horror-slider is-grunge"
+                aria-label="전기장판 온도"
+              />
+            </div>
             <div class="thermo-steps">
               <button
                 id="btn-temp-down"
@@ -404,9 +464,9 @@
           </div>
           <div class="dialog-actions thermostat-actions">
             <form method="dialog">
-              <button type="submit" value="cancel" class="btn-secondary">닫기</button>
+              <button type="submit" value="cancel" class="btn-blood is-muted">닫기</button>
             </form>
-            <button id="btn-temp-apply" type="button" class="btn-primary" autofocus>
+            <button id="btn-temp-apply" type="button" class="btn-blood" autofocus>
               설정
             </button>
           </div>

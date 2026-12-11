@@ -677,8 +677,8 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
     { id: 'interact_start_locker', kind: 'hide', label: '사물함에 숨기', worldPos: { x: 3.1, y: f2 + 1.25, z: 7.2 }, radius: 1.65, hidingSpotId: 'start_locker' },
     { id: 'interact_master_bed', kind: 'hide', label: '큰 침대 아래 숨기', worldPos: { x: -19.1, y: f2 + 0.62, z: -1.5 }, radius: 2.35, hidingSpotId: 'master_bed' },
     { id: 'interact_master_locker', kind: 'hide', label: '안방 사물함에 숨기', worldPos: { x: -19.75, y: f2 + 1.25, z: 3.2 }, radius: 1.75, hidingSpotId: 'master_locker' },
-    { id: 'interact_bath_tub_0', kind: 'hide', label: '욕조 숨기', worldPos: { x: 9.95, y: f2 + 0.7, z: 5.5 }, radius: 1.65, hidingSpotId: 'bath_tub_0' },
-    { id: 'interact_bath_tub_1', kind: 'hide', label: '욕조 숨기', worldPos: { x: 9.95, y: f2 + 0.7, z: 9.3 }, radius: 1.65, hidingSpotId: 'bath_tub_1' },
+    { id: 'interact_bath_tub_0', kind: 'hide', label: '욕조 숨기', worldPos: { x: 10.75, y: f2 + 0.45, z: 5.5 }, bounds: { minX: 9.95, maxX: 11.55, minZ: 4.1, maxZ: 6.9 }, radius: 1.25, hidingSpotId: 'bath_tub_0' },
+    { id: 'interact_bath_tub_1', kind: 'hide', label: '욕조 숨기', worldPos: { x: 10.75, y: f2 + 0.45, z: 9.3 }, bounds: { minX: 9.95, maxX: 11.55, minZ: 7.9, maxZ: 10.7 }, radius: 1.25, hidingSpotId: 'bath_tub_1' },
     { id: 'interact_kitchen_table', kind: 'hide', label: '식탁 아래 숨기', worldPos: { x: -15.8, y: f1 + 0.42, z: -6.5 }, radius: 2.35, hidingSpotId: 'kitchen_table' },
     { id: 'interact_living_locker', kind: 'hide', label: '거실 장롱에 숨기', worldPos: { x: 5.7, y: f1 + 1.25, z: 0 }, radius: 1.75, hidingSpotId: 'living_locker' },
     { id: 'interact_empty_table', kind: 'hide', label: '낡은 테이블 아래 숨기', worldPos: { x: 1.0, y: f1 + 0.42, z: 8.4 }, radius: 2.0, hidingSpotId: 'empty_table' },
@@ -692,8 +692,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
 
     // 1F Room Gimmicks (Notice light_switch is moved deep onto East wall at (+6.82, f1+1.35, +7.2)!)
     { id: 'interact_kitchen_knife', kind: 'kitchen_knife', label: '식칼 확인', worldPos: { x: -15.3, y: f1 + 0.95, z: -6.2 }, radius: 1.45, active: true },
-    { id: 'interact_kitchen_sink', kind: 'kitchen_sink', label: '주방 씽크대 확인', worldPos: { x: -20.2, y: f1 + 1.0, z: -3.6 }, radius: 1.75, active: true },
-    { id: 'interact_electric_blanket', kind: 'electric_blanket', label: '전기장판 온도 조절', worldPos: { x: -6.5, y: f1 + 0.9, z: 8.6 }, radius: 1.75, active: true },
+    { id: 'interact_electric_blanket', kind: 'electric_blanket', label: '전기장판 온도 조절', worldPos: { x: -7.8, y: f1 + 0.65, z: 8.6 }, bounds: { minX: -9.2, maxX: -6.4, minZ: 7.2, maxZ: 10.0 }, radius: 1.35, active: true },
     { id: 'interact_empty_switch', kind: 'light_switch', label: '전등 스위치 켜기', worldPos: { x: 6.82, y: f1 + 1.35, z: 7.2 }, radius: 1.55, active: true },
     { id: 'interact_crt_tv', kind: 'crt_tv', label: '오래된 TV 전원', worldPos: { x: -2.0, y: f1 + 1.1, z: -9.3 }, radius: 1.75, active: true },
 
@@ -731,7 +730,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
       kind: 'pickup' as const,
       label: `${item.label} 줍기`,
       worldPos: { x: item.x, y: item.y, z: item.z },
-      radius: 1.65,
+      radius: item.id === 'needle' ? 2.15 : 1.85,
       itemId: item.id,
       active: item.visible,
     })),

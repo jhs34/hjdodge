@@ -21,6 +21,8 @@ export type { SurfaceType } from './soundProfiles';
 export interface SpatialAudioParams {
   gain: number;
   pan: number;
+  floorDiff: number;
+  occlusionHz: number;
 }
 
 export function computeSpatialAudio(
@@ -30,23 +32,30 @@ export function computeSpatialAudio(
   maxDist: number,
 ): SpatialAudioParams {
   const dx = sourcePos.x - listenerPos.x;
+  const rawDy = Math.abs(sourcePos.y - listenerPos.y);
+  const floorDiff = rawDy < 2.1 ? 0 : rawDy < 5.9 ? 1 : 2;
+  const occlusionHz = floorDiff === 0 ? 18000 : floorDiff === 1 ? 950 : 520;
+  const floorAtten = floorDiff === 0 ? 1 : floorDiff === 1 ? 0.48 : 0.22;
   const dy = (sourcePos.y - listenerPos.y) * 1.45;
   const dz = sourcePos.z - listenerPos.z;
   const dist = Math.hypot(dx, dy, dz);
   if (dist >= maxDist || maxDist <= 0) {
-    return { gain: 0, pan: 0 };
+    return { gain: 0, pan: 0, floorDiff, occlusionHz };
   }
-  const gain = Math.max(0, Math.min(1, 1 - dist / maxDist));
+  const gain = Math.max(
+    0,
+    Math.min(1, (1 - dist / maxDist) * floorAtten),
+  );
   const flatDist = Math.hypot(dx, dz);
   if (flatDist < 0.08) {
-    return { gain, pan: 0 };
+    return { gain, pan: 0, floorDiff, occlusionHz };
   }
   // Camera rotated by listenerYaw around Y has right vector (+X rotated): (cos(yaw), 0, -sin(yaw))
   const rightX = Math.cos(listenerYaw);
   const rightZ = -Math.sin(listenerYaw);
   const dotRight = (dx * rightX + dz * rightZ) / flatDist;
   const pan = Math.max(-0.92, Math.min(0.92, dotRight));
-  return { gain, pan };
+  return { gain, pan, floorDiff, occlusionHz };
 }
 
 function resolveAudioAssetUrl(baseUrl: string, relPath: string): string {
@@ -107,12 +116,14 @@ export class SoundEngine {
   private slowMotorWetGain: GainNode | null = null;
 
   private clockTickSource: AudioBufferSourceNode | null = null;
+  private clockTickFilter: BiquadFilterNode | null = null;
   private clockTickGain: GainNode | null = null;
   private clockTickPanner: StereoPannerNode | null = null;
 
   private clockRingTimer = 22.0;
   private clockRingActive = false;
   private clockRingSource: AudioBufferSourceNode | null = null;
+  private clockRingFilter: BiquadFilterNode | null = null;
   private clockRingDistGain: GainNode | null = null;
   private clockRingPanner: StereoPannerNode | null = null;
 
@@ -180,7 +191,7 @@ export class SoundEngine {
     this.jumpscareGain = ctx.createGain();
 
     this.sfxGain.gain.value = 1.0;
-    this.ambienceGain.gain.value = 0.88;
+    this.ambienceGain.gain.value = 0.56;
     this.gameplayGain.gain.value = this.gameplayPaused ? 0 : 1.0;
     this.uiGain.gain.value = 1.0;
     this.menuMusicGain.gain.value = 0;
@@ -569,13 +580,18 @@ export class SoundEngine {
     src.buffer = buffer;
     src.loop = true;
 
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 18000;
+
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
 
     const wet = this.ctx.createGain();
-    wet.gain.value = 0.08;
+    wet.gain.value = 0.05;
 
-    src.connect(gain);
+    src.connect(filter);
+    filter.connect(gain);
     if (typeof this.ctx.createStereoPanner === 'function') {
       const panner = this.ctx.createStereoPanner();
       panner.pan.value = 0;
@@ -593,6 +609,7 @@ export class SoundEngine {
 
     src.start(this.ctx.currentTime);
     this.clockTickSource = src;
+    this.clockTickFilter = filter;
     this.clockTickGain = gain;
   }
 
@@ -607,6 +624,10 @@ export class SoundEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
 
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(spatial.occlusionHz, now);
+
     const envGain = this.ctx.createGain();
     envGain.gain.setValueAtTime(1.0, now);
     envGain.gain.setValueAtTime(1.0, now + sched.fadeStartSec);
@@ -614,14 +635,15 @@ export class SoundEngine {
 
     const distGain = this.ctx.createGain();
     distGain.gain.setValueAtTime(
-      Math.max(0.06, Math.min(0.68, spatial.gain * 0.68)),
+      Math.max(0.02, Math.min(0.56, spatial.gain * 0.56)),
       now,
     );
 
     const wetGain = this.ctx.createGain();
-    wetGain.gain.setValueAtTime(0.32, now);
+    wetGain.gain.setValueAtTime(0.22, now);
 
-    src.connect(envGain);
+    src.connect(filter);
+    filter.connect(envGain);
     envGain.connect(distGain);
 
     if (typeof this.ctx.createStereoPanner === 'function') {
@@ -641,11 +663,13 @@ export class SoundEngine {
 
     this.clockRingActive = true;
     this.clockRingSource = src;
+    this.clockRingFilter = filter;
     this.clockRingDistGain = distGain;
     src.onended = () => {
       if (this.clockRingSource === src) {
         this.clockRingActive = false;
         this.clockRingSource = null;
+        this.clockRingFilter = null;
         this.clockRingDistGain = null;
         this.clockRingPanner = null;
       }
@@ -690,10 +714,17 @@ export class SoundEngine {
       );
     }
 
-    const tickSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 20);
+    const tickSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 15);
+    if (this.clockTickFilter) {
+      this.clockTickFilter.frequency.setTargetAtTime(
+        tickSpatial.occlusionHz,
+        now,
+        0.06,
+      );
+    }
     if (this.clockTickGain) {
       this.clockTickGain.gain.setTargetAtTime(
-        tickSpatial.gain * 0.24,
+        tickSpatial.gain * 0.22,
         now,
         0.06,
       );
@@ -702,11 +733,18 @@ export class SoundEngine {
       this.clockTickPanner.pan.setTargetAtTime(tickSpatial.pan, now, 0.06);
     }
 
-    const ringSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 34);
+    const ringSpatial = computeSpatialAudio(clockPos, playerPos, playerYaw, 26);
     if (this.clockRingActive) {
+      if (this.clockRingFilter) {
+        this.clockRingFilter.frequency.setTargetAtTime(
+          ringSpatial.occlusionHz,
+          now,
+          0.08,
+        );
+      }
       if (this.clockRingDistGain) {
         this.clockRingDistGain.gain.setTargetAtTime(
-          Math.max(0.05, Math.min(0.68, ringSpatial.gain * 0.68)),
+          Math.max(0.02, Math.min(0.56, ringSpatial.gain * 0.56)),
           now,
           0.08,
         );
@@ -748,6 +786,7 @@ export class SoundEngine {
         // Ignore already stopped source
       }
       this.clockTickSource = null;
+      this.clockTickFilter = null;
       this.clockTickGain = null;
       this.clockTickPanner = null;
     }
@@ -760,6 +799,7 @@ export class SoundEngine {
         // Ignore already stopped source
       }
       this.clockRingSource = null;
+      this.clockRingFilter = null;
       this.clockRingActive = false;
       this.clockRingDistGain = null;
       this.clockRingPanner = null;
@@ -822,8 +862,23 @@ export class SoundEngine {
     return buffer;
   }
 
-  private connectSfx(node: AudioNode, pan = 0): void {
+  private connectSfx(
+    node: AudioNode,
+    pan = 0,
+    occlusionHz = 18000,
+  ): void {
     if (!this.ctx) return;
+    let sourceNode: AudioNode = node;
+    if (
+      occlusionHz < 16000 &&
+      typeof this.ctx.createBiquadFilter === 'function'
+    ) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = Math.max(240, occlusionHz);
+      sourceNode.connect(filter);
+      sourceNode = filter;
+    }
     const target = this.sfxGain ?? this.ctx.destination;
     if (
       Math.abs(pan) > 0.02 &&
@@ -831,11 +886,11 @@ export class SoundEngine {
     ) {
       const panner = this.ctx.createStereoPanner();
       panner.pan.value = Math.max(-0.95, Math.min(0.95, pan));
-      node.connect(panner);
+      sourceNode.connect(panner);
       panner.connect(target);
       return;
     }
-    node.connect(target);
+    sourceNode.connect(target);
   }
 
   private connectUi(node: AudioNode): void {
@@ -866,7 +921,7 @@ export class SoundEngine {
     filter.frequency.value = 115;
 
     const gain = ctx.createGain();
-    gain.gain.value = 0.02;
+    gain.gain.value = 0.011;
 
     noise.connect(filter);
     filter.connect(gain);
@@ -916,7 +971,7 @@ export class SoundEngine {
   ): void {
     if (!this.ctx || !this.tvGain) return;
     const target = on
-      ? Math.max(0.004, Math.min(0.034, 0.034 * distanceFactor))
+      ? Math.max(0.003, Math.min(0.024, 0.024 * distanceFactor))
       : 0;
     this.tvGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
     if (this.tvPanner) {
@@ -1103,15 +1158,22 @@ export class SoundEngine {
     osc.stop(now + 0.32);
   }
 
-  public playDoorCreak(opening: boolean, pan = 0, isMetal = false): void {
-    if (!this.ctx || this.muted) return;
+  public playDoorCreak(
+    opening: boolean,
+    pan = 0,
+    isMetal = false,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
 
     const slot = resolveDoorSlot(isMetal, opening);
     if (
       this.playDecodedSlot(slot, {
-        gain: 0.56,
+        gain: 0.56 * distanceGain,
         rate: 0.96 + Math.random() * 0.08,
         pan,
+        filterHz: occlusionHz < 16000 ? occlusionHz : undefined,
       })
     ) {
       return;
@@ -1132,12 +1194,12 @@ export class SoundEngine {
     filter.Q.value = 4;
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.07, now + 0.05);
+    gain.gain.linearRampToValueAtTime(0.07 * distanceGain, now + 0.05);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
 
     osc.connect(filter);
     filter.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.5);
   }
@@ -1339,9 +1401,14 @@ export class SoundEngine {
     osc.stop(now + 0.055);
   }
 
-  public playSwitchClick(on: boolean, distanceGain = 1, pan = 0): void {
-    if (!this.ctx || this.muted) return;
-    const vol = Math.max(0.015, Math.min(1, distanceGain)) * 0.13;
+  public playSwitchClick(
+    on: boolean,
+    distanceGain = 1,
+    pan = 0,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
+    const vol = Math.max(0.008, Math.min(1, distanceGain)) * 0.13;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -1351,7 +1418,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     osc.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.07);
   }
@@ -1519,6 +1586,7 @@ export class SoundEngine {
     pan = 0,
     surface: SurfaceType = 'wood',
     isRunning = false,
+    occlusionHz = 18000,
   ): void {
     if (!this.ctx || this.muted || distanceFactor <= 0.02) return;
 
@@ -1533,7 +1601,7 @@ export class SoundEngine {
       this.playDecodedSlot(slot, {
         gain: mix.gain,
         rate: mix.rate,
-        filterHz: mix.filterHz,
+        filterHz: Math.min(mix.filterHz, occlusionHz),
         pan,
       })
     ) {
@@ -1549,7 +1617,7 @@ export class SoundEngine {
       const gain = this.ctx.createGain();
       gain.gain.value = Math.min(0.75, 0.7 * distanceFactor);
       src.connect(gain);
-      this.connectSfx(gain, pan);
+      this.connectSfx(gain, pan, occlusionHz);
       src.start(now);
       return;
     }
@@ -1563,7 +1631,7 @@ export class SoundEngine {
     thumpGain.gain.linearRampToValueAtTime(vol, now + 0.015);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     thumpOsc.connect(thumpGain);
-    this.connectSfx(thumpGain, pan);
+    this.connectSfx(thumpGain, pan, occlusionHz);
     thumpOsc.start(now);
     thumpOsc.stop(now + 0.18);
 
@@ -1581,14 +1649,19 @@ export class SoundEngine {
     creakOsc.stop(now + 0.13);
   }
 
-  public playTrapSnap(pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playTrapSnap(
+    pan = 0,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
 
     if (
       this.playDecodedSlot('bear_trap', {
-        gain: 0.68,
+        gain: 0.68 * distanceGain,
         rate: computeTrapPitch('snap'),
         pan,
+        filterHz: occlusionHz < 16000 ? occlusionHz : undefined,
       })
     ) {
       return;
@@ -1604,10 +1677,10 @@ export class SoundEngine {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, now + offset);
       osc.frequency.exponentialRampToValueAtTime(95, now + offset + 0.14);
-      gain.gain.setValueAtTime(0.18, now + offset);
+      gain.gain.setValueAtTime(0.18 * distanceGain, now + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
       osc.connect(gain);
-      this.connectSfx(gain, pan);
+      this.connectSfx(gain, pan, occlusionHz);
       osc.start(now + offset);
       osc.stop(now + offset + 0.17);
     }
@@ -1665,8 +1738,12 @@ export class SoundEngine {
     osc.stop(now + 0.12);
   }
 
-  public playNeedleHit(pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playNeedleHit(
+    pan = 0,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
     const now = this.ctx.currentTime;
     for (const [offset, freq] of [
       [0, 260],
@@ -1677,27 +1754,31 @@ export class SoundEngine {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now + offset);
       osc.frequency.exponentialRampToValueAtTime(48, now + offset + 0.35);
-      gain.gain.setValueAtTime(0.18, now + offset);
+      gain.gain.setValueAtTime(0.18 * distanceGain, now + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.38);
       osc.connect(gain);
-      this.connectSfx(gain, pan);
+      this.connectSfx(gain, pan, occlusionHz);
       osc.start(now + offset);
       osc.stop(now + offset + 0.4);
     }
   }
 
-  public playNeedleMiss(pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playNeedleMiss(
+    pan = 0,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'square';
     osc.frequency.setValueAtTime(640, now);
     osc.frequency.exponentialRampToValueAtTime(220, now + 0.08);
-    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.setValueAtTime(0.09 * distanceGain, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -1786,24 +1867,32 @@ export class SoundEngine {
     );
   }
 
-  public playKnifeWhoosh(pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playKnifeWhoosh(
+    pan = 0,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(620, now);
     osc.frequency.exponentialRampToValueAtTime(190, now + 0.12);
-    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.setValueAtTime(0.06 * distanceGain, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.14);
   }
 
-  public playSnore(distanceFactor: number, pan = 0): void {
-    if (!this.ctx || this.muted || distanceFactor <= 0.05) return;
+  public playSnore(
+    distanceFactor: number,
+    pan = 0,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceFactor <= 0.03) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -1814,7 +1903,7 @@ export class SoundEngine {
     gain.gain.linearRampToValueAtTime(0.055 * distanceFactor, now + 0.14);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
     osc.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.5);
   }
@@ -1977,10 +2066,14 @@ export class SoundEngine {
     noise.start(now, Math.random() * 1.4, 0.17);
   }
 
-  public playItemImpact(distanceFactor = 1, pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playItemImpact(
+    distanceFactor = 1,
+    pan = 0,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceFactor <= 0.01) return;
     const now = this.ctx.currentTime;
-    const scale = Math.max(0.25, Math.min(1, distanceFactor));
+    const scale = Math.max(0.08, Math.min(1, distanceFactor));
 
     const bodyOsc = this.ctx.createOscillator();
     const bodyGain = this.ctx.createGain();
@@ -1991,7 +2084,7 @@ export class SoundEngine {
     bodyGain.gain.linearRampToValueAtTime(0.18 * scale, now + 0.01);
     bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     bodyOsc.connect(bodyGain);
-    this.connectSfx(bodyGain, pan);
+    this.connectSfx(bodyGain, pan, occlusionHz);
     bodyOsc.start(now);
     bodyOsc.stop(now + 0.17);
 
@@ -2004,7 +2097,7 @@ export class SoundEngine {
     clinkGain.gain.linearRampToValueAtTime(0.09 * scale, now + 0.025);
     clinkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     clinkOsc.connect(clinkGain);
-    this.connectSfx(clinkGain, pan);
+    this.connectSfx(clinkGain, pan, occlusionHz);
     clinkOsc.start(now + 0.015);
     clinkOsc.stop(now + 0.13);
   }
@@ -2030,8 +2123,12 @@ export class SoundEngine {
     });
   }
 
-  public playGrannyAlertGrunt(pan = 0): void {
-    if (!this.ctx || this.muted) return;
+  public playGrannyAlertGrunt(
+    pan = 0,
+    distanceGain = 1,
+    occlusionHz = 18000,
+  ): void {
+    if (!this.ctx || this.muted || distanceGain <= 0.01) return;
 
     const laughPool = ['granny_laugh_1', 'granny_laugh_2'] as const;
     const idx = pickVariationIndex(laughPool.length, this.lastGrannyLaughIndex);
@@ -2058,11 +2155,14 @@ export class SoundEngine {
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2800, now);
-      filter.frequency.exponentialRampToValueAtTime(1250, now + curve.endTimeSec);
+      filter.frequency.setValueAtTime(Math.min(2800, occlusionHz), now);
+      filter.frequency.exponentialRampToValueAtTime(
+        Math.min(1250, Math.max(420, occlusionHz * 0.72)),
+        now + curve.endTimeSec,
+      );
 
       const gain = ctx.createGain();
-      const peak = 0.66 * spec.gainBoost;
+      const peak = 0.66 * spec.gainBoost * distanceGain;
       gain.gain.setValueAtTime(0.001, now);
       gain.gain.linearRampToValueAtTime(peak, now + 0.04);
       gain.gain.setValueAtTime(peak, now + 2.35);
@@ -2089,13 +2189,13 @@ export class SoundEngine {
     osc.frequency.setValueAtTime(195, now);
     osc.frequency.exponentialRampToValueAtTime(132, now + 0.28);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.setValueAtTime(Math.min(420, occlusionHz), now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.11, now + 0.03);
+    gain.gain.linearRampToValueAtTime(0.11 * distanceGain, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     osc.connect(filter);
     filter.connect(gain);
-    this.connectSfx(gain, pan);
+    this.connectSfx(gain, pan, occlusionHz);
     osc.start(now);
     osc.stop(now + 0.34);
   }

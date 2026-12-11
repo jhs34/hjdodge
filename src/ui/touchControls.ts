@@ -197,7 +197,11 @@ export class InputController {
       if (!this.enabled) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('#joystick-zone, #action-buttons, #hud-top, dialog')) {
+      if (
+        target?.closest(
+          '#joystick-zone, #action-buttons, #interact-anchor, #hud-top, dialog',
+        )
+      ) {
         return;
       }
       this.callbacks.onUserGesture();

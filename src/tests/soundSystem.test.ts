@@ -20,8 +20,10 @@ import {
   SLOW_MOTOR_COOLDOWN_MIN_SEC,
   SLOW_MOTOR_FADE_IN_SEC,
   SLOW_MOTOR_FADE_OUT_SEC,
+  SLOW_MOTOR_PEAK_DRY,
   SLOW_MOTOR_SUSTAIN_MAX_SEC,
   SLOW_MOTOR_SUSTAIN_MIN_SEC,
+  SLOW_MOTOR_SUSTAIN_WET,
 } from '../audio/soundProfiles';
 import {
   GRANNY_RUN_STEP_STRIDE,
@@ -252,5 +254,39 @@ describe('Custom audio manifest & 36 SFX integration', () => {
       expect(runMix.gain / walkMix.gain).toBeGreaterThanOrEqual(2.2);
       expect(runMix.filterHz / walkMix.filterHz).toBeGreaterThanOrEqual(2.0);
     }
+  });
+
+  it('attenuates and lowpass-filters audio across floors (floorDiff & occlusionHz) and lowers ambient gains', () => {
+    const sameFloor = computeSpatialAudio(
+      { x: 4, y: 0, z: 0 },
+      { x: 0, y: 0, z: 0 },
+      0,
+      18,
+    );
+    expect(sameFloor.floorDiff).toBe(0);
+    expect(sameFloor.occlusionHz).toBe(18000);
+
+    const oneFloorUp = computeSpatialAudio(
+      { x: 4, y: 4, z: 0 },
+      { x: 0, y: 0, z: 0 },
+      0,
+      18,
+    );
+    expect(oneFloorUp.floorDiff).toBe(1);
+    expect(oneFloorUp.occlusionHz).toBe(950);
+    expect(oneFloorUp.gain).toBeLessThan(sameFloor.gain * 0.5);
+
+    const twoFloorsAway = computeSpatialAudio(
+      { x: 4, y: 4, z: 0 },
+      { x: 0, y: -4, z: 0 },
+      0,
+      18,
+    );
+    expect(twoFloorsAway.floorDiff).toBe(2);
+    expect(twoFloorsAway.occlusionHz).toBe(520);
+    expect(twoFloorsAway.gain).toBeLessThan(oneFloorUp.gain * 0.5);
+
+    expect(SLOW_MOTOR_PEAK_DRY).toBeLessThanOrEqual(0.28);
+    expect(SLOW_MOTOR_SUSTAIN_WET).toBeLessThanOrEqual(0.08);
   });
 });

@@ -6,9 +6,16 @@ import {
   STORAGE_EJECT_POS,
   TeacherPark,
 } from '../entities/teacherPark';
-import { ThrownItemController } from '../entities/thrownItem';
+import {
+  ThrownItemController,
+  isKitchenSinkThrowHit,
+} from '../entities/thrownItem';
 import { GameState } from '../game/gameState';
-import { createFullHouseWorldSpec, FLOOR_B1_Y } from '../world/houseLayout';
+import {
+  createFullHouseWorldSpec,
+  FLOOR_1F_Y,
+  FLOOR_B1_Y,
+} from '../world/houseLayout';
 
 describe('Stage 4 & Throw Mechanics: Knife Gauntlet, Teacher Park & Ending Prereqs', () => {
   it('detects KnifeGauntlet hits at expanded blade Z=8.4 and enforces 1.15s cooldown', () => {
@@ -162,5 +169,44 @@ describe('Stage 4 & Throw Mechanics: Knife Gauntlet, Teacher Park & Ending Prere
     state.waterLoaded = true;
     state.heldItem = null;
     expect(state.carKeyInserted && state.waterLoaded).toBe(true);
+  });
+
+  it('triggers hitKitchenSink only when key1 is thrown into the 1F kitchen sink overflow zone', () => {
+    const scene = new THREE.Scene();
+    const world = createFullHouseWorldSpec();
+    const thrown = new ThrownItemController(scene);
+
+    expect(isKitchenSinkThrowHit({ x: -20.5, y: FLOOR_1F_Y + 1.0, z: -3.6 })).toBe(true);
+    expect(isKitchenSinkThrowHit({ x: -18.5, y: FLOOR_1F_Y + 1.0, z: -3.6 })).toBe(false);
+    expect(isKitchenSinkThrowHit({ x: -20.5, y: FLOOR_1F_Y + 2.4, z: -3.6 })).toBe(false);
+
+    thrown.launch(
+      'key1',
+      { x: -18.8, y: FLOOR_1F_Y + 1.4, z: -3.6 },
+      { x: -1, y: 0.08, z: 0 },
+      0.7,
+      FLOOR_1F_Y,
+    );
+    let key1Hit = null;
+    for (let i = 0; i < 90 && !key1Hit; i++) {
+      key1Hit = thrown.update(0.033, world.walls, world.ramps, false);
+    }
+    expect(key1Hit).not.toBeNull();
+    expect(key1Hit!.hitKitchenSink).toBe(true);
+
+    thrown.launch(
+      'key2',
+      { x: -18.8, y: FLOOR_1F_Y + 1.4, z: -3.6 },
+      { x: -1, y: 0.08, z: 0 },
+      0.7,
+      FLOOR_1F_Y,
+    );
+    let key2Hit = null;
+    for (let i = 0; i < 90 && !key2Hit; i++) {
+      key2Hit = thrown.update(0.033, world.walls, world.ramps, false);
+    }
+    expect(key2Hit).not.toBeNull();
+    expect(key2Hit!.hitKitchenSink).toBeUndefined();
+    thrown.clear();
   });
 });

@@ -9,6 +9,7 @@ export class KeypadDialogController {
   private shakeTimer: number | null = null;
   private clearTimer: number | null = null;
   private isClosing = false;
+  private suppressNextCloseCallback = false;
   private openedAt = 0;
 
   constructor(
@@ -77,6 +78,10 @@ export class KeypadDialogController {
     this.dialog.addEventListener('close', () => {
       this.dialog.removeAttribute('data-closing');
       this.isClosing = false;
+      if (this.suppressNextCloseCallback) {
+        this.suppressNextCloseCallback = false;
+        return;
+      }
       this.onClose();
     });
 
@@ -104,6 +109,7 @@ export class KeypadDialogController {
   public open(): void {
     this.code = '';
     this.isClosing = false;
+    this.suppressNextCloseCallback = false;
     this.dialog.removeAttribute('data-closing');
     this.clearErrorState();
     this.status.textContent = '3자리 숫자를 입력하세요';
@@ -125,6 +131,23 @@ export class KeypadDialogController {
       this.dialog.removeAttribute('data-closing');
       this.isClosing = false;
     }, 150);
+  }
+
+  public forceClose(): void {
+    if (this.shakeTimer !== null) {
+      window.clearTimeout(this.shakeTimer);
+      this.shakeTimer = null;
+    }
+    if (this.clearTimer !== null) {
+      window.clearTimeout(this.clearTimer);
+      this.clearTimer = null;
+    }
+    this.dialog.removeAttribute('data-closing');
+    this.isClosing = false;
+    if (this.dialog.open) {
+      this.suppressNextCloseCallback = true;
+      this.dialog.close('abort');
+    }
   }
 
   private appendDigit(digit: string): void {
@@ -156,7 +179,7 @@ export class KeypadDialogController {
     void this.dialog.offsetWidth;
     this.dialog.classList.add('is-error');
     this.display.classList.add('is-error');
-    this.status.textContent = '비밀번호 불일치! 자물쇠 경고음이 울렸다!';
+    this.status.textContent = '틀린 비번입니다.';
 
     if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
     this.shakeTimer = window.setTimeout(() => {

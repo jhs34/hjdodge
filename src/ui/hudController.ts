@@ -5,6 +5,7 @@ import {
   type GameSettings,
 } from '../game/settingsStore';
 import type { HudSnapshot } from '../types/game';
+import { getInteractIconSpec } from './interactIcons';
 
 export interface HudCallbacks {
   onFlashlightClick?: () => void;
@@ -71,22 +72,29 @@ export class HudController {
   private readonly timerText: HTMLElement;
 
   private readonly hearts: HTMLElement[];
-  private readonly trapCountEl: HTMLElement;
   private readonly trapBadgeEl: HTMLElement;
   private readonly needleCdPill: HTMLElement;
   private readonly needleCdValue: HTMLElement;
-  private readonly hidingPill: HTMLElement;
-  private readonly heatPill: HTMLElement;
-  private readonly heatIcon: HTMLElement;
-  private readonly heatSec: HTMLElement;
-  private readonly stunPill: HTMLElement;
-  private readonly stunSec: HTMLElement;
+  private readonly interactIcon: HTMLElement;
+  private readonly hideExitIcon: HTMLElement;
   private readonly heldSlot: HTMLElement;
   private readonly heldDot: HTMLElement;
   private readonly heldLabel: HTMLElement;
   private readonly staminaFill: HTMLElement;
   private readonly dangerVignette: HTMLElement;
   private readonly bloodOverlay: HTMLElement;
+
+  private lastHudHp = -1;
+  private lastHudDay = -1;
+  private lastHudTimerSec = -1;
+  private lastHudBattery = -1;
+  private lastHudNeedleCd = -1;
+  private lastHudTraps = -1;
+  private lastHudHeldLabel = '';
+  private lastHudAccent = '';
+  private lastHudInteractText = '';
+  private lastHudInteractIcon = '';
+  private lastHudExitIconVisible = false;
   private readonly jumpscareOverlay: HTMLElement;
   private readonly jumpscareImg: HTMLImageElement;
   private readonly deathBlackout: HTMLElement;
@@ -104,12 +112,12 @@ export class HudController {
   private readonly cutsceneCaption: HTMLElement;
 
   private readonly btnStart: HTMLButtonElement;
+  private readonly btnTitleSettings: HTMLButtonElement;
   private readonly btnMenu: HTMLButtonElement;
   private readonly actionRowItem: HTMLElement;
   private readonly actionRowBase: HTMLElement;
   private readonly btnSprint: HTMLButtonElement;
   private readonly btnInteract: HTMLButtonElement;
-  private readonly interactLabel: HTMLElement;
   private readonly btnUseItem: HTMLButtonElement;
   private readonly btnDrop: HTMLButtonElement;
   private readonly btnTrap: HTMLButtonElement;
@@ -124,7 +132,9 @@ export class HudController {
   private readonly btnFullscreenToggle: HTMLButtonElement;
   private readonly pauseIosFsHint: HTMLElement;
   private readonly btnMuteToggle: HTMLButtonElement;
+  private readonly btnShadowPrev: HTMLButtonElement;
   private readonly btnShadowToggle: HTMLButtonElement;
+  private readonly btnShadowNext: HTMLButtonElement;
   private readonly batteryPill: HTMLElement;
   private readonly batteryPct: HTMLElement;
   private readonly btnFlashlight: HTMLButtonElement;
@@ -132,8 +142,10 @@ export class HudController {
   private readonly valVolume: HTMLElement;
   private readonly sliderSensitivity: HTMLInputElement;
   private readonly valSensitivity: HTMLElement;
+  private readonly pauseIngameActions: HTMLElement;
   private readonly btnRestartRun: HTMLButtonElement;
   private readonly btnBackTitle: HTMLButtonElement;
+  private readonly teacherImpactEl: HTMLElement;
 
   private readonly noteDialog: HTMLDialogElement;
   private readonly keypadDialog: HTMLDialogElement;
@@ -148,6 +160,7 @@ export class HudController {
   private readonly endingStats: HTMLElement;
 
   private toastTimer: number | null = null;
+  private teacherImpactTimer: number | null = null;
   private dayCurtainHideTimer: number | null = null;
   private hitmarkerTimer: number | null = null;
   private damageFlashTimer: number | null = null;
@@ -159,6 +172,8 @@ export class HudController {
 
   private currentSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private pauseClosing = false;
+  private pauseOpenedFromTitle = false;
+  private repromoteCloseSkipCount = 0;
   private noteClosing = false;
   private activeActionPointerId: number | null = null;
   private readonly activePointers = new Set<number>();
@@ -194,16 +209,11 @@ export class HudController {
     this.timerText = getEl('timer-text');
 
     this.hearts = Array.from(document.querySelectorAll('#hearts-row .heart'));
-    this.trapCountEl = getEl('trap-count');
     this.trapBadgeEl = getEl('btn-trap-badge');
     this.needleCdPill = getEl('needle-cooldown-pill');
     this.needleCdValue = getEl('needle-cd-value');
-    this.hidingPill = getEl('hiding-pill');
-    this.heatPill = getEl('heat-pill');
-    this.heatIcon = getEl('heat-icon');
-    this.heatSec = getEl('heat-sec');
-    this.stunPill = getEl('stun-pill');
-    this.stunSec = getEl('stun-sec');
+    this.interactIcon = getEl('interact-icon');
+    this.hideExitIcon = getEl('hide-exit-icon');
     this.heldSlot = getEl('held-item-slot');
     this.heldDot = getEl('held-item-dot');
     this.heldLabel = getEl('held-item-label');
@@ -227,12 +237,12 @@ export class HudController {
     this.cutsceneCaption = getEl('cutscene-caption');
 
     this.btnStart = getEl('btn-start');
+    this.btnTitleSettings = getEl('btn-title-settings');
     this.btnMenu = getEl('btn-menu');
     this.actionRowItem = getEl('action-row-item');
     this.actionRowBase = getEl('action-row-base');
     this.btnSprint = getEl('btn-sprint');
     this.btnInteract = getEl('btn-interact');
-    this.interactLabel = getEl('interact-label');
     this.btnUseItem = getEl('btn-use-item');
     this.btnDrop = getEl('btn-drop');
     this.btnTrap = getEl('btn-trap');
@@ -247,7 +257,9 @@ export class HudController {
     this.btnFullscreenToggle = getEl('btn-fullscreen-toggle');
     this.pauseIosFsHint = getEl('pause-ios-fs-hint');
     this.btnMuteToggle = getEl('btn-mute-toggle');
+    this.btnShadowPrev = getEl('btn-shadow-prev');
     this.btnShadowToggle = getEl('btn-shadow-toggle');
+    this.btnShadowNext = getEl('btn-shadow-next');
     this.batteryPill = getEl('battery-pill');
     this.batteryPct = getEl('battery-pct');
     this.btnFlashlight = getEl('btn-flashlight');
@@ -255,8 +267,10 @@ export class HudController {
     this.valVolume = getEl('val-volume');
     this.sliderSensitivity = getEl('slider-sensitivity');
     this.valSensitivity = getEl('val-sensitivity');
+    this.pauseIngameActions = getEl('pause-ingame-actions');
     this.btnRestartRun = getEl('btn-restart-run');
     this.btnBackTitle = getEl('btn-back-title');
+    this.teacherImpactEl = getEl('teacher-impact-text');
 
     this.noteDialog = getEl('note-dialog');
     this.keypadDialog = getEl('keypad-dialog');
@@ -559,8 +573,12 @@ export class HudController {
       }
     });
 
+    this.btnTitleSettings.addEventListener('click', () => {
+      this.openPauseMenu(true);
+    });
+
     this.bindTapReleaseButton(this.btnMenu, () => {
-      this.openPauseMenu();
+      this.openPauseMenu(false);
     });
 
     this.btnResume.addEventListener('click', () => {
@@ -590,20 +608,22 @@ export class HudController {
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
     });
 
-    this.btnShadowToggle.addEventListener('click', () => {
-      const nextShadow =
-        this.currentSettings.shadowQuality === 'medium'
-          ? 'high'
-          : this.currentSettings.shadowQuality === 'high'
-            ? 'off'
-            : 'medium';
+    const cycleShadowQuality = (dir: 1 | -1) => {
+      const order: Array<GameSettings['shadowQuality']> = ['off', 'medium', 'high'];
+      const curIdx = order.indexOf(this.currentSettings.shadowQuality);
+      const nextIdx =
+        (curIdx + dir + order.length) % order.length;
       this.currentSettings = {
         ...this.currentSettings,
-        shadowQuality: nextShadow,
+        shadowQuality: order[nextIdx],
       };
       this.syncSettings(this.currentSettings);
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
-    });
+    };
+
+    this.btnShadowPrev.addEventListener('click', () => cycleShadowQuality(-1));
+    this.btnShadowNext.addEventListener('click', () => cycleShadowQuality(1));
+    this.btnShadowToggle.addEventListener('click', () => cycleShadowQuality(1));
 
     this.sliderVolume.addEventListener('input', () => {
       const vol = Math.max(0, Math.min(1, Number(this.sliderVolume.value) / 100));
@@ -650,9 +670,15 @@ export class HudController {
       this.closePauseMenu();
     });
     this.pauseDialog.addEventListener('close', () => {
+      if (this.repromoteCloseSkipCount > 0) {
+        this.repromoteCloseSkipCount -= 1;
+        return;
+      }
       this.pauseDialog.removeAttribute('data-closing');
       this.pauseClosing = false;
-      this.callbacks.onDialogClose();
+      if (!this.pauseOpenedFromTitle) {
+        this.callbacks.onDialogClose();
+      }
     });
 
     this.noteDialog.addEventListener('click', (e) => {
@@ -680,10 +706,14 @@ export class HudController {
       this.callbacks.onDialogClose();
     });
 
-    document.addEventListener('fullscreenchange', () => this.syncFullscreenUi());
-    document.addEventListener('webkitfullscreenchange', () =>
-      this.syncFullscreenUi(),
-    );
+    document.addEventListener('fullscreenchange', () => {
+      this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+    });
   }
 
   private bindAntiZoomGuards(): void {
@@ -733,17 +763,24 @@ export class HudController {
     const active = Boolean(this.getFullscreenElement());
 
     if (iosBanner && !fsSupported) {
-      this.btnFullscreenToggle.textContent = '홈 화면 안내';
+      this.btnFullscreenToggle.textContent = '[ 홈 화면 안내 ]';
       this.btnFullscreenToggle.setAttribute('aria-pressed', 'false');
     } else if (!fsSupported) {
-      this.btnFullscreenToggle.textContent = '미지원';
+      this.btnFullscreenToggle.textContent = '[ 미지원 ]';
       this.btnFullscreenToggle.disabled = true;
     } else {
       this.btnFullscreenToggle.disabled = false;
-      this.btnFullscreenToggle.textContent = active ? '끄기 (전체화면 중)' : '켜기';
+      this.btnFullscreenToggle.textContent = active ? '[ 켜짐 ]' : '[ 꺼짐 ]';
       this.btnFullscreenToggle.setAttribute('aria-pressed', active ? 'true' : 'false');
       this.btnFullscreenToggle.classList.toggle('is-active', active);
     }
+  }
+
+  private repromotePauseDialogToTopLayer(): void {
+    if (!this.pauseDialog.open || this.pauseClosing) return;
+    this.repromoteCloseSkipCount += 1;
+    this.pauseDialog.close('repromote');
+    this.pauseDialog.showModal();
   }
 
   public async requestFullscreenLandscapeIfMobile(): Promise<void> {
@@ -829,6 +866,11 @@ export class HudController {
       this.showToast('전체화면 전환이 브라우저에서 차단되었습니다.', 2400);
     } finally {
       this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+      window.setTimeout(() => {
+        this.syncFullscreenUi();
+        this.repromotePauseDialogToTopLayer();
+      }, 60);
     }
   }
 
@@ -837,15 +879,15 @@ export class HudController {
     const volPct = Math.round(settings.volume * 100);
     const sensPct = Math.round(settings.sensitivity * 100);
 
-    this.btnMuteToggle.textContent = settings.muted ? '음소거: 켜짐' : '음소거: 꺼짐';
+    this.btnMuteToggle.textContent = settings.muted ? '[ 꺼짐 ]' : '[ 켜짐 ]';
     this.btnShadowToggle.textContent =
       settings.shadowQuality === 'high'
-        ? '높음'
+        ? '[ 높음 ]'
         : settings.shadowQuality === 'off'
-          ? '꺼짐'
-          : '보통';
-    this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'true' : 'false');
-    this.btnMuteToggle.classList.toggle('is-active', settings.muted);
+          ? '[ 꺼짐 ]'
+          : '[ 보통 ]';
+    this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'false' : 'true');
+    this.btnMuteToggle.classList.toggle('is-active', !settings.muted);
 
     this.sliderVolume.value = String(volPct);
     this.sliderVolume.style.setProperty('--slider-progress', `${volPct}%`);
@@ -864,13 +906,18 @@ export class HudController {
     this.badgeEnding2.classList.toggle('is-unlocked', progress.ending2);
   }
 
-  public openPauseMenu(): void {
+  public openPauseMenu(fromTitle = false): void {
+    this.pauseOpenedFromTitle = fromTitle;
+    this.pauseIngameActions.hidden = fromTitle;
+    this.btnResume.innerHTML = fromTitle ? '닫기' : '이어하기 <kbd>P</kbd>';
     this.syncFullscreenUi();
     this.syncSettings(this.currentSettings);
     this.pauseClosing = false;
     this.pauseDialog.removeAttribute('data-closing');
     if (!this.pauseDialog.open) {
-      this.callbacks.onMenuOpen();
+      if (!fromTitle) {
+        this.callbacks.onMenuOpen();
+      }
       this.runAfterPointerRelease(() => {
         if (this.pauseDialog.open || this.isModalOpen()) return;
         this.pauseClosing = false;
@@ -906,7 +953,7 @@ export class HudController {
     if (this.pauseDialog.open) {
       this.closePauseMenu();
     } else if (!this.isModalOpen() && !this.hudRoot.hidden) {
-      this.openPauseMenu();
+      this.openPauseMenu(false);
     }
   }
 
@@ -942,6 +989,14 @@ export class HudController {
     return this.pauseDialog.open;
   }
 
+  public isPauseBlockingModalOpen(): boolean {
+    return this.pauseDialog.open || this.noteDialog.open;
+  }
+
+  public isLiveDialogOpen(): boolean {
+    return this.keypadDialog.open || this.thermostatDialog.open;
+  }
+
   public isModalOpen(): boolean {
     return (
       this.pauseDialog.open ||
@@ -969,6 +1024,7 @@ export class HudController {
       this.dayCurtainHideTimer = null;
     }
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.titleScreen.hidden = false;
     this.hudRoot.hidden = true;
     this.gameoverScreen.hidden = true;
@@ -992,6 +1048,7 @@ export class HudController {
     this.endingScreen.hidden = true;
     this.hudRoot.hidden = false;
     this.cutsceneBanner.hidden = true;
+    this.hideTeacherImpact();
     this.showJumpscare(false);
     this.hideDeathBlackout();
 
@@ -1023,6 +1080,7 @@ export class HudController {
       this.dayCurtainHideTimer = null;
     }
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.hudRoot.hidden = true;
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
@@ -1040,6 +1098,7 @@ export class HudController {
   }
 
   public startCutsceneUi(caption: string): void {
+    this.hideTeacherImpact();
     this.titleScreen.hidden = true;
     this.gameoverScreen.hidden = true;
     this.endingScreen.hidden = true;
@@ -1061,6 +1120,7 @@ export class HudController {
     stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
   ): void {
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.hudRoot.hidden = true;
     this.cutsceneBanner.hidden = true;
     this.showJumpscare(false);
@@ -1359,60 +1419,72 @@ export class HudController {
     }, durationMs);
   }
 
+  public showTeacherImpact(
+    message = '자는데 조용히 해주시와요~',
+    durationMs = 2400,
+  ): void {
+    this.teacherImpactEl.textContent = message;
+    this.teacherImpactEl.hidden = false;
+    this.teacherImpactEl.classList.remove('is-visible');
+    void this.teacherImpactEl.offsetWidth;
+    this.teacherImpactEl.classList.add('is-visible');
+    if (this.teacherImpactTimer !== null) {
+      window.clearTimeout(this.teacherImpactTimer);
+    }
+    this.teacherImpactTimer = window.setTimeout(() => {
+      this.hideTeacherImpact();
+    }, durationMs);
+  }
+
+  public hideTeacherImpact(): void {
+    if (this.teacherImpactTimer !== null) {
+      window.clearTimeout(this.teacherImpactTimer);
+      this.teacherImpactTimer = null;
+    }
+    this.teacherImpactEl.classList.remove('is-visible');
+    this.teacherImpactEl.hidden = true;
+  }
+
   public update(snapshot: HudSnapshot): void {
-    this.dayText.textContent = `DAY ${snapshot.day}`;
-    this.timerText.textContent = formatSecondsMMSS(snapshot.elapsedSec ?? 0);
-
-    this.hearts.forEach((h, idx) => {
-      h.classList.toggle('is-empty', idx >= snapshot.hp);
-    });
-
-    this.trapCountEl.textContent = `${snapshot.trapsRemaining}/${snapshot.maxTraps}`;
-    this.trapBadgeEl.textContent = String(snapshot.trapsRemaining);
-    this.btnTrap.disabled =
-      snapshot.trapsRemaining <= 0 || snapshot.hidingMode !== 'none';
-
-    if (snapshot.needleCooldownSec > 0.1) {
-      this.needleCdPill.hidden = false;
-      this.needleCdValue.textContent = `${Math.ceil(snapshot.needleCooldownSec)}s`;
-    } else {
-      this.needleCdPill.hidden = true;
+    if (snapshot.day !== this.lastHudDay) {
+      this.lastHudDay = snapshot.day;
+      this.dayText.textContent = `DAY ${snapshot.day}`;
     }
 
-    this.heatPill.classList.remove('is-sleep', 'is-groggy');
-    if (snapshot.blanketStatus === 'rushing') {
-      this.heatPill.hidden = false;
-      this.heatIcon.textContent = '🔥';
-      this.heatSec.textContent = '취침 이동';
-    } else if (snapshot.blanketStatus === 'sleeping') {
-      this.heatPill.hidden = false;
-      this.heatPill.classList.add('is-sleep');
-      this.heatIcon.textContent = '😴';
-      this.heatSec.textContent = `${Math.ceil(snapshot.blanketSec)}s`;
-    } else if (snapshot.blanketStatus === 'groggy') {
-      this.heatPill.hidden = false;
-      this.heatPill.classList.add('is-groggy');
-      this.heatIcon.textContent = '💤';
-      this.heatSec.textContent = `비몽사몽 ${Math.ceil(snapshot.blanketSec)}s`;
-    } else {
-      this.heatPill.hidden = true;
+    const totalSec = Math.max(0, Math.floor(snapshot.elapsedSec ?? 0));
+    if (totalSec !== this.lastHudTimerSec) {
+      this.lastHudTimerSec = totalSec;
+      this.timerText.textContent = formatSecondsMMSS(totalSec);
     }
 
-    if (snapshot.grannyStunSec > 0.1) {
-      this.stunPill.hidden = false;
-      this.stunSec.textContent = `기절 ${Math.ceil(snapshot.grannyStunSec)}s`;
-    } else if (snapshot.grannyTrapSec > 0.1) {
-      this.stunPill.hidden = false;
-      this.stunSec.textContent = `덫 ${Math.ceil(snapshot.grannyTrapSec)}s`;
-    } else {
-      this.stunPill.hidden = true;
+    const hpInt = Math.round(snapshot.hp);
+    if (hpInt !== this.lastHudHp) {
+      this.lastHudHp = hpInt;
+      this.hearts.forEach((h, idx) => {
+        h.classList.toggle('is-empty', idx >= hpInt);
+      });
     }
 
-    this.hidingPill.hidden = snapshot.hidingMode === 'none';
-    this.hidingPill.classList.toggle(
-      'is-spotted',
-      Boolean(snapshot.spottedWhileHiding),
-    );
+    const isHiding = snapshot.hidingMode !== 'none';
+    const trapsRem = snapshot.trapsRemaining;
+    if (trapsRem !== this.lastHudTraps) {
+      this.lastHudTraps = trapsRem;
+      this.trapBadgeEl.textContent = String(trapsRem);
+    }
+    this.btnTrap.hidden = false;
+    this.btnTrap.disabled = trapsRem <= 0 || isHiding;
+    this.btnTrap.classList.toggle('is-hidden-slot', isHiding);
+
+    const cdCeil = snapshot.needleCooldownSec > 0.1 ? Math.ceil(snapshot.needleCooldownSec) : 0;
+    if (cdCeil !== this.lastHudNeedleCd) {
+      this.lastHudNeedleCd = cdCeil;
+      if (cdCeil > 0) {
+        this.needleCdPill.hidden = false;
+        this.needleCdValue.textContent = `${cdCeil}s`;
+      } else {
+        this.needleCdPill.hidden = true;
+      }
+    }
 
     if (snapshot.heldItem !== this.lastHeldItemId) {
       this.lastHeldItemId = snapshot.heldItem;
@@ -1430,19 +1502,28 @@ export class HudController {
       }
     }
 
-    this.heldLabel.textContent = snapshot.heldItemLabel ?? '빈 손';
-    this.heldSlot.classList.toggle('is-holding', snapshot.hasHeldItem);
-    if (snapshot.hasHeldItem && snapshot.itemAccentHex) {
-      this.heldDot.style.background = snapshot.itemAccentHex;
-      this.heldDot.hidden = false;
-    } else {
-      this.heldDot.hidden = !snapshot.hasHeldItem;
+    const heldText = snapshot.heldItemLabel ?? '빈 손';
+    const accentHex = snapshot.itemAccentHex ?? '';
+    if (heldText !== this.lastHudHeldLabel || accentHex !== this.lastHudAccent) {
+      this.lastHudHeldLabel = heldText;
+      this.lastHudAccent = accentHex;
+      this.heldLabel.textContent = heldText;
+      this.heldSlot.classList.toggle('is-holding', snapshot.hasHeldItem);
+      if (snapshot.hasHeldItem && snapshot.itemAccentHex) {
+        this.heldDot.style.background = snapshot.itemAccentHex;
+        this.heldDot.hidden = false;
+      } else {
+        this.heldDot.hidden = !snapshot.hasHeldItem;
+      }
     }
 
     const staminaPct = Math.max(0, Math.min(100, snapshot.stamina));
     this.staminaFill.style.transform = `scaleX(${(staminaPct / 100).toFixed(3)})`;
     this.staminaFill.classList.toggle('is-exhausted', snapshot.exhausted);
 
+    this.btnSprint.hidden = false;
+    this.btnSprint.disabled = isHiding;
+    this.btnSprint.classList.toggle('is-hidden-slot', isHiding);
     this.btnSprint.classList.toggle('is-active', snapshot.sprintSelected);
     this.btnSprint.classList.toggle('is-exhausted', snapshot.exhausted);
 
@@ -1462,39 +1543,56 @@ export class HudController {
       this.throwBar.hidden = true;
     }
 
-    const isHiding = snapshot.hidingMode !== 'none';
     const batPct = Math.max(
       0,
       Math.min(100, Math.ceil(snapshot.flashlightBattery)),
     );
+    if (batPct !== this.lastHudBattery) {
+      this.lastHudBattery = batPct;
+      this.batteryPct.textContent = `${batPct}%`;
+      this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
+      this.batteryPill.classList.toggle('is-critical', batPct > 0 && batPct <= 10);
+      this.batteryPill.classList.toggle('is-empty', batPct <= 0);
+      this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
+    }
     this.batteryPill.hidden = false;
-    this.batteryPct.textContent = `${batPct}%`;
     this.batteryPill.classList.toggle('is-on', snapshot.flashlightOn);
-    this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
-    this.batteryPill.classList.toggle(
-      'is-critical',
-      batPct > 0 && batPct <= 10,
-    );
-    this.batteryPill.classList.toggle('is-empty', batPct <= 0);
-
     this.joystickZone.hidden = isHiding;
     this.actionRowBase.hidden = false;
     this.btnFlashlight.hidden = false;
     this.btnFlashlight.classList.toggle('is-on', snapshot.flashlightOn);
-    this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
     this.btnFlashlight.setAttribute(
       'aria-pressed',
       snapshot.flashlightOn ? 'true' : 'false',
     );
-    this.btnSprint.hidden = isHiding;
-    this.btnTrap.hidden = isHiding;
-    this.btnHideExit.hidden = !isHiding;
 
-    if (!isHiding && snapshot.interactLabel) {
-      this.btnInteract.hidden = false;
-      this.interactLabel.textContent = snapshot.interactLabel;
-    } else {
+    if (isHiding) {
       this.btnInteract.hidden = true;
+      this.btnHideExit.hidden = false;
+      if (!this.lastHudExitIconVisible) {
+        this.lastHudExitIconVisible = true;
+        const exitSpec = getInteractIconSpec('hide_exit');
+        this.hideExitIcon.innerHTML = exitSpec.svg;
+        this.btnHideExit.dataset.tone = exitSpec.tone;
+      }
+    } else {
+      this.btnHideExit.hidden = true;
+      if (snapshot.interactLabel) {
+        this.btnInteract.hidden = false;
+        const iconKey = snapshot.interactIcon ?? 'default';
+        if (snapshot.interactLabel !== this.lastHudInteractText) {
+          this.lastHudInteractText = snapshot.interactLabel;
+          this.btnInteract.setAttribute('aria-label', snapshot.interactLabel);
+        }
+        if (iconKey !== this.lastHudInteractIcon) {
+          this.lastHudInteractIcon = iconKey;
+          const spec = getInteractIconSpec(iconKey);
+          this.interactIcon.innerHTML = spec.svg;
+          this.btnInteract.dataset.tone = spec.tone;
+        }
+      } else {
+        this.btnInteract.hidden = true;
+      }
     }
 
     const showUseItem = snapshot.canFireNeedle && !isHiding;

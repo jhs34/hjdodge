@@ -1125,6 +1125,140 @@ export function createKeypadOrderSketchTexture(): THREE.CanvasTexture {
   return configureTexture(canvas, 1, 1);
 }
 
+export function createTeacherSpeechTexture(
+  text = '자는데 조용히 해주시와요~',
+): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 192);
+  ctx.clearRect(0, 0, 512, 192);
+
+  // Comic-horror speech bubble
+  ctx.save();
+  ctx.fillStyle = 'rgba(246, 236, 218, 0.96)';
+  ctx.strokeStyle = '#241416';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.roundRect(18, 16, 476, 120, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  // Speech tail pointing down to Teacher Park
+  ctx.beginPath();
+  ctx.moveTo(222, 134);
+  ctx.lineTo(246, 178);
+  ctx.lineTo(286, 134);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cover internal tail seam line
+  ctx.fillRect(216, 124, 78, 14);
+
+  ctx.fillStyle = '#261113';
+  ctx.font = 'bold 31px "Pretendard", "Noto Sans KR", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 76);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCalendar69Texture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 320);
+  // Aged yellowed paper calendar
+  ctx.fillStyle = '#c8baa0';
+  ctx.fillRect(0, 0, 256, 320);
+
+  // Header band
+  ctx.fillStyle = '#5c1418';
+  ctx.fillRect(10, 10, 236, 56);
+  ctx.fillStyle = '#f3e5cf';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('6월', 128, 39);
+
+  // Calendar day grid (7 columns x 5 rows)
+  ctx.strokeStyle = 'rgba(42, 32, 24, 0.24)';
+  ctx.lineWidth = 1.5;
+  ctx.font = 'bold 16px sans-serif';
+  let day = 1;
+  let circleX = 0;
+  let circleY = 0;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 7; col++) {
+      const cx = 28 + col * 32;
+      const cy = 94 + row * 36;
+      ctx.strokeRect(cx - 15, cy - 16, 30, 32);
+      if ((row > 0 || col >= 1) && day <= 30) {
+        ctx.fillStyle = col === 0 ? '#7d1b1e' : '#2b2018';
+        ctx.fillText(String(day), cx, cy + 1);
+        if (day === 9) {
+          circleX = cx;
+          circleY = cy + 1;
+        }
+        day++;
+      }
+    }
+  }
+
+  // Thick hand-drawn crimson circle around 9 (6월 9일 -> 69)
+  if (circleX > 0) {
+    ctx.strokeStyle = '#a8141a';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(circleX, circleY, 18, 17, -0.15, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Handwritten reminder at bottom connecting rice bowls hint to temp
+  ctx.fillStyle = '#5f181a';
+  ctx.font = 'bold 19px serif';
+  ctx.fillText('밥 한 그릇에 1°C', 128, 290);
+
+  return configureTexture(canvas, 1, 1);
+}
+
+export function createWallScratch69Texture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  ctx.save();
+  ctx.translate(128, 128);
+  ctx.rotate(-0.08);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Scratched plaster halo
+  ctx.font = 'bold 124px Georgia, serif';
+  ctx.strokeStyle = 'rgba(20, 12, 12, 0.55)';
+  ctx.lineWidth = 10;
+  ctx.strokeText('69', 0, 0);
+
+  // Dried-blood / soot fingernail gouge fill
+  ctx.fillStyle = 'rgba(116, 22, 24, 0.52)';
+  ctx.fillText('69', 0, 0);
+
+  // Scratch lines across the wall plaster
+  ctx.strokeStyle = 'rgba(18, 10, 10, 0.45)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-78 + i * 18, -56 + (i % 2) * 14);
+    ctx.lineTo(-42 + i * 24, 58 - (i % 3) * 12);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createSubtleHintTexture(lines: string[]): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 192);
   ctx.fillStyle = '#2b221b';
@@ -1133,12 +1267,14 @@ export function createSubtleHintTexture(lines: string[]): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(10, 10, 236, 172);
 
-  ctx.fillStyle = 'rgba(218, 198, 165, 0.78)';
-  ctx.font = 'bold 26px serif';
+  ctx.fillStyle = 'rgba(218, 198, 165, 0.82)';
+  const fontSize = lines.length >= 3 ? 17 : 20;
+  const lineStep = lines.length >= 3 ? 34 : 40;
+  ctx.font = `bold ${fontSize}px "Noto Serif KR", Georgia, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   lines.forEach((line, idx) => {
-    const y = 96 + (idx - (lines.length - 1) / 2) * 38;
+    const y = 96 + (idx - (lines.length - 1) / 2) * lineStep;
     ctx.fillText(line, 128, y);
   });
 

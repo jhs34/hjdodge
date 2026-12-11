@@ -37,6 +37,7 @@ import {
   type GamePhase,
   type InteractableTarget,
   type Vec3,
+  type WallBox,
 } from '../types/game';
 import { HudController } from '../ui/hudController';
 import { KeypadDialogController } from '../ui/keypadDialog';
@@ -136,6 +137,9 @@ export class GameEngine {
   private runElapsedSec = 0;
   private teacherGraceTimer = 0;
   private readonly trapMeshes: THREE.Object3D[] = [];
+  private structuralWalls: readonly WallBox[] = [];
+  private readonly tmpLookDir = new THREE.Vector3();
+  private hadActiveShadowPass = false;
 
   private phase: GamePhase = 'TITLE';
   private activeTarget: InteractableTarget | null = null;
@@ -198,6 +202,9 @@ export class GameEngine {
 
   constructor() {
     this.world = createFullHouseWorldSpec();
+    this.structuralWalls = this.world.walls.filter(
+      (w) => !w.id?.startsWith('furniture_'),
+    );
     this.state = new GameState();
     this.player = new PlayerController(PLAYER_START_SPAWN);
 
@@ -264,6 +271,7 @@ export class GameEngine {
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.24;
 
@@ -422,6 +430,12 @@ export class GameEngine {
       capture: true,
     });
     this.syncCameraToPlayer();
+    this.syncDynamicShadows(true);
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Non-fatal in headless test environments
+    }
     this.hud.setDeathVideoSrc(
       resolveAssetUrl('assets/custom/video/death_blackout.mp4'),
     );
@@ -465,12 +479,13 @@ export class GameEngine {
         this.flashlight.shadow.map = null;
       }
     }
-    this.syncDynamicShadows();
+    this.syncDynamicShadows(true);
   }
 
-  private syncDynamicShadows(): void {
+  private syncDynamicShadows(force = false): void {
     const q = this.settings.shadowQuality;
     const playerRoom = getRoomAtPosition(this.player.pos);
+    const timeArg = force ? undefined : this.elapsed;
     if (q === 'off') {
       this.builtScene.updateDynamicLightShadows(
         this.player.pos,
@@ -478,10 +493,11 @@ export class GameEngine {
         0,
         256,
         2.0,
+        timeArg,
       );
       return;
     }
-    const maxRoomLights = q === 'high' ? 2 : 1;
+    const maxRoomLights = 1;
     const mapSize = this.isSoftwareRenderer ? 256 : q === 'high' ? 512 : 384;
     const blurRadius = q === 'high' ? 5.2 : 4.2;
     this.builtScene.updateDynamicLightShadows(
@@ -490,6 +506,7 @@ export class GameEngine {
       maxRoomLights,
       mapSize,
       blurRadius,
+      timeArg,
     );
   }
 
@@ -679,10 +696,14 @@ export class GameEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.heldItemView.setAspect(width / height);
+    const coarsePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: coarse)').matches;
+    const maxDpr = coarsePointer ? 1.25 : 1.5;
     this.renderer.setPixelRatio(
       this.isSoftwareRenderer
         ? 0.65
-        : Math.min(window.devicePixelRatio || 1, 1.5),
+        : Math.min(window.devicePixelRatio || 1, maxDpr),
     );
     this.renderer.setSize(width, height);
   }
@@ -855,7 +876,6 @@ export class GameEngine {
     this.builtScene.garageShutter.position.y = FLOOR_B1_Y + 1.45;
 
     this.builtScene.emptyRoomLight.intensity = 0;
-    this.builtScene.emptyRoomLight.visible = false;
     this.builtScene.emptyBulbMat.color.setHex(0x22201d);
     this.builtScene.spiderRig.position.set(3.2, 3.25, 7.4);
     const switchTarget = this.world.interactables.find(
@@ -995,7 +1015,11 @@ export class GameEngine {
         this.player.yaw,
         22,
       );
-      this.sound.playGrannyAlertGrunt(spatial.pan);
+      this.sound.playGrannyAlertGrunt(
+        spatial.pan,
+        spatial.gain,
+        spatial.occlusionHz,
+      );
     }
   }
 
@@ -1109,6 +1133,7 @@ export class GameEngine {
         z: this.camera.position.z,
       },
       { x: dir.x, y: dir.y, z: dir.z },
+      this.player.pos.y,
     );
   }
 
@@ -1268,6 +1293,8 @@ export class GameEngine {
         true,
         spatial.pan,
         doorVis.def.id === 'prison_door',
+        spatial.gain,
+        spatial.occlusionHz,
       );
     }
   }
@@ -1338,6 +1365,8 @@ export class GameEngine {
         doorVis.def.isOpen,
         spatial.pan,
         target.doorId === 'prison_door',
+        spatial.gain,
+        spatial.occlusionHz,
       );
       return;
     }
@@ -1538,7 +1567,6 @@ export class GameEngine {
     if (target.kind === 'light_switch') {
       target.active = false;
       this.builtScene.emptyBulbMat.color.setHex(0xfff4d2);
-      this.builtScene.emptyRoomLight.visible = true;
       this.builtScene.emptyRoomLight.intensity = 2.4;
       this.sound.playButtonClick();
       this.sound.playSpiderScreech();
@@ -1556,6 +1584,7 @@ export class GameEngine {
       if (!rig) return;
       const nextOn = !rig.isOn;
       this.builtScene.setRoomLightState(rig.def.id, nextOn);
+      this.syncDynamicShadows(true);
       target.label = nextOn ? `${rig.def.label} 끄기` : `${rig.def.label} 켜기`;
       const spatial = computeSpatialAudio(
         rig.def.switchPos,
@@ -1563,7 +1592,12 @@ export class GameEngine {
         this.player.yaw,
         14,
       );
-      this.sound.playSwitchClick(nextOn, spatial.gain, spatial.pan);
+      this.sound.playSwitchClick(
+        nextOn,
+        spatial.gain,
+        spatial.pan,
+        spatial.occlusionHz,
+      );
       this.hud.showToast(
         nextOn ? `${rig.def.label} 불을 켰다.` : `${rig.def.label} 불을 껐다.`,
         1600,
@@ -1775,13 +1809,11 @@ export class GameEngine {
     if (this.phase !== 'PLAYING' || this.teacherKnockback) return null;
 
     const camPos = this.camera.position;
-    const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(
-      this.camera.quaternion,
-    );
-
-    const structuralWalls = this.world.walls.filter(
-      (w) => !w.id?.startsWith('furniture_'),
-    );
+    const lookDir = this.tmpLookDir
+      .set(0, 0, -1)
+      .applyQuaternion(this.camera.quaternion);
+    const structuralWalls = this.structuralWalls;
+    const horizLookLen = Math.hypot(lookDir.x, lookDir.z);
 
     let best: InteractableTarget | null = null;
     let bestScore = -Infinity;
@@ -1790,39 +1822,64 @@ export class GameEngine {
       if (item.active === false) continue;
 
       const maxRange = item.radius ?? 1.75;
-      const dx = item.worldPos.x - camPos.x;
-      const dy = item.worldPos.y - camPos.y;
-      const dz = item.worldPos.z - camPos.z;
+      const targetX = item.bounds
+        ? Math.max(item.bounds.minX, Math.min(item.bounds.maxX, camPos.x))
+        : item.worldPos.x;
+      const targetZ = item.bounds
+        ? Math.max(item.bounds.minZ, Math.min(item.bounds.maxZ, camPos.z))
+        : item.worldPos.z;
+      const targetY = item.worldPos.y;
+      const dx = targetX - camPos.x;
+      const dy = targetY - camPos.y;
+      const dz = targetZ - camPos.z;
       const horizDist = Math.hypot(dx, dz);
       const dist = Math.hypot(dx, dy, dz);
       const effectiveDist =
-        item.kind === 'pickup' && Math.abs(dy) < 1.65 ? horizDist : dist;
+        (item.bounds || item.kind === 'pickup') && Math.abs(dy) < 1.85
+          ? horizDist
+          : dist;
       if (effectiveDist > maxRange || dist < 0.12) continue;
 
-      const dot =
-        (dx * lookDir.x + dy * lookDir.y + dz * lookDir.z) / dist;
-      const isLowHide =
-        item.kind === 'hide' &&
-        (Boolean(item.hidingSpotId?.includes('bed')) ||
-          Boolean(item.hidingSpotId?.includes('table')));
-      let minDot = isLowHide
-        ? dist < 1.6
-          ? 0.42
-          : 0.62
-        : item.kind === 'pickup'
-          ? effectiveDist < 1.4
-            ? 0.52
-            : 0.68
+      const dot = (dx * lookDir.x + dy * lookDir.y + dz * lookDir.z) / dist;
+      const horizDot =
+        horizDist > 0.05 && horizLookLen > 0.05
+          ? (dx * lookDir.x + dz * lookDir.z) / (horizDist * horizLookLen)
+          : 1;
+
+      if (item.bounds) {
+        const passesBoundsAim =
+          dot >= 0.36 ||
+          (horizDist <= 1.2 && horizDot >= 0.55 && lookDir.y <= 0.35);
+        if (!passesBoundsAim) continue;
+      } else if (item.kind === 'pickup') {
+        const pickupMinDot = effectiveDist < 1.45 ? 0.45 : 0.64;
+        const isNeedle = item.itemId === 'needle';
+        const passesPickupAim =
+          dot >= pickupMinDot ||
+          (horizDist <= (isNeedle ? 1.75 : 1.45) &&
+            horizDot >= 0.6 &&
+            lookDir.y <= 0.25);
+        if (!passesPickupAim) continue;
+      } else {
+        const isLowHide =
+          item.kind === 'hide' &&
+          (Boolean(item.hidingSpotId?.includes('bed')) ||
+            Boolean(item.hidingSpotId?.includes('table')));
+        let minDot = isLowHide
+          ? dist < 1.6
+            ? 0.42
+            : 0.62
           : dist < 1.15
             ? 0.54
             : 0.72;
-      if (item.kind === 'dresser') {
-        if (lookDir.y >= -0.08) continue;
-        minDot = Math.max(minDot, 0.8);
-      } else if (item.kind === 'kitchen_knife') {
-        minDot = Math.max(minDot, 0.88);
+        if (item.kind === 'dresser') {
+          if (lookDir.y >= -0.08) continue;
+          minDot = Math.max(minDot, 0.8);
+        } else if (item.kind === 'kitchen_knife') {
+          minDot = Math.max(minDot, 0.88);
+        }
+        if (dot < minDot) continue;
       }
-      if (dot < minDot) continue;
 
       const ownWallId = item.doorId
         ? this.builtScene.doorVisuals.get(item.doorId)?.def.wallId
@@ -1831,15 +1888,26 @@ export class GameEngine {
         ? structuralWalls.filter((w) => w.id !== ownWallId)
         : structuralWalls;
 
+      const losDest: Vec3 = item.bounds
+        ? {
+            x: targetX,
+            y: Math.max(targetY + 0.35, Math.min(camPos.y, targetY + 0.55)),
+            z: targetZ,
+          }
+        : item.kind === 'pickup'
+          ? { x: targetX, y: targetY + 0.14, z: targetZ }
+          : item.worldPos;
+
       const clear = hasLineOfSight(
         { x: camPos.x, y: camPos.y, z: camPos.z },
-        item.worldPos,
+        losDest,
         occluders,
       );
       if (!clear) continue;
 
       const priorityBonus = item.kind === 'door' ? 0.18 : 0;
-      const score = dot * 2.0 - dist * 0.25 + priorityBonus;
+      const aimWeight = item.bounds ? Math.max(dot, horizDot) : dot;
+      const score = aimWeight * 2.0 - effectiveDist * 0.25 + priorityBonus;
       if (score > bestScore) {
         bestScore = score;
         best = item;
@@ -1903,6 +1971,32 @@ export class GameEngine {
     }
 
     return best;
+  }
+
+  private resolveInteractIcon(target: InteractableTarget | null): string | null {
+    if (!target) return null;
+    if (target.kind === 'door') {
+      return target.label.includes('닫기') ? 'door_close' : 'door_open';
+    }
+    if (target.kind === 'hide') return 'hide';
+    if (
+      target.kind === 'pickup' ||
+      target.kind === 'recover_needle' ||
+      target.kind === 'battery'
+    ) {
+      return 'pickup';
+    }
+    if (target.kind === 'room_light_switch') {
+      return target.label.includes('끄기') ? 'light_off' : 'light_on';
+    }
+    if (target.kind === 'light_switch') return 'light_on';
+    if (target.kind === 'prison_keypad') return 'keypad';
+    if (target.kind === 'electric_blanket') return 'thermostat';
+    if (target.kind === 'car_ignition' || target.kind === 'car_trunk') {
+      return 'car';
+    }
+    if (target.kind === 'vase') return 'break';
+    return 'default';
   }
 
   private syncCameraToPlayer(): void {
@@ -2159,6 +2253,17 @@ export class GameEngine {
   }
 
   private renderScenePasses(): void {
+    if (this.renderer.shadowMap.enabled) {
+      const needShadows =
+        this.flashlight.intensity > 0.05 ||
+        this.builtScene.hasActiveRoomShadow() ||
+        this.phase === 'ENDING_1' ||
+        this.phase === 'ENDING_2';
+      if (needShadows || this.hadActiveShadowPass) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.hadActiveShadowPass = needShadows;
+      }
+    }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     if (this.heldItemView.isVisible()) {
@@ -2190,20 +2295,6 @@ export class GameEngine {
     const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
-
-    const hallRig = this.builtScene.roomLights.get('hallway_2f');
-    if (hallRig && hallRig.isOn && hallRig.light.visible) {
-      const hallFlicker =
-        Math.sin(this.elapsed * 19) * Math.sin(this.elapsed * 7.3) > 0.9
-          ? 0.78
-          : 1.0;
-      hallRig.light.intensity = hallRig.def.intensity * hallFlicker;
-    }
-    const bathRig = this.builtScene.roomLights.get('bathroom_2f');
-    if (bathRig && bathRig.isOn && bathRig.light.visible) {
-      const bathFlicker = Math.sin(this.elapsed * 23) > 0.88 ? 0.76 : 1.0;
-      bathRig.light.intensity = bathRig.def.intensity * bathFlicker;
-    }
 
     this.updateDoorsAndProps(dt);
     this.updateLivingRoomTv(dt);
@@ -2385,7 +2476,11 @@ export class GameEngine {
           this.player.yaw,
           16,
         );
-        this.sound.playKnifeWhoosh(knifeSpatial.pan);
+        this.sound.playKnifeWhoosh(
+          knifeSpatial.pan,
+          knifeSpatial.gain,
+          knifeSpatial.occlusionHz,
+        );
       }
       if (knifeRes.hitPlayer && this.phase === 'PLAYING') {
         this.sound.playKnifeCut();
@@ -2421,7 +2516,11 @@ export class GameEngine {
           this.player.yaw,
           13,
         );
-        this.sound.playSnore(snoreSpatial.gain, snoreSpatial.pan);
+        this.sound.playSnore(
+          snoreSpatial.gain,
+          snoreSpatial.pan,
+          snoreSpatial.occlusionHz,
+        );
       }
 
       if (teacherRes.justWoke) {
@@ -2489,8 +2588,9 @@ export class GameEngine {
           20,
         );
         this.sound.playItemImpact(
-          Math.max(0.25, impactSpatial.gain),
+          impactSpatial.gain,
           impactSpatial.pan,
+          impactSpatial.occlusionHz,
         );
         this.alertGrannyNoise(landed.pos, 28.0);
         if (this.teacherPark.isPlayerInsideStorage(landed.pos)) {
@@ -2510,6 +2610,8 @@ export class GameEngine {
         this.granny.state !== 'DORMANT' &&
           this.granny.state !== 'STUNNED' &&
           this.granny.state !== 'SLEEPING',
+        this.world.ramps,
+        this.state.prisonBridgeLocked,
       );
       if (needleRes.outcome === 'HIT_GRANNY') {
         const stunned = this.granny.applyNeedleHit();
@@ -2522,7 +2624,11 @@ export class GameEngine {
             this.player.yaw,
             24,
           );
-          this.sound.playNeedleHit(hitSpatial.pan);
+          this.sound.playNeedleHit(
+            hitSpatial.pan,
+            hitSpatial.gain,
+            hitSpatial.occlusionHz,
+          );
           this.hud.showToast('명중! 형진할매 30초 기절', 3000);
         } else {
           const resolvedDrop = resolveCircleVsWalls(
@@ -2547,7 +2653,11 @@ export class GameEngine {
             this.player.yaw,
             22,
           );
-          this.sound.playNeedleMiss(missSpatial.pan);
+          this.sound.playNeedleMiss(
+            missSpatial.pan,
+            missSpatial.gain,
+            missSpatial.occlusionHz,
+          );
           this.hud.showToast('잠을 자러 가는 중이라 바늘이 튕겨나갔다!', 2600);
         }
       } else if (needleRes.outcome === 'MISSED') {
@@ -2567,7 +2677,11 @@ export class GameEngine {
           this.player.yaw,
           22,
         );
-        this.sound.playNeedleMiss(missSpatial.pan);
+        this.sound.playNeedleMiss(
+          missSpatial.pan,
+          missSpatial.gain,
+          missSpatial.occlusionHz,
+        );
         this.hud.showToast('빗나갔다! 떨어진 바늘을 다시 주울 수 있다.', 2600);
       }
 
@@ -2597,7 +2711,7 @@ export class GameEngine {
         this.granny.pos,
         this.player.pos,
         this.player.yaw,
-        isGrannyRunningState(this.granny.state) ? 24 : 18,
+        isGrannyRunningState(this.granny.state) ? 19 : 15,
       );
 
       if (grannyRes.nearDoorId) {
@@ -2610,6 +2724,7 @@ export class GameEngine {
         );
         if (rig && rig.isOn) {
           this.builtScene.setRoomLightState(rig.def.id, false);
+          this.syncDynamicShadows(true);
           const interact = this.world.interactables.find(
             (t) => t.lightSwitchId === rig.def.id,
           );
@@ -2622,7 +2737,12 @@ export class GameEngine {
             this.player.yaw,
             18,
           );
-          this.sound.playSwitchClick(false, swSpatial.gain, swSpatial.pan);
+          this.sound.playSwitchClick(
+            false,
+            swSpatial.gain,
+            swSpatial.pan,
+            swSpatial.occlusionHz,
+          );
         }
       }
 
@@ -2631,7 +2751,11 @@ export class GameEngine {
         this.elapsed - this.lastGruntTime >= 2.4
       ) {
         this.lastGruntTime = this.elapsed;
-        this.sound.playGrannyAlertGrunt(grannySpatial.pan);
+        this.sound.playGrannyAlertGrunt(
+          grannySpatial.pan,
+          grannySpatial.gain,
+          grannySpatial.occlusionHz,
+        );
       }
 
       if (grannyRes.steppedTrapId) {
@@ -2641,7 +2765,11 @@ export class GameEngine {
         if (snappedMesh) {
           snappedMesh.scale.set(0.72, 1.35, 0.72);
         }
-        this.sound.playTrapSnap(grannySpatial.pan);
+        this.sound.playTrapSnap(
+          grannySpatial.pan,
+          grannySpatial.gain,
+          grannySpatial.occlusionHz,
+        );
         this.hud.showToast(
           this.granny.hasStuckNeedle
             ? '형진할매가 덫에 걸렸다! 지금 바늘을 회수할 수 있다!'
@@ -2652,14 +2780,18 @@ export class GameEngine {
 
       if (grannyRes.arrivedAtBed) {
         this.hud.showToast(
-          '형진할매가 침대에 누워 60초간 깊은 잠에 빠졌다!',
+          '형진할매가 침대에 누워 40초간 깊은 잠에 빠졌다!',
           3200,
         );
       }
       if (grannyRes.wokeFromSleep) {
-        this.sound.playGrannyAlertGrunt(grannySpatial.pan);
+        this.sound.playGrannyAlertGrunt(
+          grannySpatial.pan,
+          grannySpatial.gain,
+          grannySpatial.occlusionHz,
+        );
         this.hud.showToast(
-          '형진할매가 잠에서 깼다! (30초간 비몽사몽)',
+          '형진할매가 잠에서 깼다! (20초간 비몽사몽)',
           3000,
         );
       }
@@ -2680,6 +2812,7 @@ export class GameEngine {
           grannySpatial.pan,
           grannySurface,
           grannyRunning,
+          grannySpatial.occlusionHz,
         );
       }
 
@@ -2774,7 +2907,7 @@ export class GameEngine {
       this.activeTarget = this.findTargetedInteractable();
 
       const currentRoom = getRoomAtPosition(this.player.pos);
-      this.syncDynamicShadows();
+      this.syncDynamicShadows(false);
       const itemAccentMap: Record<string, string> = {
         key1: '#e0ad48',
         key2: '#9ab4cf',
@@ -2832,6 +2965,7 @@ export class GameEngine {
         hidingMode: this.player.hidingSpot?.type ?? 'none',
         spottedWhileHiding: this.granny.sawPlayerHide,
         interactLabel: this.activeTarget?.label ?? null,
+        interactIcon: this.resolveInteractIcon(this.activeTarget),
         elapsedSec: this.runElapsedSec,
       });
     } else if (this.phase === 'TITLE') {
@@ -3334,7 +3468,7 @@ export class GameEngine {
       this.granny.pos = { x: -7.8, y: FLOOR_1F_Y, z: 8.6 };
       this.granny.yaw = Math.PI;
       this.granny.state = 'SLEEPING';
-      this.granny.sleepTimer = 58;
+      this.granny.sleepTimer = 38;
       this.grannyVisual.root.visible = true;
       this.grannyVisual.update(0.1, this.granny.pos, this.granny.yaw, 'SLEEPING', 0);
       this.syncWorldItemsVisuals();
@@ -3426,7 +3560,31 @@ export class GameEngine {
       this.granny.resetForNewDay(true);
       this.syncWorldItemsVisuals();
       this.syncCameraToPlayer();
-      this.syncDynamicShadows();
+      this.syncDynamicShadows(true);
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'bath_side') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.sound.setMenuMusicActive(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('bathroom_2f', true);
+      this.openDoorById('bathroom_door', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.resetPosition({ x: 10.65, y: FLOOR_2F_Y, z: 3.45 });
+      this.player.yaw = Math.PI;
+      this.player.pitch = -0.25;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows(true);
       this.activeTarget = this.findTargetedInteractable();
       return;
     }

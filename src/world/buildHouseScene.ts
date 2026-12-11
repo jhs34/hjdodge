@@ -43,13 +43,11 @@ export interface DoorVisual {
 
 export interface RoomLightRig {
   def: RoomLightSwitchDef;
-  light: THREE.PointLight;
   bulbMat: THREE.MeshBasicMaterial;
   rockerMesh: THREE.Mesh;
   indicatorMat: THREE.MeshBasicMaterial;
   startGlowLight?: THREE.PointLight;
   isOn: boolean;
-  savedShadowMapSize: number;
 }
 
 export interface BuiltHouseScene {
@@ -93,7 +91,9 @@ export interface BuiltHouseScene {
     maxRoomShadowLights: number,
     mapSize: number,
     blurRadius: number,
+    elapsedSec?: number,
   ) => void;
+  hasActiveRoomShadow: () => boolean;
   updateAmbientDust: (dt: number) => void;
   applyRunClues: (
     password: [number, number, number],
@@ -379,21 +379,36 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     addBox(grp, 0.035, 0.02, 0.022, 0.02, 0, 0.055, mat);
   } else if (itemId === 'needle') {
     const mat = new THREE.MeshPhongMaterial({
-      color: 0xd0e2ea,
-      emissive: 0x3b6e82,
-      emissiveIntensity: 0.3,
-      shininess: 80,
+      color: 0xe2fbff,
+      emissive: 0x35d6ff,
+      emissiveIntensity: 0.95,
+      shininess: 95,
     });
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.22, 8),
+      new THREE.CylinderGeometry(0.031, 0.031, 0.31, 8),
       mat,
     );
     body.rotation.z = Math.PI / 2;
     grp.add(body);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.09, 6), mat);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.13, 6), mat);
     tip.rotation.z = -Math.PI / 2;
-    tip.position.x = 0.15;
+    tip.position.x = 0.21;
     grp.add(tip);
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.16, 0.25, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0x45e8ff,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.105;
+    halo.castShadow = false;
+    halo.receiveShadow = false;
+    grp.add(halo);
   } else {
     const jugMat = new THREE.MeshPhongMaterial({
       color: 0x3c7fb5,
@@ -1408,15 +1423,14 @@ export function buildFullHouseScene(
   });
   floor1Group.add(spiderRig);
 
-  // 1F Dynamic special lights (electric blanket heat & spider trap)
+  // 1F Dynamic special lights mounted permanently on root (toggle via intensity only)
   const blanketHeatLight = new THREE.PointLight(0xff8e42, 0, 14.0, 1.0);
   blanketHeatLight.position.set(-5.8, CEILING_1F_Y - 0.45, 7.5);
-  floor1Group.add(blanketHeatLight);
+  root.add(blanketHeatLight);
 
   const emptyRoomLight = new THREE.PointLight(0xfff1cc, 0, 14.0, 1.05);
   emptyRoomLight.position.set(3.2, CEILING_1F_Y - 0.35, 7.4);
-  emptyRoomLight.visible = false;
-  floor1Group.add(emptyRoomLight);
+  root.add(emptyRoomLight);
 
   // =====================================================================
   // 1F -> B1 BASEMENT STAIRS WITH HANDRAILS (X: 11.0..20.2, Z: -13.6)
@@ -1546,12 +1560,9 @@ export function buildFullHouseScene(
   carHeadlightBeam.visible = false;
   carGroup.add(carHeadlightBeam);
 
-  const taillightMat = new THREE.MeshBasicMaterial({ color: 0xb82222 });
+  const taillightMat = new THREE.MeshBasicMaterial({ color: 0xff3b2d });
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, -0.72, taillightMat, false, false);
   addBox(carGroup, 0.06, 0.16, 0.3, 2.47, 0.64, 0.72, taillightMat, false, false);
-  const taillightGlow = new THREE.PointLight(0xd93226, 1.1, 8.0, 1.4);
-  taillightGlow.position.set(2.8, 0.85, 0);
-  carGroup.add(taillightGlow);
 
   const carTrunkPivot = new THREE.Group();
   carTrunkPivot.position.set(1.32, 0.94, 0);
@@ -1572,9 +1583,9 @@ export function buildFullHouseScene(
     bDrive.addBox(0.14, 1.2, 0.14, rx, b1 + 0.6, -1.8, woodMat);
   }
   bDrive.flushInto(drivewayGroup);
-  const moonLight = new THREE.PointLight(0xa0b8e0, 2.4, 48.0, 0.9);
+  const moonLight = new THREE.PointLight(0xa0b8e0, 0, 48.0, 0.9);
   moonLight.position.set(-22.0, b1 + 6.5, -5.4);
-  drivewayGroup.add(moonLight);
+  root.add(moonLight);
 
   // B1 Dynamic / Special Meshes
   const garageShutter = addBox(
@@ -1699,7 +1710,7 @@ export function buildFullHouseScene(
         sw.switchPos.y + 0.02,
         sw.switchPos.z + nz * 0.28,
       );
-      parentGroup.add(startGlowLight);
+      root.add(startGlowLight);
     }
 
     let bulbMat = atriumBulbMat;
@@ -1719,27 +1730,13 @@ export function buildFullHouseScene(
       parentGroup.add(bulb);
     }
 
-    const light = new THREE.PointLight(sw.color, 0, sw.distance, 0.85);
-    light.position.set(sw.lightPos.x, sw.lightPos.y, sw.lightPos.z);
-    light.visible = false;
-    light.castShadow = false;
-    light.shadow.bias = -0.0012;
-    light.shadow.normalBias = 0.04;
-    light.shadow.radius = 4.5;
-    light.shadow.camera.near = 0.4;
-    light.shadow.camera.far = sw.distance;
-    light.shadow.mapSize.set(384, 384);
-    parentGroup.add(light);
-
     roomLights.set(sw.id, {
       def: sw,
-      light,
       bulbMat,
       rockerMesh,
       indicatorMat,
       startGlowLight,
       isOn: false,
-      savedShadowMapSize: 384,
     });
   }
 
@@ -1905,6 +1902,140 @@ export function buildFullHouseScene(
   let lastVisY = FLOOR_2F_Y;
   let lastVisZ = 7.2;
 
+  const ROOM_FILL_POOL_SIZE = 4;
+  const roomFillPool: THREE.PointLight[] = [];
+  for (let i = 0; i < ROOM_FILL_POOL_SIZE; i++) {
+    const fill = new THREE.PointLight(0xffdca8, 0, 18, 0.85);
+    fill.visible = true;
+    fill.castShadow = false;
+    root.add(fill);
+    roomFillPool.push(fill);
+  }
+
+  const roomShadowSpot = new THREE.SpotLight(
+    0xffdca8,
+    0,
+    18,
+    Math.PI * 0.44,
+    0.68,
+    0.65,
+  );
+  roomShadowSpot.visible = true;
+  roomShadowSpot.castShadow = true;
+  roomShadowSpot.shadow.bias = -0.0008;
+  roomShadowSpot.shadow.normalBias = 0.035;
+  roomShadowSpot.shadow.radius = 4.0;
+  roomShadowSpot.shadow.camera.near = 0.35;
+  roomShadowSpot.shadow.camera.far = 16;
+  roomShadowSpot.shadow.mapSize.set(512, 512);
+  roomShadowSpot.target.position.set(0, 0, 0);
+  root.add(roomShadowSpot);
+  root.add(roomShadowSpot.target);
+
+  let activeShadowRigId: RoomLightId | null = null;
+  let lastShadowUpdateSec = -10;
+
+  const computeRoomFloorWeight = (id: RoomLightId, playerX: number, playerY: number, playerZ: number): number => {
+    const nearB1Stairs =
+      playerY <= 0.35 && playerX >= 6.5 && playerZ <= -10.5;
+    if (id === 'master_bedroom' || id === 'prison') {
+      return Math.max(0, Math.min(1, (playerY - 1.5) / 1.8));
+    }
+    if (id === 'basement_hall' || id === 'knife_room' || id === 'storage_room') {
+      return nearB1Stairs
+        ? 0.85
+        : Math.max(0, Math.min(1, (-0.1 - playerY) / 1.5));
+    }
+    return 1;
+  };
+
+  const syncFixedLightPool = (
+    playerX: number,
+    playerY: number,
+    playerZ: number,
+  ): void => {
+    if (cutsceneMode === 'ENDING_1') {
+      moonLight.intensity = 2.4;
+      roomShadowSpot.intensity = 0;
+      activeShadowRigId = null;
+      const b1Rig = roomLights.get('basement_hall');
+      if (b1Rig) {
+        roomFillPool[0].color.setHex(b1Rig.def.color);
+        roomFillPool[0].position.set(b1Rig.def.lightPos.x, b1Rig.def.lightPos.y, b1Rig.def.lightPos.z);
+        roomFillPool[0].distance = b1Rig.def.distance;
+        roomFillPool[0].intensity = b1Rig.def.intensity;
+      } else {
+        roomFillPool[0].intensity = 0;
+      }
+      for (let i = 1; i < ROOM_FILL_POOL_SIZE; i++) {
+        roomFillPool[i].intensity = 0;
+      }
+      const startRig = roomLights.get('start_room');
+      if (startRig?.startGlowLight) startRig.startGlowLight.intensity = 0;
+      return;
+    }
+
+    if (cutsceneMode === 'ENDING_2') {
+      moonLight.intensity = 0;
+      roomShadowSpot.intensity = 0;
+      activeShadowRigId = null;
+      const kitchenRig = roomLights.get('kitchen');
+      if (kitchenRig) {
+        roomFillPool[0].color.setHex(kitchenRig.def.color);
+        roomFillPool[0].position.set(kitchenRig.def.lightPos.x, kitchenRig.def.lightPos.y, kitchenRig.def.lightPos.z);
+        roomFillPool[0].distance = kitchenRig.def.distance;
+        roomFillPool[0].intensity = kitchenRig.def.intensity;
+      } else {
+        roomFillPool[0].intensity = 0;
+      }
+      for (let i = 1; i < ROOM_FILL_POOL_SIZE; i++) {
+        roomFillPool[i].intensity = 0;
+      }
+      const startRig = roomLights.get('start_room');
+      if (startRig?.startGlowLight) startRig.startGlowLight.intensity = 0;
+      return;
+    }
+
+    moonLight.intensity = 0;
+    const startRig = roomLights.get('start_room');
+    if (startRig?.startGlowLight) {
+      if (playerY < 1.2) {
+        startRig.startGlowLight.intensity = 0;
+      } else {
+        startRig.startGlowLight.intensity = startRig.isOn ? 0.12 : 1.05;
+      }
+    }
+
+    const candidates: Array<{ rig: RoomLightRig; weight: number; score: number }> = [];
+    for (const [id, rig] of roomLights) {
+      if (!rig.isOn) continue;
+      const weight = computeRoomFloorWeight(id, playerX, playerY, playerZ);
+      if (weight <= 0.02) continue;
+      const dist = Math.hypot(
+        rig.def.lightPos.x - playerX,
+        (rig.def.lightPos.y - (playerY + 1.2)) * 1.6,
+        rig.def.lightPos.z - playerZ,
+      );
+      candidates.push({ rig, weight, score: dist });
+    }
+    candidates.sort((a, b) => a.score - b.score);
+
+    for (let i = 0; i < ROOM_FILL_POOL_SIZE; i++) {
+      const slot = roomFillPool[i];
+      const entry = candidates[i];
+      if (!entry) {
+        slot.intensity = 0;
+        continue;
+      }
+      const { rig, weight } = entry;
+      slot.color.setHex(rig.def.color);
+      slot.position.set(rig.def.lightPos.x, rig.def.lightPos.y, rig.def.lightPos.z);
+      slot.distance = rig.def.distance;
+      const spotTrim = rig.def.id === activeShadowRigId ? 0.58 : 1.0;
+      slot.intensity = rig.def.intensity * weight * spotTrim;
+    }
+  };
+
   const updateVisibilityForPlayer = (
     playerX: number,
     playerY: number,
@@ -1923,26 +2054,7 @@ export function buildFullHouseScene(
     stairs1BGroup.visible = playerY <= 1.2;
     drivewayGroup.visible = false;
 
-    const upperRoomWeight = Math.max(0, Math.min(1, (playerY - 1.5) / 1.8));
-    const b1Weight = nearB1Stairs
-      ? 0.85
-      : Math.max(0, Math.min(1, (-0.1 - playerY) / 1.5));
-
-    for (const [id, rig] of roomLights) {
-      if (!rig.isOn) {
-        rig.light.intensity = 0;
-        rig.light.visible = false;
-        continue;
-      }
-      let weight = 1;
-      if (id === 'master_bedroom' || id === 'prison') {
-        weight = upperRoomWeight;
-      } else if (id === 'basement_hall' || id === 'knife_room' || id === 'storage_room') {
-        weight = b1Weight;
-      }
-      rig.light.intensity = rig.def.intensity * weight;
-      rig.light.visible = weight > 0.02;
-    }
+    syncFixedLightPool(playerX, playerY, playerZ);
   };
 
   const setRoomLightState = (id: RoomLightId, on: boolean): void => {
@@ -1954,13 +2066,11 @@ export function buildFullHouseScene(
     rig.indicatorMat.color.setHex(
       on ? 0xffe8a0 : rig.def.isStartCue ? 0xffdf7a : 0x6b451e,
     );
-    if (rig.startGlowLight) {
-      rig.startGlowLight.intensity = on ? 0.12 : 1.05;
+    if (!on && activeShadowRigId === id) {
+      activeShadowRigId = null;
+      roomShadowSpot.intensity = 0;
     }
-    if (!on) {
-      rig.light.castShadow = false;
-    }
-    updateVisibilityForPlayer(lastVisX, lastVisY, lastVisZ);
+    syncFixedLightPool(lastVisX, lastVisY, lastVisZ);
   };
 
   const resetAllRoomLightsOff = (): void => {
@@ -1974,9 +2084,11 @@ export function buildFullHouseScene(
       if (rig.startGlowLight) {
         rig.startGlowLight.intensity = 1.05;
       }
-      rig.light.intensity = 0;
-      rig.light.visible = false;
-      rig.light.castShadow = false;
+    }
+    activeShadowRigId = null;
+    roomShadowSpot.intensity = 0;
+    for (const slot of roomFillPool) {
+      slot.intensity = 0;
     }
   };
 
@@ -1984,54 +2096,83 @@ export function buildFullHouseScene(
     playerPos: Vec3,
     playerRoom: RoomId | null,
     maxRoomShadowLights: number,
-    mapSize: number,
+    _mapSize: number,
     blurRadius: number,
+    elapsedSec?: number,
   ): void => {
-    if (maxRoomShadowLights <= 0) {
-      for (const rig of roomLights.values()) {
-        rig.light.castShadow = false;
-      }
+    if (maxRoomShadowLights <= 0 || cutsceneMode !== 'NONE') {
+      activeShadowRigId = null;
+      roomShadowSpot.intensity = 0;
+      syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
       return;
     }
 
-    const candidates: Array<{ rig: RoomLightRig; score: number }> = [];
-    for (const rig of roomLights.values()) {
-      if (!rig.isOn || !rig.light.visible || rig.light.intensity <= 0.05) {
-        rig.light.castShadow = false;
-        continue;
-      }
+    if (
+      elapsedSec !== undefined &&
+      activeShadowRigId !== null &&
+      elapsedSec - lastShadowUpdateSec < 0.16 &&
+      roomLights.get(activeShadowRigId)?.isOn
+    ) {
+      roomShadowSpot.shadow.radius = blurRadius;
+      return;
+    }
+    if (elapsedSec !== undefined) {
+      lastShadowUpdateSec = elapsedSec;
+    }
+
+    let bestRig: RoomLightRig | null = null;
+    let bestWeight = 0;
+    let bestScore = Infinity;
+
+    for (const [id, rig] of roomLights) {
+      if (!rig.isOn) continue;
+      const weight = computeRoomFloorWeight(id, playerPos.x, playerPos.y, playerPos.z);
+      if (weight <= 0.05) continue;
       const dist = Math.hypot(
         rig.def.lightPos.x - playerPos.x,
         (rig.def.lightPos.y - playerPos.y) * 1.4,
         rig.def.lightPos.z - playerPos.z,
       );
       const sameRoomBoost = rig.def.room === playerRoom ? -6.0 : 0;
-      candidates.push({ rig, score: dist + sameRoomBoost });
-    }
-    candidates.sort((a, b) => a.score - b.score);
-
-    const active = new Set<RoomLightRig>();
-    for (let i = 0; i < Math.min(maxRoomShadowLights, candidates.length); i++) {
-      active.add(candidates[i].rig);
-    }
-
-    for (const rig of roomLights.values()) {
-      if (active.has(rig)) {
-        rig.light.castShadow = true;
-        rig.light.shadow.radius = blurRadius;
-        if (rig.savedShadowMapSize !== mapSize) {
-          rig.savedShadowMapSize = mapSize;
-          rig.light.shadow.mapSize.set(mapSize, mapSize);
-          if (rig.light.shadow.map) {
-            rig.light.shadow.map.dispose();
-            rig.light.shadow.map = null;
-          }
-        }
-      } else {
-        rig.light.castShadow = false;
+      const score = dist + sameRoomBoost;
+      if (score < bestScore) {
+        bestScore = score;
+        bestRig = rig;
+        bestWeight = weight;
       }
     }
+
+    if (!bestRig) {
+      activeShadowRigId = null;
+      roomShadowSpot.intensity = 0;
+      syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
+      return;
+    }
+
+    activeShadowRigId = bestRig.def.id;
+    roomShadowSpot.color.setHex(bestRig.def.color);
+    roomShadowSpot.position.set(
+      bestRig.def.lightPos.x,
+      bestRig.def.lightPos.y,
+      bestRig.def.lightPos.z,
+    );
+    roomShadowSpot.target.position.set(
+      bestRig.def.lightPos.x,
+      bestRig.def.lightPos.y - 3.6,
+      bestRig.def.lightPos.z,
+    );
+    roomShadowSpot.target.updateMatrixWorld();
+    roomShadowSpot.distance = Math.min(20, bestRig.def.distance + 1.5);
+    roomShadowSpot.intensity = bestRig.def.intensity * 0.72 * bestWeight;
+    roomShadowSpot.shadow.radius = blurRadius;
+
+    syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
   };
+
+  const hasActiveRoomShadow = (): boolean =>
+    cutsceneMode === 'NONE' &&
+    activeShadowRigId !== null &&
+    roomShadowSpot.intensity > 0.05;
 
   const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
     cutsceneMode = mode;
@@ -2042,21 +2183,7 @@ export function buildFullHouseScene(
       stairs21Group.visible = false;
       stairs1BGroup.visible = false;
       drivewayGroup.visible = true;
-      const b1Rig = roomLights.get('basement_hall');
-      if (b1Rig) {
-        b1Rig.light.intensity = b1Rig.def.intensity;
-        b1Rig.light.visible = true;
-      }
-      const knifeRig = roomLights.get('knife_room');
-      if (knifeRig) {
-        knifeRig.light.intensity = 0;
-        knifeRig.light.visible = false;
-      }
-      const storageRig = roomLights.get('storage_room');
-      if (storageRig) {
-        storageRig.light.intensity = 0;
-        storageRig.light.visible = false;
-      }
+      syncFixedLightPool(lastVisX, FLOOR_B1_Y, lastVisZ);
     } else if (mode === 'ENDING_2') {
       floor2Group.visible = false;
       floor1Group.visible = true;
@@ -2064,11 +2191,7 @@ export function buildFullHouseScene(
       stairs21Group.visible = false;
       stairs1BGroup.visible = false;
       drivewayGroup.visible = false;
-      const kitchenRig = roomLights.get('kitchen');
-      if (kitchenRig) {
-        kitchenRig.light.intensity = kitchenRig.def.intensity;
-        kitchenRig.light.visible = true;
-      }
+      syncFixedLightPool(lastVisX, FLOOR_1F_Y, lastVisZ);
     } else {
       drivewayGroup.visible = false;
       updateVisibilityForPlayer(lastVisX, lastVisY, lastVisZ);
@@ -2112,6 +2235,7 @@ export function buildFullHouseScene(
     setRoomLightState,
     resetAllRoomLightsOff,
     updateDynamicLightShadows,
+    hasActiveRoomShadow,
     updateAmbientDust,
     applyRunClues,
     updateVisibilityForPlayer,

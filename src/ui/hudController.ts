@@ -50,6 +50,33 @@ function isIosNonStandalone(): boolean {
   return !standalone;
 }
 
+const INTERACT_SVG_ICONS: Record<string, string> = {
+  door_open:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4a1 1 0 0 1 1-1h8l4 3v15"/><path d="M14 3v18"/><circle cx="11.5" cy="12" r="1"/></svg>',
+  door_close:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="1"/></svg>',
+  hide:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  exit:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+  pickup:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><polyline points="8 10 12 14 16 10"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>',
+  light_on:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M15 14c.6-1 2-2.2 2-5a5 5 0 1 0-10 0c0 2.8 1.4 4 2 5h6Z"/></svg>',
+  light_off:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M15 14c.6-1 2-2.2 2-5a5 5 0 0 0-8.6-3.4"/><line x1="3" y1="3" x2="21" y2="21"/></svg>',
+  keypad:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h2M12 7h4M8 11h2M12 11h4M8 15h8"/></svg>',
+  thermostat:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2 2 0 0 0-4 0v11.26a4 4 0 1 0 4 0Z"/><circle cx="12" cy="17" r="1.5"/></svg>',
+  car:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2.5-5h13L21 12v5h-2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><line x1="9" y1="17" x2="15" y2="17"/></svg>',
+  break:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M9 3h6l1 6a4 4 0 0 1-8 0L9 3Z"/><path d="m13 6-2 4 3 2"/></svg>',
+  default:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg>',
+};
+
 export class HudController {
   public readonly canvasHost: HTMLElement;
   public readonly hudRoot: HTMLElement;
@@ -71,22 +98,29 @@ export class HudController {
   private readonly timerText: HTMLElement;
 
   private readonly hearts: HTMLElement[];
-  private readonly trapCountEl: HTMLElement;
   private readonly trapBadgeEl: HTMLElement;
   private readonly needleCdPill: HTMLElement;
   private readonly needleCdValue: HTMLElement;
-  private readonly hidingPill: HTMLElement;
-  private readonly heatPill: HTMLElement;
-  private readonly heatIcon: HTMLElement;
-  private readonly heatSec: HTMLElement;
-  private readonly stunPill: HTMLElement;
-  private readonly stunSec: HTMLElement;
+  private readonly interactIcon: HTMLElement;
+  private readonly hideExitIcon: HTMLElement;
   private readonly heldSlot: HTMLElement;
   private readonly heldDot: HTMLElement;
   private readonly heldLabel: HTMLElement;
   private readonly staminaFill: HTMLElement;
   private readonly dangerVignette: HTMLElement;
   private readonly bloodOverlay: HTMLElement;
+
+  private lastHudHp = -1;
+  private lastHudDay = -1;
+  private lastHudTimerSec = -1;
+  private lastHudBattery = -1;
+  private lastHudNeedleCd = -1;
+  private lastHudTraps = -1;
+  private lastHudHeldLabel = '';
+  private lastHudAccent = '';
+  private lastHudInteractText = '';
+  private lastHudInteractIcon = '';
+  private lastHudExitIconVisible = false;
   private readonly jumpscareOverlay: HTMLElement;
   private readonly jumpscareImg: HTMLImageElement;
   private readonly deathBlackout: HTMLElement;
@@ -194,16 +228,11 @@ export class HudController {
     this.timerText = getEl('timer-text');
 
     this.hearts = Array.from(document.querySelectorAll('#hearts-row .heart'));
-    this.trapCountEl = getEl('trap-count');
     this.trapBadgeEl = getEl('btn-trap-badge');
     this.needleCdPill = getEl('needle-cooldown-pill');
     this.needleCdValue = getEl('needle-cd-value');
-    this.hidingPill = getEl('hiding-pill');
-    this.heatPill = getEl('heat-pill');
-    this.heatIcon = getEl('heat-icon');
-    this.heatSec = getEl('heat-sec');
-    this.stunPill = getEl('stun-pill');
-    this.stunSec = getEl('stun-sec');
+    this.interactIcon = getEl('interact-icon');
+    this.hideExitIcon = getEl('hide-exit-icon');
     this.heldSlot = getEl('held-item-slot');
     this.heldDot = getEl('held-item-dot');
     this.heldLabel = getEl('held-item-label');
@@ -1360,59 +1389,45 @@ export class HudController {
   }
 
   public update(snapshot: HudSnapshot): void {
-    this.dayText.textContent = `DAY ${snapshot.day}`;
-    this.timerText.textContent = formatSecondsMMSS(snapshot.elapsedSec ?? 0);
-
-    this.hearts.forEach((h, idx) => {
-      h.classList.toggle('is-empty', idx >= snapshot.hp);
-    });
-
-    this.trapCountEl.textContent = `${snapshot.trapsRemaining}/${snapshot.maxTraps}`;
-    this.trapBadgeEl.textContent = String(snapshot.trapsRemaining);
-    this.btnTrap.disabled =
-      snapshot.trapsRemaining <= 0 || snapshot.hidingMode !== 'none';
-
-    if (snapshot.needleCooldownSec > 0.1) {
-      this.needleCdPill.hidden = false;
-      this.needleCdValue.textContent = `${Math.ceil(snapshot.needleCooldownSec)}s`;
-    } else {
-      this.needleCdPill.hidden = true;
+    if (snapshot.day !== this.lastHudDay) {
+      this.lastHudDay = snapshot.day;
+      this.dayText.textContent = `DAY ${snapshot.day}`;
     }
 
-    this.heatPill.classList.remove('is-sleep', 'is-groggy');
-    if (snapshot.blanketStatus === 'rushing') {
-      this.heatPill.hidden = false;
-      this.heatIcon.textContent = '🔥';
-      this.heatSec.textContent = '취침 이동';
-    } else if (snapshot.blanketStatus === 'sleeping') {
-      this.heatPill.hidden = false;
-      this.heatPill.classList.add('is-sleep');
-      this.heatIcon.textContent = '😴';
-      this.heatSec.textContent = `${Math.ceil(snapshot.blanketSec)}s`;
-    } else if (snapshot.blanketStatus === 'groggy') {
-      this.heatPill.hidden = false;
-      this.heatPill.classList.add('is-groggy');
-      this.heatIcon.textContent = '💤';
-      this.heatSec.textContent = `비몽사몽 ${Math.ceil(snapshot.blanketSec)}s`;
-    } else {
-      this.heatPill.hidden = true;
+    const totalSec = Math.max(0, Math.floor(snapshot.elapsedSec ?? 0));
+    if (totalSec !== this.lastHudTimerSec) {
+      this.lastHudTimerSec = totalSec;
+      this.timerText.textContent = formatSecondsMMSS(totalSec);
     }
 
-    if (snapshot.grannyStunSec > 0.1) {
-      this.stunPill.hidden = false;
-      this.stunSec.textContent = `기절 ${Math.ceil(snapshot.grannyStunSec)}s`;
-    } else if (snapshot.grannyTrapSec > 0.1) {
-      this.stunPill.hidden = false;
-      this.stunSec.textContent = `덫 ${Math.ceil(snapshot.grannyTrapSec)}s`;
-    } else {
-      this.stunPill.hidden = true;
+    const hpInt = Math.round(snapshot.hp);
+    if (hpInt !== this.lastHudHp) {
+      this.lastHudHp = hpInt;
+      this.hearts.forEach((h, idx) => {
+        h.classList.toggle('is-empty', idx >= hpInt);
+      });
     }
 
-    this.hidingPill.hidden = snapshot.hidingMode === 'none';
-    this.hidingPill.classList.toggle(
-      'is-spotted',
-      Boolean(snapshot.spottedWhileHiding),
-    );
+    const isHiding = snapshot.hidingMode !== 'none';
+    const trapsRem = snapshot.trapsRemaining;
+    if (trapsRem !== this.lastHudTraps) {
+      this.lastHudTraps = trapsRem;
+      this.trapBadgeEl.textContent = String(trapsRem);
+    }
+    this.btnTrap.hidden = false;
+    this.btnTrap.disabled = trapsRem <= 0 || isHiding;
+    this.btnTrap.classList.toggle('is-hidden-slot', isHiding);
+
+    const cdCeil = snapshot.needleCooldownSec > 0.1 ? Math.ceil(snapshot.needleCooldownSec) : 0;
+    if (cdCeil !== this.lastHudNeedleCd) {
+      this.lastHudNeedleCd = cdCeil;
+      if (cdCeil > 0) {
+        this.needleCdPill.hidden = false;
+        this.needleCdValue.textContent = `${cdCeil}s`;
+      } else {
+        this.needleCdPill.hidden = true;
+      }
+    }
 
     if (snapshot.heldItem !== this.lastHeldItemId) {
       this.lastHeldItemId = snapshot.heldItem;
@@ -1430,19 +1445,28 @@ export class HudController {
       }
     }
 
-    this.heldLabel.textContent = snapshot.heldItemLabel ?? '빈 손';
-    this.heldSlot.classList.toggle('is-holding', snapshot.hasHeldItem);
-    if (snapshot.hasHeldItem && snapshot.itemAccentHex) {
-      this.heldDot.style.background = snapshot.itemAccentHex;
-      this.heldDot.hidden = false;
-    } else {
-      this.heldDot.hidden = !snapshot.hasHeldItem;
+    const heldText = snapshot.heldItemLabel ?? '빈 손';
+    const accentHex = snapshot.itemAccentHex ?? '';
+    if (heldText !== this.lastHudHeldLabel || accentHex !== this.lastHudAccent) {
+      this.lastHudHeldLabel = heldText;
+      this.lastHudAccent = accentHex;
+      this.heldLabel.textContent = heldText;
+      this.heldSlot.classList.toggle('is-holding', snapshot.hasHeldItem);
+      if (snapshot.hasHeldItem && snapshot.itemAccentHex) {
+        this.heldDot.style.background = snapshot.itemAccentHex;
+        this.heldDot.hidden = false;
+      } else {
+        this.heldDot.hidden = !snapshot.hasHeldItem;
+      }
     }
 
     const staminaPct = Math.max(0, Math.min(100, snapshot.stamina));
     this.staminaFill.style.transform = `scaleX(${(staminaPct / 100).toFixed(3)})`;
     this.staminaFill.classList.toggle('is-exhausted', snapshot.exhausted);
 
+    this.btnSprint.hidden = false;
+    this.btnSprint.disabled = isHiding;
+    this.btnSprint.classList.toggle('is-hidden-slot', isHiding);
     this.btnSprint.classList.toggle('is-active', snapshot.sprintSelected);
     this.btnSprint.classList.toggle('is-exhausted', snapshot.exhausted);
 
@@ -1462,39 +1486,53 @@ export class HudController {
       this.throwBar.hidden = true;
     }
 
-    const isHiding = snapshot.hidingMode !== 'none';
     const batPct = Math.max(
       0,
       Math.min(100, Math.ceil(snapshot.flashlightBattery)),
     );
+    if (batPct !== this.lastHudBattery) {
+      this.lastHudBattery = batPct;
+      this.batteryPct.textContent = `${batPct}%`;
+      this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
+      this.batteryPill.classList.toggle('is-critical', batPct > 0 && batPct <= 10);
+      this.batteryPill.classList.toggle('is-empty', batPct <= 0);
+      this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
+    }
     this.batteryPill.hidden = false;
-    this.batteryPct.textContent = `${batPct}%`;
     this.batteryPill.classList.toggle('is-on', snapshot.flashlightOn);
-    this.batteryPill.classList.toggle('is-low', batPct > 0 && batPct <= 25);
-    this.batteryPill.classList.toggle(
-      'is-critical',
-      batPct > 0 && batPct <= 10,
-    );
-    this.batteryPill.classList.toggle('is-empty', batPct <= 0);
-
     this.joystickZone.hidden = isHiding;
     this.actionRowBase.hidden = false;
     this.btnFlashlight.hidden = false;
     this.btnFlashlight.classList.toggle('is-on', snapshot.flashlightOn);
-    this.btnFlashlight.classList.toggle('is-empty', batPct <= 0);
     this.btnFlashlight.setAttribute(
       'aria-pressed',
       snapshot.flashlightOn ? 'true' : 'false',
     );
-    this.btnSprint.hidden = isHiding;
-    this.btnTrap.hidden = isHiding;
-    this.btnHideExit.hidden = !isHiding;
 
-    if (!isHiding && snapshot.interactLabel) {
-      this.btnInteract.hidden = false;
-      this.interactLabel.textContent = snapshot.interactLabel;
-    } else {
+    if (isHiding) {
       this.btnInteract.hidden = true;
+      this.btnHideExit.hidden = false;
+      if (!this.lastHudExitIconVisible) {
+        this.lastHudExitIconVisible = true;
+        this.hideExitIcon.innerHTML = INTERACT_SVG_ICONS.exit;
+      }
+    } else {
+      this.btnHideExit.hidden = true;
+      if (snapshot.interactLabel) {
+        this.btnInteract.hidden = false;
+        const iconKey = snapshot.interactIcon ?? 'default';
+        if (snapshot.interactLabel !== this.lastHudInteractText) {
+          this.lastHudInteractText = snapshot.interactLabel;
+          this.interactLabel.textContent = snapshot.interactLabel;
+        }
+        if (iconKey !== this.lastHudInteractIcon) {
+          this.lastHudInteractIcon = iconKey;
+          this.interactIcon.innerHTML =
+            INTERACT_SVG_ICONS[iconKey] ?? INTERACT_SVG_ICONS.default;
+        }
+      } else {
+        this.btnInteract.hidden = true;
+      }
     }
 
     const showUseItem = snapshot.canFireNeedle && !isHiding;

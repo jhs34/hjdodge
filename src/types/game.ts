@@ -134,6 +134,7 @@ export interface InteractableTarget {
   kind: InteractableKind;
   label: string;
   worldPos: Vec3;
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
   radius?: number;
   doorId?: string;
   hidingSpotId?: string;
@@ -220,6 +221,7 @@ export interface HudSnapshot {
   inBloodyBathroom: boolean;
   hidingMode: HidingType | 'none';
   interactLabel: string | null;
+  interactIcon?: string | null;
   spottedWhileHiding?: boolean;
   itemAccentHex?: string | null;
   elapsedSec?: number;

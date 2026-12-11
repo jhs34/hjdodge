@@ -141,7 +141,7 @@ export function computeGrannyFootstepMix(
   const variation = computeFootstepVariation(isRunning, true, rand);
   if (isRunning) {
     return {
-      gain: Math.min(1.22, 1.08 * Math.pow(d, 0.72) * variation.gainMul),
+      gain: Math.min(1.22, 1.08 * Math.pow(d, 0.88) * variation.gainMul),
       rate: variation.rate,
       filterHz: Math.min(6800, 2200 + d * 4400),
     };
@@ -232,8 +232,8 @@ export interface SlowMotorState {
   wetGain: number;
 }
 
-const SLOW_MOTOR_PEAK_DRY = 0.42;
-const SLOW_MOTOR_SUSTAIN_WET = 0.11;
+export const SLOW_MOTOR_PEAK_DRY = 0.24;
+export const SLOW_MOTOR_SUSTAIN_WET = 0.07;
 
 export function createSlowMotorState(initialCooldownSec = 16.0): SlowMotorState {
   return {
@@ -265,7 +265,7 @@ function computeSlowMotorGains(
   }
   if (phase === 'fade_out') {
     const dryFade = (1 - t) * (1 - t);
-    const wetEnvelope = (1 - t) * (SLOW_MOTOR_SUSTAIN_WET + Math.sin(t * Math.PI) * 0.34);
+    const wetEnvelope = (1 - t) * (SLOW_MOTOR_SUSTAIN_WET + Math.sin(t * Math.PI) * 0.22);
     return {
       dryGain: dryFade * SLOW_MOTOR_PEAK_DRY,
       wetGain: t >= 0.999 ? 0 : wetEnvelope,

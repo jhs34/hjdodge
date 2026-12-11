@@ -12,6 +12,7 @@ import {
 } from '../entities/grannyAI';
 import { NeedleProjectileController } from '../entities/needleProjectile';
 import { PlayerController, WALK_SPEED_SLOW } from '../entities/playerController';
+import { hasLineOfSight } from '../world/collision';
 import { createFullHouseWorldSpec, FLOOR_1F_Y, FLOOR_2F_Y } from '../world/houseLayout';
 
 describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
@@ -104,7 +105,7 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     // 1. Needle hit sets 30s stun + stuck needle flag
     const needle = new NeedleProjectileController(scene);
     granny.pos = { x: 0, y: FLOOR_2F_Y, z: 0 };
-    needle.fire({ x: 0, y: FLOOR_2F_Y + 1.2, z: 3.0 }, { x: 0, y: 0, z: -1 });
+    needle.fire({ x: 0, y: FLOOR_2F_Y + 1.2, z: 2.4 }, { x: 0, y: 0, z: -1 });
     let hitOutcome = 'FLYING';
     for (let i = 0; i < 12 && hitOutcome === 'FLYING'; i++) {
       hitOutcome = needle.update(0.05, world.walls, granny.pos, true).outcome;
@@ -161,7 +162,9 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     expect(stairTrap!.y).toBeLessThan(FLOOR_2F_Y);
     expect(Math.abs(stairTrap!.rotX ?? 0)).toBeGreaterThan(0.2);
 
-    // 4. 69C RUSH_TO_BED -> 60s SLEEPING -> wakes with 30s groggy slower chase (still faster than player walk!)
+    // 4. 69C RUSH_TO_BED -> 40s SLEEPING -> wakes with 20s groggy slower chase (still faster than player walk!)
+    expect(GRANNY_SLEEP_SECONDS).toBe(40);
+    expect(GRANNY_GROGGY_SECONDS).toBe(20);
     const sleepGranny = new GrannyAI();
     sleepGranny.resetForNewDay(false);
     sleepGranny.pos = { x: -5.9, y: FLOOR_1F_Y, z: 6.2 };
@@ -182,11 +185,11 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     }
     expect(arrived).toBe(true);
     expect(sleepGranny.state).toBe('SLEEPING');
-    expect(sleepGranny.sleepTimer).toBe(GRANNY_SLEEP_SECONDS);
+    expect(sleepGranny.sleepTimer).toBe(40);
 
-    // Advance full 60s sleep
+    // Advance full 40s sleep (should not wake before 40s, wakes at 40s)
     let woke = false;
-    for (let i = 0; i < 61; i++) {
+    for (let i = 0; i < 42; i++) {
       const r = sleepGranny.update(1.0, ctxNoTrap);
       if (r.wokeFromSleep) {
         woke = true;
@@ -194,7 +197,7 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
       }
     }
     expect(woke).toBe(true);
-    expect(sleepGranny.groggyTimer).toBe(GRANNY_GROGGY_SECONDS);
+    expect(sleepGranny.groggyTimer).toBe(20);
     expect(GRANNY_GROGGY_CHASE_SPEED).toBeLessThan(GRANNY_CHASE_SPEED);
     expect(GRANNY_GROGGY_CHASE_SPEED).toBeGreaterThan(WALK_SPEED_SLOW);
 
@@ -204,6 +207,52 @@ describe('Granny AI Collision, LOS, Trap/Needle Recovery & Hearing', () => {
     });
     expect(sleepGranny.state).toBe('CHASE');
     expect(groggyChase.currentSpeed).toBe(GRANNY_GROGGY_CHASE_SPEED);
+
+    // 5. Missed needle aimed sharply downward lands cleanly on current floor (2F, never falling through to 1F)
+    const downOrigin = { x: 0, y: FLOOR_2F_Y + 1.5, z: 6.0 };
+    needle.fire(downOrigin, { x: 0, y: -1, z: -0.6 }, FLOOR_2F_Y);
+    let downRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    for (let i = 0; i < 20 && downRes.outcome === 'FLYING'; i++) {
+      downRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    }
+    expect(downRes.outcome).toBe('MISSED');
+    expect(downRes.impactPos.y).toBeCloseTo(FLOOR_2F_Y + 0.14, 1);
+
+    // 6. Missed needle shot point-blank into thin start-room partition stays on player side of wall
+    const wallShotOrigin = { x: -1.8, y: FLOOR_2F_Y + 1.5, z: 3.05 };
+    needle.fire(wallShotOrigin, { x: 0, y: 0, z: -1 }, FLOOR_2F_Y);
+    let wallRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    for (let i = 0; i < 10 && wallRes.outcome === 'FLYING'; i++) {
+      wallRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    }
+    expect(wallRes.outcome).toBe('MISSED');
+    expect(wallRes.impactPos.z).toBeGreaterThan(2.8);
+    expect(
+      hasLineOfSight(
+        { x: wallShotOrigin.x, y: FLOOR_2F_Y + 0.5, z: wallShotOrigin.z },
+        { x: wallRes.impactPos.x, y: FLOOR_2F_Y + 0.5, z: wallRes.impactPos.z },
+        world.walls,
+      ),
+    ).toBe(true);
+
+    // 7. Missed needle over unbridged prison pit recovers onto walkable 2F floor (outside pit gap)
+    const pitOrigin = { x: 13.6, y: FLOOR_2F_Y + 1.4, z: 0 };
+    needle.fire(pitOrigin, { x: 0.9, y: -0.45, z: 0 }, FLOOR_2F_Y);
+    let pitRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    for (let i = 0; i < 20 && pitRes.outcome === 'FLYING'; i++) {
+      pitRes = needle.update(0.05, world.walls, granny.pos, false, world.ramps, false);
+    }
+    expect(pitRes.outcome).toBe('MISSED');
+    expect(pitRes.impactPos.y).toBeCloseTo(FLOOR_2F_Y + 0.14, 1);
+    expect(
+      pitRes.impactPos.x < 14.12 || pitRes.impactPos.x > 18.48,
+    ).toBe(true);
+
+    // 8. Bathtub interactables define full AABB rim bounds for side entry
+    const tub0 = world.interactables.find((t) => t.id === 'interact_bath_tub_0');
+    const tub1 = world.interactables.find((t) => t.id === 'interact_bath_tub_1');
+    expect(tub0?.bounds).toEqual({ minX: 9.95, maxX: 11.55, minZ: 4.1, maxZ: 6.9 });
+    expect(tub1?.bounds).toEqual({ minX: 9.95, maxX: 11.55, minZ: 7.9, maxZ: 10.7 });
 
     needle.clear();
   });

@@ -30,7 +30,7 @@ describe('gameplaySafety upgrades', () => {
     expect(far.gain).toBe(0);
   });
 
-  it('rushes Granny to bed on 69C blanket activation ignoring traps & chase, sleeps 60s, then wakes groggy', () => {
+  it('rushes Granny to bed on 69C blanket activation ignoring traps & chase, sleeps 40s, then wakes groggy', () => {
     const world = createFullHouseWorldSpec();
     const granny = new GrannyAI();
     granny.resetForNewDay(false);
@@ -44,7 +44,7 @@ describe('gameplaySafety upgrades', () => {
     const trap = { id: 't_rush', x: -5.9, y: FLOOR_1F_Y, z: 7.4, triggered: false };
     expect(granny.applyNeedleHit()).toBe(false);
 
-    // Move along bed approach -> arrives and sleeps 60s (kills if touching unprotected player while rushing)
+    // Move along bed approach -> arrives and sleeps 40s (kills if touching unprotected player while rushing)
     let arrived = false;
     for (let i = 0; i < 40 && !arrived; i++) {
       const r = granny.update(0.1, {
@@ -63,7 +63,7 @@ describe('gameplaySafety upgrades', () => {
     expect(trap.triggered).toBe(false);
     expect(arrived).toBe(true);
     expect(granny.state).toBe('SLEEPING');
-    expect(granny.sleepTimer).toBeCloseTo(60, 1);
+    expect(granny.sleepTimer).toBeCloseTo(40, 1);
 
     // Completely harmless while sleeping even next to player
     const harmlessRes = granny.update(1.0, {

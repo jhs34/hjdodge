@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-sNVsg13Z.js"></script>
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-CbLKLkg2.js"></script>
     <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-CkbzySzH.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-eQMkKVIZ.css">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-CnqJ51uO.css">
   </head>
   <body>
     <div id="game-root">
@@ -203,16 +203,16 @@
 
       <!-- Game Over Screen -->
       <section id="gameover-screen" class="screen-overlay screen-gameover" hidden>
-        <div class="result-card">
+        <div class="result-card is-horror-frame is-gameover">
           <p class="eyebrow is-danger">GAME OVER</p>
           <h1>붙잡혔다</h1>
           <p id="gameover-reason" class="result-reason">형진할매에게 발각되었다.</p>
           <p id="gameover-stats" class="result-stats"></p>
           <div class="screen-actions">
-            <button id="btn-retry-gameover" type="button" class="btn-primary btn-lg">
+            <button id="btn-retry-gameover" type="button" class="btn-blood btn-lg">
               다시 도전
             </button>
-            <button id="btn-gameover-title" type="button" class="btn-secondary">
+            <button id="btn-gameover-title" type="button" class="btn-blood is-muted">
               타이틀로
             </button>
           </div>
@@ -221,17 +221,17 @@
 
       <!-- Ending Screen -->
       <section id="ending-screen" class="screen-overlay screen-ending" hidden>
-        <div class="result-card is-ending">
+        <div class="result-card is-horror-frame is-ending">
           <p id="ending-badge" class="eyebrow">ENDING 1</p>
           <h1 id="ending-title">탈출 성공</h1>
           <img id="ending-image" alt="엔딩 일러스트" />
           <p id="ending-summary" class="result-reason"></p>
           <p id="ending-stats" class="result-stats"></p>
           <div class="screen-actions">
-            <button id="btn-play-again" type="button" class="btn-primary btn-lg">
+            <button id="btn-play-again" type="button" class="btn-blood btn-lg">
               다시 플레이
             </button>
-            <button id="btn-ending-title" type="button" class="btn-secondary">
+            <button id="btn-ending-title" type="button" class="btn-blood is-muted">
               타이틀로
             </button>
           </div>
@@ -381,7 +381,7 @@
 
       <!-- Old Desk Note Dialog -->
       <dialog id="note-dialog" class="horror-dialog" closedby="any" aria-labelledby="note-title">
-        <div class="dialog-panel note-panel">
+        <div class="dialog-panel note-panel is-horror-frame">
           <h1 id="note-title">구겨진 메모</h1>
           <p id="note-body" class="note-paper">
             형진할매를 피해 여러 단서를 찾아 탈출해..<br /><br />
@@ -390,7 +390,7 @@
           </p>
           <div class="dialog-actions">
             <form method="dialog">
-              <button type="submit" value="close" class="btn-primary">닫기</button>
+              <button type="submit" value="close" class="btn-blood">닫기</button>
             </form>
           </div>
         </div>
@@ -398,7 +398,7 @@
 
       <!-- Prison 3-Digit Keypad Dialog -->
       <dialog id="keypad-dialog" class="horror-dialog" closedby="any" aria-labelledby="keypad-title">
-        <div class="dialog-panel keypad-panel">
+        <div class="dialog-panel keypad-panel is-horror-frame">
           <h1 id="keypad-title">비밀번호 자물쇠</h1>
           <div id="keypad-display" class="keypad-display" aria-live="polite">---</div>
           <p id="keypad-status" class="keypad-status">3자리 숫자를 입력하세요</p>
@@ -418,9 +418,9 @@
           </div>
           <div class="dialog-actions keypad-actions">
             <form method="dialog">
-              <button type="submit" value="cancel" class="btn-secondary">닫기</button>
+              <button type="submit" value="cancel" class="btn-blood is-muted">닫기</button>
             </form>
-            <button id="kp-submit" type="button" class="btn-primary kp-confirm" disabled>
+            <button id="kp-submit" type="button" class="btn-blood kp-confirm" disabled>
               해제
             </button>
           </div>
@@ -429,7 +429,7 @@
 
       <!-- Granny Bedroom Thermostat Dialog -->
       <dialog id="thermostat-dialog" class="horror-dialog" closedby="any" aria-labelledby="thermo-title">
-        <div class="dialog-panel thermo-panel">
+        <div class="dialog-panel thermo-panel is-horror-frame">
           <h1 id="thermo-title">전기장판 온도 조절</h1>
           <div id="thermo-temp" class="thermo-readout">24°C</div>
           <div class="thermo-controls">
@@ -442,7 +442,7 @@
                 max="85"
                 step="1"
                 value="24"
-                class="horror-slider"
+                class="horror-slider is-grunge"
                 aria-label="전기장판 온도"
               />
             </div>
@@ -467,9 +467,9 @@
           </div>
           <div class="dialog-actions thermostat-actions">
             <form method="dialog">
-              <button type="submit" value="cancel" class="btn-secondary">닫기</button>
+              <button type="submit" value="cancel" class="btn-blood is-muted">닫기</button>
             </form>
-            <button id="btn-temp-apply" type="button" class="btn-primary" autofocus>
+            <button id="btn-temp-apply" type="button" class="btn-blood" autofocus>
               설정
             </button>
           </div>

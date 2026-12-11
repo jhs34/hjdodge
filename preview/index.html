@@ -14,9 +14,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/hjdodge/preview/assets/index-kVhUFL5G.js"></script>
-    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-quW_3Q_j.js">
-    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-n06WAAka.css">
+    <script type="module" crossorigin src="/hjdodge/preview/assets/index-BrBiverm.js"></script>
+    <link rel="modulepreload" crossorigin href="/hjdodge/preview/assets/three-vendor-CkbzySzH.js">
+    <link rel="stylesheet" crossorigin href="/hjdodge/preview/assets/index-BfhIMOqS.css">
   </head>
   <body>
     <div id="game-root">
@@ -84,10 +84,6 @@
               <span class="heart" data-idx="1">♥</span>
               <span class="heart" data-idx="2">♥</span>
             </div>
-            <div id="trap-pill" class="hud-pill" title="남은 덫">
-              <span>🪤</span>
-              <span id="trap-count">2/2</span>
-            </div>
             <div id="battery-pill" class="hud-pill is-battery" title="후레쉬 배터리">
               <span>🔦</span>
               <span id="battery-pct">100%</span>
@@ -96,26 +92,12 @@
               <span>💉</span>
               <span id="needle-cd-value">90s</span>
             </div>
-            <div id="hiding-pill" class="hud-pill is-hiding" hidden>
-              <span>👁</span>
-              <span>은신 중</span>
-            </div>
           </div>
 
           <div id="hud-top-center">
             <div id="day-pill" class="hud-pill is-day">
               <span id="day-text">DAY 1</span>
               <span id="timer-text" class="day-subtime">00:00</span>
-            </div>
-            <div id="hud-center-status">
-              <div id="heat-pill" class="hud-pill is-heat" hidden>
-                <span id="heat-icon">🔥</span>
-                <span id="heat-sec"></span>
-              </div>
-              <div id="stun-pill" class="hud-pill is-stun" hidden>
-                <span>💫</span>
-                <span id="stun-sec"></span>
-              </div>
             </div>
           </div>
 
@@ -135,6 +117,19 @@
           <div id="throw-reticle-fill"></div>
         </div>
 
+        <div id="interact-anchor">
+          <button id="btn-interact" type="button" class="action-btn interact-btn is-primary" hidden>
+            <span id="interact-icon" class="interact-icon-slot" aria-hidden="true"></span>
+            <span id="interact-label">상호작용</span>
+            <kbd>E</kbd>
+          </button>
+          <button id="btn-hide-exit" type="button" class="action-btn interact-btn is-warn" hidden>
+            <span id="hide-exit-icon" class="interact-icon-slot" aria-hidden="true"></span>
+            <span>나가기</span>
+            <kbd>E</kbd>
+          </button>
+        </div>
+
         <div id="stamina-pill" aria-label="달리기 스태미나">
           <div id="stamina-fill"></div>
         </div>
@@ -147,11 +142,7 @@
           </div>
 
           <div id="action-buttons">
-            <button id="btn-interact" type="button" class="action-btn is-primary" hidden>
-              <span id="interact-label">상호작용</span>
-              <kbd>E</kbd>
-            </button>
-            <div id="action-row-item" class="action-row" hidden>
+            <div id="action-row-item" class="action-row">
               <button id="btn-use-item" type="button" class="action-btn is-needle" hidden>
                 <span>바늘 쏘기</span>
                 <kbd>Q</kbd>
@@ -162,6 +153,10 @@
               </button>
             </div>
             <div id="action-row-base" class="action-row">
+              <button id="btn-trap" type="button" class="action-btn">
+                <span>덫 <strong id="btn-trap-badge">2</strong></span>
+                <kbd>R</kbd>
+              </button>
               <button id="btn-flashlight" type="button" class="action-btn is-flashlight" aria-label="후레쉬 켜기/끄기">
                 <span aria-hidden="true">🔦</span>
                 <span class="btn-label-text">후레쉬</span>
@@ -171,15 +166,7 @@
                 <span>달리기</span>
                 <kbd>Shift</kbd>
               </button>
-              <button id="btn-trap" type="button" class="action-btn">
-                <span>덫 <strong id="btn-trap-badge">2</strong></span>
-                <kbd>R</kbd>
-              </button>
             </div>
-            <button id="btn-hide-exit" type="button" class="action-btn is-warn" hidden>
-              <span>나가기</span>
-              <kbd>E</kbd>
-            </button>
           </div>
         </div>
 

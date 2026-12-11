@@ -112,6 +112,7 @@ export class HudController {
   private readonly cutsceneCaption: HTMLElement;
 
   private readonly btnStart: HTMLButtonElement;
+  private readonly btnTitleSettings: HTMLButtonElement;
   private readonly btnMenu: HTMLButtonElement;
   private readonly actionRowItem: HTMLElement;
   private readonly actionRowBase: HTMLElement;
@@ -131,7 +132,9 @@ export class HudController {
   private readonly btnFullscreenToggle: HTMLButtonElement;
   private readonly pauseIosFsHint: HTMLElement;
   private readonly btnMuteToggle: HTMLButtonElement;
+  private readonly btnShadowPrev: HTMLButtonElement;
   private readonly btnShadowToggle: HTMLButtonElement;
+  private readonly btnShadowNext: HTMLButtonElement;
   private readonly batteryPill: HTMLElement;
   private readonly batteryPct: HTMLElement;
   private readonly btnFlashlight: HTMLButtonElement;
@@ -139,8 +142,10 @@ export class HudController {
   private readonly valVolume: HTMLElement;
   private readonly sliderSensitivity: HTMLInputElement;
   private readonly valSensitivity: HTMLElement;
+  private readonly pauseIngameActions: HTMLElement;
   private readonly btnRestartRun: HTMLButtonElement;
   private readonly btnBackTitle: HTMLButtonElement;
+  private readonly teacherImpactEl: HTMLElement;
 
   private readonly noteDialog: HTMLDialogElement;
   private readonly keypadDialog: HTMLDialogElement;
@@ -155,6 +160,7 @@ export class HudController {
   private readonly endingStats: HTMLElement;
 
   private toastTimer: number | null = null;
+  private teacherImpactTimer: number | null = null;
   private dayCurtainHideTimer: number | null = null;
   private hitmarkerTimer: number | null = null;
   private damageFlashTimer: number | null = null;
@@ -166,6 +172,8 @@ export class HudController {
 
   private currentSettings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private pauseClosing = false;
+  private pauseOpenedFromTitle = false;
+  private repromoteCloseSkipCount = 0;
   private noteClosing = false;
   private activeActionPointerId: number | null = null;
   private readonly activePointers = new Set<number>();
@@ -229,6 +237,7 @@ export class HudController {
     this.cutsceneCaption = getEl('cutscene-caption');
 
     this.btnStart = getEl('btn-start');
+    this.btnTitleSettings = getEl('btn-title-settings');
     this.btnMenu = getEl('btn-menu');
     this.actionRowItem = getEl('action-row-item');
     this.actionRowBase = getEl('action-row-base');
@@ -248,7 +257,9 @@ export class HudController {
     this.btnFullscreenToggle = getEl('btn-fullscreen-toggle');
     this.pauseIosFsHint = getEl('pause-ios-fs-hint');
     this.btnMuteToggle = getEl('btn-mute-toggle');
+    this.btnShadowPrev = getEl('btn-shadow-prev');
     this.btnShadowToggle = getEl('btn-shadow-toggle');
+    this.btnShadowNext = getEl('btn-shadow-next');
     this.batteryPill = getEl('battery-pill');
     this.batteryPct = getEl('battery-pct');
     this.btnFlashlight = getEl('btn-flashlight');
@@ -256,8 +267,10 @@ export class HudController {
     this.valVolume = getEl('val-volume');
     this.sliderSensitivity = getEl('slider-sensitivity');
     this.valSensitivity = getEl('val-sensitivity');
+    this.pauseIngameActions = getEl('pause-ingame-actions');
     this.btnRestartRun = getEl('btn-restart-run');
     this.btnBackTitle = getEl('btn-back-title');
+    this.teacherImpactEl = getEl('teacher-impact-text');
 
     this.noteDialog = getEl('note-dialog');
     this.keypadDialog = getEl('keypad-dialog');
@@ -560,8 +573,12 @@ export class HudController {
       }
     });
 
+    this.btnTitleSettings.addEventListener('click', () => {
+      this.openPauseMenu(true);
+    });
+
     this.bindTapReleaseButton(this.btnMenu, () => {
-      this.openPauseMenu();
+      this.openPauseMenu(false);
     });
 
     this.btnResume.addEventListener('click', () => {
@@ -591,20 +608,22 @@ export class HudController {
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
     });
 
-    this.btnShadowToggle.addEventListener('click', () => {
-      const nextShadow =
-        this.currentSettings.shadowQuality === 'medium'
-          ? 'high'
-          : this.currentSettings.shadowQuality === 'high'
-            ? 'off'
-            : 'medium';
+    const cycleShadowQuality = (dir: 1 | -1) => {
+      const order: Array<GameSettings['shadowQuality']> = ['off', 'medium', 'high'];
+      const curIdx = order.indexOf(this.currentSettings.shadowQuality);
+      const nextIdx =
+        (curIdx + dir + order.length) % order.length;
       this.currentSettings = {
         ...this.currentSettings,
-        shadowQuality: nextShadow,
+        shadowQuality: order[nextIdx],
       };
       this.syncSettings(this.currentSettings);
       this.callbacks.onSettingsChange?.({ ...this.currentSettings });
-    });
+    };
+
+    this.btnShadowPrev.addEventListener('click', () => cycleShadowQuality(-1));
+    this.btnShadowNext.addEventListener('click', () => cycleShadowQuality(1));
+    this.btnShadowToggle.addEventListener('click', () => cycleShadowQuality(1));
 
     this.sliderVolume.addEventListener('input', () => {
       const vol = Math.max(0, Math.min(1, Number(this.sliderVolume.value) / 100));
@@ -651,9 +670,15 @@ export class HudController {
       this.closePauseMenu();
     });
     this.pauseDialog.addEventListener('close', () => {
+      if (this.repromoteCloseSkipCount > 0) {
+        this.repromoteCloseSkipCount -= 1;
+        return;
+      }
       this.pauseDialog.removeAttribute('data-closing');
       this.pauseClosing = false;
-      this.callbacks.onDialogClose();
+      if (!this.pauseOpenedFromTitle) {
+        this.callbacks.onDialogClose();
+      }
     });
 
     this.noteDialog.addEventListener('click', (e) => {
@@ -681,10 +706,14 @@ export class HudController {
       this.callbacks.onDialogClose();
     });
 
-    document.addEventListener('fullscreenchange', () => this.syncFullscreenUi());
-    document.addEventListener('webkitfullscreenchange', () =>
-      this.syncFullscreenUi(),
-    );
+    document.addEventListener('fullscreenchange', () => {
+      this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+    });
   }
 
   private bindAntiZoomGuards(): void {
@@ -734,17 +763,24 @@ export class HudController {
     const active = Boolean(this.getFullscreenElement());
 
     if (iosBanner && !fsSupported) {
-      this.btnFullscreenToggle.textContent = '홈 화면 안내';
+      this.btnFullscreenToggle.textContent = '[ 홈 화면 안내 ]';
       this.btnFullscreenToggle.setAttribute('aria-pressed', 'false');
     } else if (!fsSupported) {
-      this.btnFullscreenToggle.textContent = '미지원';
+      this.btnFullscreenToggle.textContent = '[ 미지원 ]';
       this.btnFullscreenToggle.disabled = true;
     } else {
       this.btnFullscreenToggle.disabled = false;
-      this.btnFullscreenToggle.textContent = active ? '끄기 (전체화면 중)' : '켜기';
+      this.btnFullscreenToggle.textContent = active ? '[ 켜짐 ]' : '[ 꺼짐 ]';
       this.btnFullscreenToggle.setAttribute('aria-pressed', active ? 'true' : 'false');
       this.btnFullscreenToggle.classList.toggle('is-active', active);
     }
+  }
+
+  private repromotePauseDialogToTopLayer(): void {
+    if (!this.pauseDialog.open || this.pauseClosing) return;
+    this.repromoteCloseSkipCount += 1;
+    this.pauseDialog.close('repromote');
+    this.pauseDialog.showModal();
   }
 
   public async requestFullscreenLandscapeIfMobile(): Promise<void> {
@@ -830,6 +866,11 @@ export class HudController {
       this.showToast('전체화면 전환이 브라우저에서 차단되었습니다.', 2400);
     } finally {
       this.syncFullscreenUi();
+      this.repromotePauseDialogToTopLayer();
+      window.setTimeout(() => {
+        this.syncFullscreenUi();
+        this.repromotePauseDialogToTopLayer();
+      }, 60);
     }
   }
 
@@ -838,15 +879,15 @@ export class HudController {
     const volPct = Math.round(settings.volume * 100);
     const sensPct = Math.round(settings.sensitivity * 100);
 
-    this.btnMuteToggle.textContent = settings.muted ? '음소거: 켜짐' : '음소거: 꺼짐';
+    this.btnMuteToggle.textContent = settings.muted ? '[ 꺼짐 ]' : '[ 켜짐 ]';
     this.btnShadowToggle.textContent =
       settings.shadowQuality === 'high'
-        ? '높음'
+        ? '[ 높음 ]'
         : settings.shadowQuality === 'off'
-          ? '꺼짐'
-          : '보통';
-    this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'true' : 'false');
-    this.btnMuteToggle.classList.toggle('is-active', settings.muted);
+          ? '[ 꺼짐 ]'
+          : '[ 보통 ]';
+    this.btnMuteToggle.setAttribute('aria-pressed', settings.muted ? 'false' : 'true');
+    this.btnMuteToggle.classList.toggle('is-active', !settings.muted);
 
     this.sliderVolume.value = String(volPct);
     this.sliderVolume.style.setProperty('--slider-progress', `${volPct}%`);
@@ -865,13 +906,18 @@ export class HudController {
     this.badgeEnding2.classList.toggle('is-unlocked', progress.ending2);
   }
 
-  public openPauseMenu(): void {
+  public openPauseMenu(fromTitle = false): void {
+    this.pauseOpenedFromTitle = fromTitle;
+    this.pauseIngameActions.hidden = fromTitle;
+    this.btnResume.innerHTML = fromTitle ? '닫기' : '이어하기 <kbd>P</kbd>';
     this.syncFullscreenUi();
     this.syncSettings(this.currentSettings);
     this.pauseClosing = false;
     this.pauseDialog.removeAttribute('data-closing');
     if (!this.pauseDialog.open) {
-      this.callbacks.onMenuOpen();
+      if (!fromTitle) {
+        this.callbacks.onMenuOpen();
+      }
       this.runAfterPointerRelease(() => {
         if (this.pauseDialog.open || this.isModalOpen()) return;
         this.pauseClosing = false;
@@ -907,7 +953,7 @@ export class HudController {
     if (this.pauseDialog.open) {
       this.closePauseMenu();
     } else if (!this.isModalOpen() && !this.hudRoot.hidden) {
-      this.openPauseMenu();
+      this.openPauseMenu(false);
     }
   }
 
@@ -943,6 +989,14 @@ export class HudController {
     return this.pauseDialog.open;
   }
 
+  public isPauseBlockingModalOpen(): boolean {
+    return this.pauseDialog.open || this.noteDialog.open;
+  }
+
+  public isLiveDialogOpen(): boolean {
+    return this.keypadDialog.open || this.thermostatDialog.open;
+  }
+
   public isModalOpen(): boolean {
     return (
       this.pauseDialog.open ||
@@ -970,6 +1024,7 @@ export class HudController {
       this.dayCurtainHideTimer = null;
     }
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.titleScreen.hidden = false;
     this.hudRoot.hidden = true;
     this.gameoverScreen.hidden = true;
@@ -993,6 +1048,7 @@ export class HudController {
     this.endingScreen.hidden = true;
     this.hudRoot.hidden = false;
     this.cutsceneBanner.hidden = true;
+    this.hideTeacherImpact();
     this.showJumpscare(false);
     this.hideDeathBlackout();
 
@@ -1024,6 +1080,7 @@ export class HudController {
       this.dayCurtainHideTimer = null;
     }
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.hudRoot.hidden = true;
     this.dayCurtain.hidden = true;
     this.isDayCurtainOpaque = false;
@@ -1041,6 +1098,7 @@ export class HudController {
   }
 
   public startCutsceneUi(caption: string): void {
+    this.hideTeacherImpact();
     this.titleScreen.hidden = true;
     this.gameoverScreen.hidden = true;
     this.endingScreen.hidden = true;
@@ -1062,6 +1120,7 @@ export class HudController {
     stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
   ): void {
     this.closePauseMenu(true);
+    this.hideTeacherImpact();
     this.hudRoot.hidden = true;
     this.cutsceneBanner.hidden = true;
     this.showJumpscare(false);
@@ -1358,6 +1417,32 @@ export class HudController {
       this.toastEl.hidden = true;
       this.toastTimer = null;
     }, durationMs);
+  }
+
+  public showTeacherImpact(
+    message = '자는데 조용히 해주시와요~',
+    durationMs = 2400,
+  ): void {
+    this.teacherImpactEl.textContent = message;
+    this.teacherImpactEl.hidden = false;
+    this.teacherImpactEl.classList.remove('is-visible');
+    void this.teacherImpactEl.offsetWidth;
+    this.teacherImpactEl.classList.add('is-visible');
+    if (this.teacherImpactTimer !== null) {
+      window.clearTimeout(this.teacherImpactTimer);
+    }
+    this.teacherImpactTimer = window.setTimeout(() => {
+      this.hideTeacherImpact();
+    }, durationMs);
+  }
+
+  public hideTeacherImpact(): void {
+    if (this.teacherImpactTimer !== null) {
+      window.clearTimeout(this.teacherImpactTimer);
+      this.teacherImpactTimer = null;
+    }
+    this.teacherImpactEl.classList.remove('is-visible');
+    this.teacherImpactEl.hidden = true;
   }
 
   public update(snapshot: HudSnapshot): void {

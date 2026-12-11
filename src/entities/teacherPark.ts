@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadCustomTextureOrFallback } from '../assets/customAssets';
 import {
   createTeacherParkFallbackTexture,
+  createTeacherSpeechTexture,
   createZzzSpriteTexture,
 } from '../assets/proceduralTextures';
 import type { Vec3 } from '../types/game';
@@ -42,9 +43,11 @@ export class TeacherPark {
   private readonly bodyPivot = new THREE.Group();
   private readonly bambooPivot = new THREE.Group();
   private readonly zzzSprite: THREE.Sprite;
+  private readonly speechSprite: THREE.Sprite | null = null;
 
   private stateTimer = 0;
   private snoreTimer = 1.2;
+  private speechTimer = 0;
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
@@ -159,6 +162,21 @@ export class TeacherPark {
     this.zzzSprite.position.set(-0.65, 1.18, 0.05);
     this.root.add(this.zzzSprite);
 
+    if (hasDom) {
+      const speechTex = createTeacherSpeechTexture('자는데 조용히 해주시와요~');
+      const speechMat = new THREE.SpriteMaterial({
+        map: speechTex,
+        transparent: true,
+        depthTest: false,
+      });
+      this.speechSprite = new THREE.Sprite(speechMat);
+      this.speechSprite.scale.set(2.15, 0.78, 1);
+      this.speechSprite.position.set(0.4, 2.22, 0.9);
+      this.speechSprite.visible = false;
+      this.speechSprite.renderOrder = 10;
+      this.root.add(this.speechSprite);
+    }
+
     this.bodyPivot.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.castShadow = true;
@@ -174,6 +192,10 @@ export class TeacherPark {
     this.state = 'SLEEPING';
     this.stateTimer = 0;
     this.snoreTimer = 1.2;
+    this.speechTimer = 0;
+    if (this.speechSprite) {
+      this.speechSprite.visible = false;
+    }
     this.applyPose();
   }
 
@@ -198,6 +220,9 @@ export class TeacherPark {
       this.bambooPivot.position.set(0.3, 1.24, 0.38);
       this.bambooPivot.rotation.set(Math.PI - Math.PI / 2.3, 0, 0);
       this.zzzSprite.visible = true;
+      if (this.speechSprite) {
+        this.speechSprite.visible = false;
+      }
       return;
     }
 
@@ -222,6 +247,29 @@ export class TeacherPark {
 
     const inStorage = this.isPlayerInsideStorage(ctx.playerPos);
 
+    if (this.speechTimer > 0) {
+      this.speechTimer = Math.max(0, this.speechTimer - dt);
+      if (this.speechSprite) {
+        if (this.speechTimer > 0) {
+          this.speechSprite.visible = true;
+          this.speechSprite.position.set(
+            0.4 + Math.sin(this.elapsed * 22) * 0.04,
+            2.22 + Math.abs(Math.sin(this.elapsed * 14)) * 0.1,
+            0.9,
+          );
+          const popScale =
+            this.speechTimer > 2.6
+              ? Math.min(1.15, (2.8 - this.speechTimer) * 5.75 + 0.4)
+              : 1.0 + Math.sin(this.elapsed * 18) * 0.04;
+          this.speechSprite.scale.set(2.15 * popScale, 0.78 * popScale, 1);
+        } else {
+          this.speechSprite.visible = false;
+        }
+      }
+    } else if (this.speechSprite && this.speechSprite.visible) {
+      this.speechSprite.visible = false;
+    }
+
     if (this.state === 'SLEEPING') {
       this.zzzSprite.position.y = 1.18 + Math.sin(this.elapsed * 2.2) * 0.1;
 
@@ -243,7 +291,11 @@ export class TeacherPark {
         ) {
           this.state = 'SWINGING';
           this.stateTimer = 0.95;
+          this.speechTimer = 2.8;
           this.applyPose();
+          if (this.speechSprite) {
+            this.speechSprite.visible = true;
+          }
           res.justWoke = true;
           res.ejectPlayer = true;
           return res;

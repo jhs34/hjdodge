@@ -6,12 +6,14 @@ import {
   createBlankMirrorTexture,
   createBloodDripTexture,
   createBloodPuddleTexture,
+  createCalendar69Texture,
   createClueFaucetTexture,
   createClueMirrorTexture,
   createClueSpiderWallTexture,
   createHouseTextures,
   createKeypadOrderSketchTexture,
   createSubtleHintTexture,
+  createWallScratch69Texture,
   type HouseTextureSet,
 } from '../assets/proceduralTextures';
 import type {
@@ -63,6 +65,9 @@ export interface BuiltHouseScene {
   emptyBulbMat: THREE.MeshBasicMaterial;
   blanketHeatLight: THREE.PointLight;
   blanketMat: THREE.MeshPhongMaterial;
+  blanketOverheatGroup: THREE.Group;
+  blanketSparkGroup: THREE.Group;
+  blanketScorchMesh: THREE.Mesh;
   dresserDrawer: THREE.Group;
   prisonButtonLedMat: THREE.MeshBasicMaterial;
   prisonSupportBeams: THREE.Group;
@@ -78,6 +83,8 @@ export interface BuiltHouseScene {
   carGroup: THREE.Group;
   drivewayGroup: THREE.Group;
   kitchenSinkGroup: THREE.Group;
+  soySauceJetGroup: THREE.Group;
+  soySaucePuddle: THREE.Mesh;
   carTrunkPivot: THREE.Group;
   carHeadlightMat: THREE.MeshBasicMaterial;
   garageShutter: THREE.Mesh;
@@ -1299,15 +1306,63 @@ export function buildFullHouseScene(
 
   floor1Group.add(clockGroup);
 
-  // Kitchen Sink
+  // Kitchen Sink + Keyhole Overflow Drain + Soy Sauce Ending VFX
   const kitchenSinkGroup = new THREE.Group();
   kitchenSinkGroup.position.set(-20.5, f1, -3.6);
+  const darkMetalMat = new THREE.MeshPhongMaterial({ color: 0x181a1d, shininess: 42 });
+  const sinkRimMat = new THREE.MeshPhongMaterial({ color: 0x62676b, shininess: 55 });
   addBox(kitchenSinkGroup, 0.76, 0.12, 1.25, 0, 0.94, 0, metalMat);
+  addBox(kitchenSinkGroup, 0.5, 0.014, 0.92, 0.04, 1.003, 0, darkMetalMat, false, false);
   addBox(kitchenSinkGroup, 0.06, 0.26, 0.06, -0.35, 1.08, 0, metalMat);
   addBox(kitchenSinkGroup, 0.18, 0.05, 0.05, -0.26, 1.2, 0, metalMat);
+  addBox(kitchenSinkGroup, 0.025, 0.14, 0.12, -0.32, 1.07, 0.22, sinkRimMat, false, false);
+  const keyholeHead = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 0.012, 10),
+    darkMetalMat,
+  );
+  keyholeHead.rotation.z = Math.PI / 2;
+  keyholeHead.position.set(-0.305, 1.09, 0.22);
+  kitchenSinkGroup.add(keyholeHead);
+  addBox(kitchenSinkGroup, 0.012, 0.04, 0.014, -0.305, 1.06, 0.22, darkMetalMat, false, false);
   floor1Group.add(kitchenSinkGroup);
 
-  // 1F Environmental Subtle Clues (Spider Clue #3 in Empty Room + 69° hint + Sink hint)
+  const soySauceMat = new THREE.MeshPhongMaterial({
+    color: 0x260b04,
+    emissive: 0x0d0200,
+    specular: 0x733d1f,
+    shininess: 92,
+    transparent: true,
+    opacity: 0.94,
+  });
+  const soySauceJetGroup = new THREE.Group();
+  soySauceJetGroup.position.set(-20.5, f1 + 1.04, -3.6);
+  const jetCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.15, 2.25, 12),
+    soySauceMat,
+  );
+  jetCore.rotation.z = -Math.PI / 2;
+  jetCore.position.set(1.02, 0.04, 0);
+  soySauceJetGroup.add(jetCore);
+  const jetSprayRing = new THREE.Mesh(
+    new THREE.ConeGeometry(0.32, 0.55, 12, 1, true),
+    soySauceMat,
+  );
+  jetSprayRing.rotation.z = -Math.PI / 2;
+  jetSprayRing.position.set(1.75, 0.04, 0);
+  soySauceJetGroup.add(jetSprayRing);
+  soySauceJetGroup.visible = false;
+  floor1Group.add(soySauceJetGroup);
+
+  const soySaucePuddle = new THREE.Mesh(
+    new THREE.CircleGeometry(1.18, 22),
+    soySauceMat,
+  );
+  soySaucePuddle.rotation.x = -Math.PI / 2;
+  soySaucePuddle.position.set(-18.6, f1 + 0.02, -3.6);
+  soySaucePuddle.visible = false;
+  floor1Group.add(soySaucePuddle);
+
+  // 1F Environmental Subtle Clues (Spider Clue #3 in Empty Room + 69° hint + Sink hint + Calendar + Wall Scratch)
   const spiderClueMat = new THREE.MeshPhongMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
@@ -1323,9 +1378,18 @@ export function buildFullHouseScene(
   spiderClueMesh.receiveShadow = true;
   floor1Group.add(spiderClueMesh);
 
-  const hint69Tex = createSubtleHintTexture(['밤마다 차가운 방', '69° 로 데우면 잠이 든다']);
-  const hintSinkTex = createSubtleHintTexture(['가장 아끼는 씽크대에', '열쇠 1이 떨어지면...']);
-  staticBuiltTextures.push(hint69Tex, hintSinkTex);
+  const hint69Tex = createSubtleHintTexture([
+    '할매는 따뜻한거보다',
+    '뜨뜻한 걸 더 좋아한단다.',
+    '60도는 서늘, 70도는 탄다',
+  ]);
+  const hintSinkTex = createSubtleHintTexture([
+    '싱크대 배수구 모양이',
+    '열쇠 모양과 닮았으리',
+  ]);
+  const cal69Tex = createCalendar69Texture();
+  const scratch69Tex = createWallScratch69Texture();
+  staticBuiltTextures.push(hint69Tex, hintSinkTex, cal69Tex, scratch69Tex);
 
   const hint69Plane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
@@ -1357,6 +1421,37 @@ export function buildFullHouseScene(
   hintSinkPlane.receiveShadow = true;
   floor1Group.add(hintSinkPlane);
 
+  const calendar69Mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.62),
+    new THREE.MeshPhongMaterial({
+      map: cal69Tex,
+      emissive: 0xffffff,
+      emissiveMap: cal69Tex,
+      emissiveIntensity: 0.12,
+      shininess: 8,
+    }),
+  );
+  calendar69Mesh.rotation.y = Math.PI / 2;
+  calendar69Mesh.position.set(-10.85, f1 + 1.66, 9.8);
+  calendar69Mesh.receiveShadow = true;
+  floor1Group.add(calendar69Mesh);
+
+  const scratch69Mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 0.5),
+    new THREE.MeshPhongMaterial({
+      map: scratch69Tex,
+      emissive: 0xffffff,
+      emissiveMap: scratch69Tex,
+      emissiveIntensity: 0.1,
+      transparent: true,
+      shininess: 6,
+    }),
+  );
+  scratch69Mesh.rotation.y = Math.PI;
+  scratch69Mesh.position.set(-7.8, f1 + 1.48, 12.04);
+  scratch69Mesh.receiveShadow = true;
+  floor1Group.add(scratch69Mesh);
+
   const tvScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.82, 0.6),
     new THREE.MeshBasicMaterial({ map: tvStatic.texture }),
@@ -1374,11 +1469,82 @@ export function buildFullHouseScene(
   plate.receiveShadow = true;
   floor1Group.add(plate);
 
-  // Granny Bed + Blanket
+  // Granny Bed + Blanket + Overheat / Scorch / Electric Spark VFX
   const bGrannyBed = new StaticBatcher();
   const blanketMat = new THREE.MeshPhongMaterial({ color: 0x5c2e22, shininess: 6 });
   bGrannyBed.addBed(-7.8, f1, 8.6, 0, 1.15, woodMat, fabricMat, blanketMat, pillowMat);
   bGrannyBed.flushInto(floor1Group);
+
+  const blanketOverheatGroup = new THREE.Group();
+  blanketOverheatGroup.position.set(-7.8, f1 + 0.748, 8.28);
+  const overheatSheet = new THREE.Mesh(
+    new THREE.BoxGeometry(1.56, 0.014, 1.18),
+    new THREE.MeshBasicMaterial({
+      color: 0xff5a1f,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    }),
+  );
+  blanketOverheatGroup.add(overheatSheet);
+  const heatGlowLayerMat = new THREE.MeshBasicMaterial({
+    color: 0xff7c33,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  for (const [glowY, glowScale] of [
+    [0.025, 1.04],
+    [0.06, 0.94],
+  ] as const) {
+    const glowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.52 * glowScale, 1.16 * glowScale),
+      heatGlowLayerMat,
+    );
+    glowPlane.rotation.x = -Math.PI / 2;
+    glowPlane.position.set(0, glowY, 0);
+    blanketOverheatGroup.add(glowPlane);
+  }
+  const overheatGlow = new THREE.PointLight(0xff521b, 1.35, 3.8, 1.4);
+  overheatGlow.position.set(0, 0.34, 0);
+  blanketOverheatGroup.add(overheatGlow);
+  blanketOverheatGroup.visible = false;
+  floor1Group.add(blanketOverheatGroup);
+
+  const blanketScorchMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.012, 0.78),
+    new THREE.MeshPhongMaterial({
+      color: 0x16100d,
+      emissive: 0x1a0602,
+      emissiveIntensity: 0.22,
+      shininess: 4,
+      transparent: true,
+      opacity: 0.9,
+    }),
+  );
+  blanketScorchMesh.position.set(-7.8, f1 + 0.752, 8.28);
+  blanketScorchMesh.visible = false;
+  floor1Group.add(blanketScorchMesh);
+
+  const blanketSparkGroup = new THREE.Group();
+  blanketSparkGroup.position.set(-7.05, f1 + 0.79, 8.25);
+  const sparkYellowMat = new THREE.MeshBasicMaterial({ color: 0xffe970 });
+  const sparkCyanMat = new THREE.MeshBasicMaterial({ color: 0x9be7ff });
+  const sparkAngles: Array<[number, number, number, number, number, THREE.Material]> = [
+    [-0.08, 0.08, 0.04, 0.22, 0.65, sparkYellowMat],
+    [0.06, 0.14, -0.05, 0.18, -0.78, sparkCyanMat],
+    [-0.02, 0.2, 0.08, 0.16, 1.12, sparkYellowMat],
+    [0.12, 0.06, 0.02, 0.2, -0.35, sparkCyanMat],
+  ];
+  for (const [sx, sy, sz, len, rz, smat] of sparkAngles) {
+    const bolt = new THREE.Mesh(new THREE.BoxGeometry(len, 0.018, 0.018), smat);
+    bolt.position.set(sx, sy, sz);
+    bolt.rotation.z = rz;
+    blanketSparkGroup.add(bolt);
+  }
+  blanketSparkGroup.visible = false;
+  floor1Group.add(blanketSparkGroup);
 
   // 6 Haunted Framed Horror Portraits across 2F & 1F
   addFramedPortrait(floor2Group, 'portrait_3', 0.68, 0.9, -4.05, f2 + 1.92, 5.85, Math.PI / 2);
@@ -2212,6 +2378,9 @@ export function buildFullHouseScene(
     emptyBulbMat,
     blanketHeatLight,
     blanketMat,
+    blanketOverheatGroup,
+    blanketSparkGroup,
+    blanketScorchMesh,
     dresserDrawer,
     prisonButtonLedMat,
     prisonSupportBeams,
@@ -2227,6 +2396,8 @@ export function buildFullHouseScene(
     carGroup,
     drivewayGroup,
     kitchenSinkGroup,
+    soySauceJetGroup,
+    soySaucePuddle,
     carTrunkPivot,
     carHeadlightMat,
     garageShutter,

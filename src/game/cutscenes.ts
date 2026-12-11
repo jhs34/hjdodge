@@ -56,13 +56,19 @@ export class EndingCutsceneController {
     this.stageFlags.clear();
 
     builtScene.setCutsceneFloorMode('ENDING_2');
+    builtScene.soySauceJetGroup.visible = false;
+    builtScene.soySauceJetGroup.scale.set(0.2, 0.5, 0.5);
+    builtScene.soySaucePuddle.visible = false;
+    builtScene.soySaucePuddle.scale.set(0.25, 0.25, 1);
+
     grannyVisual.root.visible = true;
+    grannyVisual.root.rotation.set(0, 0, 0);
     grannyVisual.setStuckNeedleVisible(false);
     grannyVisual.update(
       0,
       { x: -13.0, y: FLOOR_1F_Y, z: -3.4 },
       -Math.PI / 2,
-      'CHASE',
+      'PATROL',
       0,
     );
 
@@ -159,70 +165,97 @@ export class EndingCutsceneController {
     const t = this.elapsed;
     let toast: string | undefined;
 
-    if (t >= 0.3 && !this.stageFlags.has('throw')) {
-      this.stageFlags.add('throw');
-      toast = '할매가 씽크대 소리를 듣고 온다!';
+    if (t < 3.4) {
+      camera.position.set(-16.2, FLOOR_1F_Y + 1.58, -2.1);
+      camera.lookAt(-19.8, FLOOR_1F_Y + 0.96, -3.6);
+    } else {
+      camera.position.set(-15.7, FLOOR_1F_Y + 1.48, -1.55);
+      camera.lookAt(-19.1, FLOOR_1F_Y + 0.72, -3.6);
     }
 
-    camera.position.set(-16.2, FLOOR_1F_Y + 1.55, -2.2);
-    camera.lookAt(-19.8, FLOOR_1F_Y + 1.0, -3.6);
+    if (t >= 0.9 && !this.stageFlags.has('fit')) {
+      this.stageFlags.add('fit');
+      toast = '딱 들어맞는다!';
+    }
 
-    if (t < 1.4) {
-      const p = Math.min(1, t / 1.4);
-      const gx = -13.0 + p * (-19.15 - -13.0);
+    if (t >= 2.1 && !this.stageFlags.has('granny')) {
+      this.stageFlags.add('granny');
+      toast = '배관 소리를 듣고 형진할매가 달려온다!';
+    }
+
+    if (t < 2.1) {
+      grannyVisual.update(
+        dt,
+        { x: -13.0, y: FLOOR_1F_Y, z: -3.4 },
+        -Math.PI / 2,
+        'PATROL',
+        0,
+      );
+    } else if (t < 3.6) {
+      const p = Math.min(1, (t - 2.1) / 1.5);
+      const gx = -13.0 + p * (-18.6 - -13.0);
       const gz = -3.4 + p * (-3.6 - -3.4);
       grannyVisual.update(
         dt,
         { x: gx, y: FLOOR_1F_Y, z: gz },
         Math.atan2(-20.5 - gx, -3.6 - gz),
         'CHASE',
-        3.2,
+        3.4,
       );
-    } else if (t < 3.4) {
-      if (!this.stageFlags.has('smash1')) {
-        this.stageFlags.add('smash1');
+    } else if (t < 4.7) {
+      if (!this.stageFlags.has('jet')) {
+        this.stageFlags.add('jet');
         sound.playSinkSmash();
-        toast = '씽크대를 마구 부수고 있다!';
-      }
-      if (t >= 2.05 && !this.stageFlags.has('smash2')) {
-        this.stageFlags.add('smash2');
-        sound.playSinkSmash();
-      }
-      if (t >= 2.75 && !this.stageFlags.has('smash3')) {
-        this.stageFlags.add('smash3');
-        sound.playSinkSmash();
+        builtScene.soySauceJetGroup.visible = true;
+        builtScene.soySaucePuddle.visible = true;
+        toast = '고압 간장 물기둥이 터져 나왔다!!';
       }
 
-      const jolt = Math.sin(t * 36) * 0.05;
-      builtScene.kitchenSinkGroup.position.set(-20.5 + jolt, FLOOR_1F_Y - 0.06, -3.6);
-      builtScene.kitchenSinkGroup.rotation.z = -0.14 + Math.sin(t * 28) * 0.06;
+      const burst = Math.min(1, (t - 3.6) / 0.35);
+      const pulse = 0.88 + Math.sin(t * 32) * 0.14;
+      builtScene.soySauceJetGroup.scale.set(
+        0.35 + burst * 0.85,
+        0.7 + pulse * 0.4,
+        0.7 + pulse * 0.4,
+      );
+      const puddleScale = 0.35 + Math.min(1, (t - 3.6) / 0.8) * 0.85;
+      builtScene.soySaucePuddle.scale.set(puddleScale, puddleScale, 1);
 
+      const recoilX = -18.6 + (t - 3.6) * 0.48;
       grannyVisual.update(
         dt,
-        { x: -19.15, y: FLOOR_1F_Y, z: -3.6 },
+        { x: recoilX, y: FLOOR_1F_Y, z: -3.6 },
         -Math.PI / 2,
         'CHASE',
-        4.2,
+        2.5,
       );
     } else {
-      if (!this.stageFlags.has('hurt')) {
-        this.stageFlags.add('hurt');
+      if (!this.stageFlags.has('slip')) {
+        this.stageFlags.add('slip');
         sound.playGrannyHurt();
-        toast = '씽크대에 손을 다쳐 쓰러졌다!';
+        toast = '형진할매가 간장에 미끄러져 대자로 뻗었다!';
       }
 
-      builtScene.kitchenSinkGroup.position.set(-20.5, FLOOR_1F_Y - 0.09, -3.6);
-      builtScene.kitchenSinkGroup.rotation.z = -0.18;
+      const pulse = 0.72 + Math.sin(t * 26) * 0.12;
+      builtScene.soySauceJetGroup.scale.set(1.05, pulse, pulse);
+      builtScene.soySaucePuddle.scale.set(1.2, 1.2, 1);
+
+      const fallProgress = Math.min(1, (t - 4.7) / 0.24);
       grannyVisual.update(
         dt,
-        { x: -18.5, y: FLOOR_1F_Y, z: -3.6 },
+        {
+          x: -18.08,
+          y: FLOOR_1F_Y + fallProgress * 0.28,
+          z: -3.6,
+        },
         -Math.PI / 2,
         'STUNNED',
         0,
       );
+      grannyVisual.root.rotation.z = -fallProgress * (Math.PI / 2);
     }
 
-    if (t >= 5.3) {
+    if (t >= 6.3) {
       this.active = null;
       return { finished: 'ENDING_2' };
     }

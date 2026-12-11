@@ -10,6 +10,18 @@ import {
 export interface ThrownLandedResult {
   itemId: ItemId;
   pos: Vec3;
+  hitKitchenSink?: boolean;
+}
+
+export function isKitchenSinkThrowHit(pos: Vec3): boolean {
+  return (
+    pos.x >= -21.5 &&
+    pos.x <= -19.65 &&
+    pos.z >= -4.65 &&
+    pos.z <= -2.55 &&
+    pos.y >= 0.35 &&
+    pos.y <= 1.85
+  );
 }
 
 function inferLaunchFloorY(originY: number): number {
@@ -241,6 +253,12 @@ export class ThrownItemController {
       this.pos.z = resolved.z;
       this.pos.y = nextY;
 
+      if (this.itemId === 'key1' && isKitchenSinkThrowHit(this.pos)) {
+        const landedPos = { ...this.pos };
+        this.clear();
+        return { itemId: 'key1', pos: landedPos, hitKitchenSink: true };
+      }
+
       if (
         this.activeFloorY >= 3.2 &&
         nextY <= 4.14 &&
@@ -342,8 +360,14 @@ export class ThrownItemController {
         }
 
         const landedId = this.itemId;
+        const hitKitchenSink =
+          landedId === 'key1' && isKitchenSinkThrowHit(landedPos);
         this.clear();
-        return { itemId: landedId, pos: landedPos };
+        return {
+          itemId: landedId,
+          pos: landedPos,
+          ...(hitKitchenSink ? { hitKitchenSink: true } : {}),
+        };
       }
     }
 

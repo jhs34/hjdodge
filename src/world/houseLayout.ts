@@ -692,8 +692,7 @@ export function createFullHouseWorldSpec(): FullHouseWorldSpec {
 
     // 1F Room Gimmicks (Notice light_switch is moved deep onto East wall at (+6.82, f1+1.35, +7.2)!)
     { id: 'interact_kitchen_knife', kind: 'kitchen_knife', label: '식칼 확인', worldPos: { x: -15.3, y: f1 + 0.95, z: -6.2 }, radius: 1.45, active: true },
-    { id: 'interact_kitchen_sink', kind: 'kitchen_sink', label: '주방 씽크대 확인', worldPos: { x: -20.2, y: f1 + 1.0, z: -3.6 }, radius: 1.75, active: true },
-    { id: 'interact_electric_blanket', kind: 'electric_blanket', label: '전기장판 온도 조절', worldPos: { x: -6.5, y: f1 + 0.9, z: 8.6 }, radius: 1.75, active: true },
+    { id: 'interact_electric_blanket', kind: 'electric_blanket', label: '전기장판 온도 조절', worldPos: { x: -7.8, y: f1 + 0.65, z: 8.6 }, bounds: { minX: -9.2, maxX: -6.4, minZ: 7.2, maxZ: 10.0 }, radius: 1.35, active: true },
     { id: 'interact_empty_switch', kind: 'light_switch', label: '전등 스위치 켜기', worldPos: { x: 6.82, y: f1 + 1.35, z: 7.2 }, radius: 1.55, active: true },
     { id: 'interact_crt_tv', kind: 'crt_tv', label: '오래된 TV 전원', worldPos: { x: -2.0, y: f1 + 1.1, z: -9.3 }, radius: 1.75, active: true },
 

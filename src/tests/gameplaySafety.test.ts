@@ -175,7 +175,7 @@ describe('gameplaySafety upgrades', () => {
 
     // 1) Throw diagonally up toward the 1F kitchen sink & ceiling
     thrown.launch(
-      'key1',
+      'car_key',
       { x: -19.2, y: FLOOR_1F_Y + 1.62, z: -3.6 },
       { x: -0.45, y: 0.89, z: 0 },
       1.0,
@@ -232,5 +232,21 @@ describe('gameplaySafety upgrades', () => {
     expect(b1Landed).not.toBeNull();
     expect(b1Landed!.pos.y).toBeCloseTo(FLOOR_B1_Y, 1);
     thrown.clear();
+  });
+
+  it('exposes 4-sided bounds on electric blanket and keeps kitchen sink hidden from interact prompts', () => {
+    const world = createFullHouseWorldSpec();
+    const blanket = world.interactables.find(
+      (t) => t.id === 'interact_electric_blanket',
+    );
+    expect(blanket).toBeDefined();
+    expect(blanket!.bounds).toBeDefined();
+    expect(blanket!.bounds!.minX).toBeLessThan(blanket!.bounds!.maxX);
+    expect(blanket!.bounds!.minZ).toBeLessThan(blanket!.bounds!.maxZ);
+
+    const sink = world.interactables.find(
+      (t) => t.id === 'interact_kitchen_sink',
+    );
+    expect(sink).toBeUndefined();
   });
 });

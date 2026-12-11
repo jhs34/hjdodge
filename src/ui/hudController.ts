@@ -5,6 +5,7 @@ import {
   type GameSettings,
 } from '../game/settingsStore';
 import type { HudSnapshot } from '../types/game';
+import { getInteractIconSpec } from './interactIcons';
 
 export interface HudCallbacks {
   onFlashlightClick?: () => void;
@@ -49,33 +50,6 @@ function isIosNonStandalone(): boolean {
     (navigator as unknown as { standalone?: boolean }).standalone === true;
   return !standalone;
 }
-
-const INTERACT_SVG_ICONS: Record<string, string> = {
-  door_open:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4a1 1 0 0 1 1-1h8l4 3v15"/><path d="M14 3v18"/><circle cx="11.5" cy="12" r="1"/></svg>',
-  door_close:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="1"/></svg>',
-  hide:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>',
-  exit:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
-  pickup:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><polyline points="8 10 12 14 16 10"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>',
-  light_on:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M15 14c.6-1 2-2.2 2-5a5 5 0 1 0-10 0c0 2.8 1.4 4 2 5h6Z"/></svg>',
-  light_off:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M15 14c.6-1 2-2.2 2-5a5 5 0 0 0-8.6-3.4"/><line x1="3" y1="3" x2="21" y2="21"/></svg>',
-  keypad:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h2M12 7h4M8 11h2M12 11h4M8 15h8"/></svg>',
-  thermostat:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2 2 0 0 0-4 0v11.26a4 4 0 1 0 4 0Z"/><circle cx="12" cy="17" r="1.5"/></svg>',
-  car:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2.5-5h13L21 12v5h-2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><line x1="9" y1="17" x2="15" y2="17"/></svg>',
-  break:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"/><path d="M9 3h6l1 6a4 4 0 0 1-8 0L9 3Z"/><path d="m13 6-2 4 3 2"/></svg>',
-  default:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/></svg>',
-};
 
 export class HudController {
   public readonly canvasHost: HTMLElement;
@@ -143,7 +117,6 @@ export class HudController {
   private readonly actionRowBase: HTMLElement;
   private readonly btnSprint: HTMLButtonElement;
   private readonly btnInteract: HTMLButtonElement;
-  private readonly interactLabel: HTMLElement;
   private readonly btnUseItem: HTMLButtonElement;
   private readonly btnDrop: HTMLButtonElement;
   private readonly btnTrap: HTMLButtonElement;
@@ -261,7 +234,6 @@ export class HudController {
     this.actionRowBase = getEl('action-row-base');
     this.btnSprint = getEl('btn-sprint');
     this.btnInteract = getEl('btn-interact');
-    this.interactLabel = getEl('interact-label');
     this.btnUseItem = getEl('btn-use-item');
     this.btnDrop = getEl('btn-drop');
     this.btnTrap = getEl('btn-trap');
@@ -1514,7 +1486,9 @@ export class HudController {
       this.btnHideExit.hidden = false;
       if (!this.lastHudExitIconVisible) {
         this.lastHudExitIconVisible = true;
-        this.hideExitIcon.innerHTML = INTERACT_SVG_ICONS.exit;
+        const exitSpec = getInteractIconSpec('hide_exit');
+        this.hideExitIcon.innerHTML = exitSpec.svg;
+        this.btnHideExit.dataset.tone = exitSpec.tone;
       }
     } else {
       this.btnHideExit.hidden = true;
@@ -1523,12 +1497,13 @@ export class HudController {
         const iconKey = snapshot.interactIcon ?? 'default';
         if (snapshot.interactLabel !== this.lastHudInteractText) {
           this.lastHudInteractText = snapshot.interactLabel;
-          this.interactLabel.textContent = snapshot.interactLabel;
+          this.btnInteract.setAttribute('aria-label', snapshot.interactLabel);
         }
         if (iconKey !== this.lastHudInteractIcon) {
           this.lastHudInteractIcon = iconKey;
-          this.interactIcon.innerHTML =
-            INTERACT_SVG_ICONS[iconKey] ?? INTERACT_SVG_ICONS.default;
+          const spec = getInteractIconSpec(iconKey);
+          this.interactIcon.innerHTML = spec.svg;
+          this.btnInteract.dataset.tone = spec.tone;
         }
       } else {
         this.btnInteract.hidden = true;

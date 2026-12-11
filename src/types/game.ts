@@ -194,6 +194,48 @@ export interface CustomAssetManifest {
   video?: Record<string, string>;
 }
 
+export type InteractIconId =
+  | 'door_open'
+  | 'door_close'
+  | 'hide_under'
+  | 'hide_locker'
+  | 'hide_tub'
+  | 'hide_exit'
+  | 'battery_100'
+  | 'pickup_key1'
+  | 'pickup_key2'
+  | 'pickup_car_key'
+  | 'pickup_needle'
+  | 'recover_needle'
+  | 'pickup_water'
+  | 'note_read'
+  | 'drawer_open'
+  | 'keypad'
+  | 'vase_break'
+  | 'knife'
+  | 'sink_drop_key'
+  | 'sink_check'
+  | 'thermostat'
+  | 'thermostat_broken'
+  | 'light_on'
+  | 'light_off'
+  | 'tv_on'
+  | 'tv_off'
+  | 'push_bear'
+  | 'lockbox_need_0'
+  | 'lockbox_need_1'
+  | 'lockbox_insert_1'
+  | 'lockbox_insert_2'
+  | 'lockbox_done'
+  | 'car_insert_key'
+  | 'car_need_key'
+  | 'car_need_water'
+  | 'car_start'
+  | 'trunk_load_water'
+  | 'trunk_need_water'
+  | 'trunk_loaded'
+  | 'default';
+
 export interface HudSnapshot {
   day: number;
   hp: number;
@@ -221,7 +263,7 @@ export interface HudSnapshot {
   inBloodyBathroom: boolean;
   hidingMode: HidingType | 'none';
   interactLabel: string | null;
-  interactIcon?: string | null;
+  interactIcon?: InteractIconId | null;
   spottedWhileHiding?: boolean;
   itemAccentHex?: string | null;
   elapsedSec?: number;

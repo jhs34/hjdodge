@@ -36,10 +36,12 @@ import {
   ITEM_LABELS,
   type GamePhase,
   type InteractableTarget,
+  type InteractIconId,
   type Vec3,
   type WallBox,
 } from '../types/game';
 import { HudController } from '../ui/hudController';
+import { resolveInteractIconId } from '../ui/interactIcons';
 import { KeypadDialogController } from '../ui/keypadDialog';
 import { ThermostatDialogController } from '../ui/thermostatDialog';
 import { InputController } from '../ui/touchControls';
@@ -1835,7 +1837,8 @@ export class GameEngine {
       const horizDist = Math.hypot(dx, dz);
       const dist = Math.hypot(dx, dy, dz);
       const effectiveDist =
-        (item.bounds || item.kind === 'pickup') && Math.abs(dy) < 1.85
+        (item.bounds || item.kind === 'pickup' || item.kind === 'battery') &&
+        Math.abs(dy) < 1.85
           ? horizDist
           : dist;
       if (effectiveDist > maxRange || dist < 0.12) continue;
@@ -1851,7 +1854,7 @@ export class GameEngine {
           dot >= 0.36 ||
           (horizDist <= 1.2 && horizDot >= 0.55 && lookDir.y <= 0.35);
         if (!passesBoundsAim) continue;
-      } else if (item.kind === 'pickup') {
+      } else if (item.kind === 'pickup' || item.kind === 'battery') {
         const pickupMinDot = effectiveDist < 1.45 ? 0.45 : 0.64;
         const isNeedle = item.itemId === 'needle';
         const passesPickupAim =
@@ -1894,7 +1897,7 @@ export class GameEngine {
             y: Math.max(targetY + 0.35, Math.min(camPos.y, targetY + 0.55)),
             z: targetZ,
           }
-        : item.kind === 'pickup'
+        : item.kind === 'pickup' || item.kind === 'battery'
           ? { x: targetX, y: targetY + 0.14, z: targetZ }
           : item.worldPos;
 
@@ -1973,30 +1976,32 @@ export class GameEngine {
     return best;
   }
 
-  private resolveInteractIcon(target: InteractableTarget | null): string | null {
+  private resolveInteractIcon(
+    target: InteractableTarget | null,
+  ): InteractIconId | null {
     if (!target) return null;
-    if (target.kind === 'door') {
-      return target.label.includes('닫기') ? 'door_close' : 'door_open';
-    }
-    if (target.kind === 'hide') return 'hide';
-    if (
-      target.kind === 'pickup' ||
-      target.kind === 'recover_needle' ||
-      target.kind === 'battery'
-    ) {
-      return 'pickup';
-    }
-    if (target.kind === 'room_light_switch') {
-      return target.label.includes('끄기') ? 'light_off' : 'light_on';
-    }
-    if (target.kind === 'light_switch') return 'light_on';
-    if (target.kind === 'prison_keypad') return 'keypad';
-    if (target.kind === 'electric_blanket') return 'thermostat';
-    if (target.kind === 'car_ignition' || target.kind === 'car_trunk') {
-      return 'car';
-    }
-    if (target.kind === 'vase') return 'break';
-    return 'default';
+    const hidingSpot = target.hidingSpotId
+      ? this.world.hidingSpots.find((s) => s.id === target.hidingSpotId)
+      : undefined;
+    const doorVisual = target.doorId
+      ? this.builtScene.doorVisuals.get(target.doorId)
+      : undefined;
+    const roomLightRig = target.lightSwitchId
+      ? this.builtScene.roomLights.get(target.lightSwitchId)
+      : undefined;
+
+    return resolveInteractIconId(target, {
+      heldItem: this.state.heldItem,
+      hidingSpotType: hidingSpot?.type ?? null,
+      doorIsOpen: doorVisual?.def.isOpen,
+      roomLightIsOn: roomLightRig?.isOn,
+      tvActive: this.state.tvActive,
+      electricBlanketUsed: this.state.electricBlanketUsed,
+      lockboxKey1: this.state.lockboxKey1,
+      lockboxKey2: this.state.lockboxKey2,
+      carKeyInserted: this.state.carKeyInserted,
+      waterLoaded: this.state.waterLoaded,
+    });
   }
 
   private syncCameraToPlayer(): void {
@@ -3583,6 +3588,30 @@ export class GameEngine {
       this.player.hasExitedStartRoom = true;
       this.granny.resetForNewDay(true);
       this.syncWorldItemsVisuals();
+      this.syncCameraToPlayer();
+      this.syncDynamicShadows(true);
+      this.activeTarget = this.findTargetedInteractable();
+      return;
+    }
+
+    if (devScene === 'battery_icon') {
+      this.phase = 'PLAYING';
+      this.hud.hudRoot.hidden = false;
+      this.input.setEnabled(true);
+      this.sound.setMenuMusicActive(false);
+      this.builtScene.resetAllRoomLightsOff();
+      this.builtScene.setRoomLightState('living_room', true);
+      this.state.flashlightOn = false;
+      this.flashlight.intensity = 0;
+      this.nearLight.intensity = NEAR_LIGHT_BASE_INTENSITY;
+      this.nearLight.distance = NEAR_LIGHT_BASE_DISTANCE;
+      this.player.resetPosition({ x: -0.75, y: FLOOR_1F_Y, z: -8.65 });
+      this.player.yaw = 0;
+      this.player.pitch = -0.68;
+      this.player.hasExitedStartRoom = true;
+      this.granny.resetForNewDay(true);
+      this.syncWorldItemsVisuals();
+      this.syncBatteriesVisuals();
       this.syncCameraToPlayer();
       this.syncDynamicShadows(true);
       this.activeTarget = this.findTargetedInteractable();

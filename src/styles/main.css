@@ -1065,8 +1065,8 @@ button:active {
 
 #interact-anchor {
   position: fixed;
-  left: 58%;
-  top: 58%;
+  left: 56.5%;
+  top: 55.5%;
   transform: translate(-50%, -50%);
   z-index: 22;
   pointer-events: none;
@@ -1075,28 +1075,94 @@ button:active {
   justify-content: center;
 }
 
-.interact-btn {
-  min-width: auto !important;
-  height: clamp(40px, 3.6vw, 48px);
-  padding: 0 clamp(12px, 1.3vw, 18px);
-  border-radius: 999px;
-  gap: 7px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+.interact-icon-btn {
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 4px;
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  color: #fff6e6;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, color 0.12s ease;
+}
+
+.interact-icon-btn[hidden] {
+  display: none;
+}
+
+.interact-icon-btn:active {
+  transform: scale(0.88);
+}
+
+.interact-icon-btn:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 4px;
+  border-radius: 50%;
+}
+
+.interact-icon-btn[data-tone="neutral"] {
+  color: #fff5e4;
+}
+
+.interact-icon-btn[data-tone="battery"] {
+  color: #7ff7a6;
+}
+
+.interact-icon-btn[data-tone="gold"] {
+  color: #ffd978;
+}
+
+.interact-icon-btn[data-tone="cyan"] {
+  color: #7eeaff;
+}
+
+.interact-icon-btn[data-tone="water"] {
+  color: #7fd4ff;
+}
+
+.interact-icon-btn[data-tone="warm"] {
+  color: #ff9b6a;
+}
+
+.interact-icon-btn[data-tone="ready"] {
+  color: #7bf2a0;
+}
+
+.interact-icon-btn[data-tone="muted"] {
+  color: #d5dce6;
+}
+
+.interact-icon-btn[data-tone="exit"],
+.interact-icon-btn.is-exit {
+  color: #ffe1a8;
 }
 
 .interact-icon-slot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: clamp(18px, 1.55vw, 22px);
-  height: clamp(18px, 1.55vw, 22px);
+  width: clamp(46px, 4.4vw, 60px);
+  height: clamp(46px, 4.4vw, 60px);
   flex-shrink: 0;
+  pointer-events: none;
 }
 
 .interact-icon-slot svg {
   width: 100%;
   height: 100%;
   display: block;
+  overflow: visible;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.96)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85));
 }
 
 .action-btn {
@@ -1186,6 +1252,12 @@ button:active {
     content: '';
     position: absolute;
     inset: -7px;
+  }
+
+  .interact-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 }
 
@@ -1803,13 +1875,13 @@ dialog.is-error .keypad-panel {
   }
 
   #interact-anchor {
-    left: 60%;
-    top: 55%;
+    left: 59%;
+    top: 54%;
   }
 
-  .interact-btn {
-    padding: 0 10px;
-    height: 38px;
+  .interact-icon-slot {
+    width: 44px;
+    height: 44px;
   }
 
   .action-btn.is-primary {

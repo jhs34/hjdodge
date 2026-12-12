@@ -6,6 +6,11 @@ import {
 } from '../game/settingsStore';
 import type { HudSnapshot } from '../types/game';
 import { getInteractIconSpec } from './interactIcons';
+import {
+  canShowHideExitButton,
+  canShowInteractButton,
+  shouldSuppressSyntheticClick,
+} from './interactGuard';
 
 export interface HudCallbacks {
   onFlashlightClick?: () => void;
@@ -176,6 +181,10 @@ export class HudController {
   private repromoteCloseSkipCount = 0;
   private noteClosing = false;
   private activeActionPointerId: number | null = null;
+  private lastInstantPointerAt = -Infinity;
+  private interactPointerHeld = false;
+  private interactPointerId: number | null = null;
+  private interactPointerSafetyTimer: number | null = null;
   private readonly activePointers = new Set<number>();
   private pauseOpenedAt = 0;
   private noteOpenedAt = 0;
@@ -395,9 +404,19 @@ export class HudController {
     const fallbackTimer = window.setTimeout(finish, 220);
   }
 
+  private clearInteractPointerHold(): void {
+    this.interactPointerHeld = false;
+    this.interactPointerId = null;
+    if (this.interactPointerSafetyTimer !== null) {
+      window.clearTimeout(this.interactPointerSafetyTimer);
+      this.interactPointerSafetyTimer = null;
+    }
+  }
+
   private bindInstantActionButton(
     btn: HTMLButtonElement,
     handler: () => void,
+    trackInteractHold = false,
   ): void {
     let pointerHandled = false;
     let lastPointerUpAt = -Infinity;
@@ -407,27 +426,49 @@ export class HudController {
       e.preventDefault();
       e.stopPropagation();
       pointerHandled = true;
+      const downNow = performance.now();
+      this.lastInstantPointerAt = downNow;
       this.activeActionPointerId = e.pointerId;
+      if (trackInteractHold) {
+        if (this.interactPointerSafetyTimer !== null) {
+          window.clearTimeout(this.interactPointerSafetyTimer);
+        }
+        this.interactPointerHeld = true;
+        this.interactPointerId = e.pointerId;
+        this.interactPointerSafetyTimer = window.setTimeout(() => {
+          this.clearInteractPointerHold();
+        }, 1500);
+      }
+
+      const releasePid = e.pointerId;
+      const clearPid = (ev: PointerEvent) => {
+        if (ev.pointerId !== releasePid) return;
+        window.removeEventListener('pointerup', clearPid, true);
+        window.removeEventListener('pointercancel', clearPid, true);
+        const releaseNow = performance.now();
+        lastPointerUpAt = releaseNow;
+        this.lastInstantPointerAt = releaseNow;
+        if (this.activeActionPointerId === releasePid) {
+          this.activeActionPointerId = null;
+        }
+        if (trackInteractHold && this.interactPointerId === releasePid) {
+          this.clearInteractPointerHold();
+        }
+      };
+      window.addEventListener('pointerup', clearPid, true);
+      window.addEventListener('pointercancel', clearPid, true);
+
       try {
         handler();
-      } finally {
-        if (this.activeActionPointerId === e.pointerId) {
-          const releasePid = e.pointerId;
-          const clearPid = (ev: PointerEvent) => {
-            if (ev.pointerId !== releasePid) return;
-            window.removeEventListener('pointerup', clearPid, true);
-            window.removeEventListener('pointercancel', clearPid, true);
-            if (this.activeActionPointerId === releasePid) {
-              this.activeActionPointerId = null;
-            }
-          };
-          window.addEventListener('pointerup', clearPid, true);
-          window.addEventListener('pointercancel', clearPid, true);
-        }
+      } catch (err) {
+        clearPid(e);
+        throw err;
       }
     });
     btn.addEventListener('pointerup', () => {
-      lastPointerUpAt = performance.now();
+      const upNow = performance.now();
+      lastPointerUpAt = upNow;
+      this.lastInstantPointerAt = upNow;
     });
     btn.addEventListener('pointercancel', () => {
       pointerHandled = false;
@@ -437,8 +478,14 @@ export class HudController {
       const wasPointer = pointerHandled;
       pointerHandled = false;
       if (
-        e.detail !== 0 &&
-        (wasPointer || performance.now() - lastPointerUpAt < 1000)
+        shouldSuppressSyntheticClick({
+          detail: e.detail,
+          wasButtonPointer: wasPointer,
+          nowMs: performance.now(),
+          lastButtonPointerUpMs: lastPointerUpAt,
+          lastAnyActionPointerMs: this.lastInstantPointerAt,
+          anyActionPointerDown: this.activeActionPointerId !== null,
+        })
       ) {
         e.stopPropagation();
         return;
@@ -527,12 +574,20 @@ export class HudController {
       this.callbacks.onReturnToTitle?.();
     });
 
-    this.bindInstantActionButton(this.btnInteract, () => {
-      this.callbacks.onInteractClick();
-    });
-    this.bindInstantActionButton(this.btnHideExit, () => {
-      this.callbacks.onInteractClick();
-    });
+    this.bindInstantActionButton(
+      this.btnInteract,
+      () => {
+        this.callbacks.onInteractClick();
+      },
+      true,
+    );
+    this.bindInstantActionButton(
+      this.btnHideExit,
+      () => {
+        this.callbacks.onInteractClick();
+      },
+      true,
+    );
     this.bindInstantActionButton(this.btnSprint, () => {
       this.callbacks.onSprintToggleClick();
     });
@@ -907,6 +962,7 @@ export class HudController {
   }
 
   public openPauseMenu(fromTitle = false): void {
+    this.clearInteractPointerHold();
     this.pauseOpenedFromTitle = fromTitle;
     this.pauseIngameActions.hidden = fromTitle;
     this.btnResume.innerHTML = fromTitle ? '닫기' : '이어하기 <kbd>P</kbd>';
@@ -1016,6 +1072,7 @@ export class HudController {
   }
 
   public showTitle(progress?: EndingsProgress): void {
+    this.clearInteractPointerHold();
     if (progress) {
       this.updateEndingsProgress(progress);
     }
@@ -1075,6 +1132,7 @@ export class HudController {
     cause: string,
     stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
   ): void {
+    this.clearInteractPointerHold();
     if (this.dayCurtainHideTimer !== null) {
       window.clearTimeout(this.dayCurtainHideTimer);
       this.dayCurtainHideTimer = null;
@@ -1119,6 +1177,7 @@ export class HudController {
     imageSrc: string,
     stats?: { elapsedSec?: number; day?: number; endings?: EndingsProgress },
   ): void {
+    this.clearInteractPointerHold();
     this.closePauseMenu(true);
     this.hideTeacherImpact();
     this.hudRoot.hidden = true;
@@ -1568,8 +1627,12 @@ export class HudController {
 
     if (isHiding) {
       this.btnInteract.hidden = true;
-      this.btnHideExit.hidden = false;
-      if (!this.lastHudExitIconVisible) {
+      const showExit = canShowHideExitButton(
+        snapshot.hideExitReady ?? true,
+        this.interactPointerHeld,
+      );
+      this.btnHideExit.hidden = !showExit;
+      if (showExit && !this.lastHudExitIconVisible) {
         this.lastHudExitIconVisible = true;
         const exitSpec = getInteractIconSpec('hide_exit');
         this.hideExitIcon.innerHTML = exitSpec.svg;
@@ -1577,7 +1640,12 @@ export class HudController {
       }
     } else {
       this.btnHideExit.hidden = true;
-      if (snapshot.interactLabel) {
+      const showInteract = canShowInteractButton(
+        Boolean(snapshot.interactLabel),
+        this.btnInteract.hidden,
+        this.interactPointerHeld,
+      );
+      if (showInteract && snapshot.interactLabel) {
         this.btnInteract.hidden = false;
         const iconKey = snapshot.interactIcon ?? 'default';
         if (snapshot.interactLabel !== this.lastHudInteractText) {

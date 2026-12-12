@@ -4,6 +4,11 @@ import { computeSpatialAudio } from '../audio/soundEngine';
 import { GrannyAI } from '../entities/grannyAI';
 import { ThrownItemController } from '../entities/thrownItem';
 import {
+  canShowHideExitButton,
+  canShowInteractButton,
+  shouldSuppressSyntheticClick,
+} from '../ui/interactGuard';
+import {
   FLOOR_1F_Y,
   FLOOR_2F_Y,
   FLOOR_B1_Y,
@@ -248,5 +253,67 @@ describe('gameplaySafety upgrades', () => {
       (t) => t.id === 'interact_kitchen_sink',
     );
     expect(sink).toBeUndefined();
+  });
+
+  it('suppresses cross-button ghost clicks after pointer tap and respects keyboard activation', () => {
+    // Trailing click landing on #btn-hide-exit right after tapping #btn-interact
+    expect(
+      shouldSuppressSyntheticClick({
+        detail: 1,
+        wasButtonPointer: false,
+        nowMs: 1080,
+        lastButtonPointerUpMs: -Infinity,
+        lastAnyActionPointerMs: 1000,
+        anyActionPointerDown: false,
+      }),
+    ).toBe(true);
+
+    // Some mobile WebKit/Chromium builds synthesize detail=0 clicks during/right after pointer swap
+    expect(
+      shouldSuppressSyntheticClick({
+        detail: 0,
+        wasButtonPointer: false,
+        nowMs: 1040,
+        lastButtonPointerUpMs: -Infinity,
+        lastAnyActionPointerMs: 1000,
+        anyActionPointerDown: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSuppressSyntheticClick({
+        detail: 0,
+        wasButtonPointer: false,
+        nowMs: 1320,
+        lastButtonPointerUpMs: -Infinity,
+        lastAnyActionPointerMs: 1000,
+        anyActionPointerDown: false,
+      }),
+    ).toBe(true);
+
+    // Genuine keyboard activation (Enter/Space) well outside pointer window
+    expect(
+      shouldSuppressSyntheticClick({
+        detail: 0,
+        wasButtonPointer: false,
+        nowMs: 2500,
+        lastButtonPointerUpMs: -Infinity,
+        lastAnyActionPointerMs: 1000,
+        anyActionPointerDown: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('defers swapped hide-exit and re-emerging interact buttons until pointer release and cooldown', () => {
+    expect(canShowHideExitButton(false, true)).toBe(false);
+    expect(canShowHideExitButton(true, true)).toBe(false);
+    expect(canShowHideExitButton(false, false)).toBe(false);
+    expect(canShowHideExitButton(true, false)).toBe(true);
+
+    // Newly re-emerging interact button stays hidden while exit finger is still down
+    expect(canShowInteractButton(true, true, true)).toBe(false);
+    expect(canShowInteractButton(true, true, false)).toBe(true);
+    // Already-visible interact button (e.g. door toggle) must not flicker while tapped
+    expect(canShowInteractButton(true, false, true)).toBe(true);
+    expect(canShowInteractButton(false, false, false)).toBe(false);
   });
 });

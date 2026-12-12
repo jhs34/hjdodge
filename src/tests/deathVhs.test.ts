@@ -9,22 +9,22 @@ import {
 } from '../game/deathSequenceTiming';
 
 describe('VHS death blackout video timeline and asset setup', () => {
-  it('keeps random death text hidden before 3.0s (frame 72 @ 24fps) and reveals on frame 72', () => {
+  it('keeps random death text hidden before 2s+22f (frame 70 @ 24fps) and reveals on frame 70', () => {
     expect(DEATH_VIDEO_FPS).toBe(24);
-    expect(DEATH_VIDEO_TEXT_SHOW_SEC).toBe(3);
+    expect(DEATH_VIDEO_TEXT_SHOW_SEC).toBeCloseTo(70 / 24, 6);
 
-    const beforeFrame72 = computeDeathVhsState(71 / 24);
-    expect(beforeFrame72.showText).toBe(false);
-    expect(beforeFrame72.enteringGlitch).toBe(false);
-    expect(beforeFrame72.burnProgress).toBe(0);
-    expect(beforeFrame72.shouldComplete).toBe(false);
+    const beforeFrame70 = computeDeathVhsState(69 / 24);
+    expect(beforeFrame70.showText).toBe(false);
+    expect(beforeFrame70.enteringGlitch).toBe(false);
+    expect(beforeFrame70.burnProgress).toBe(0);
+    expect(beforeFrame70.shouldComplete).toBe(false);
 
-    const atFrame72 = computeDeathVhsState(72 / 24);
-    expect(atFrame72.showText).toBe(true);
-    expect(atFrame72.enteringGlitch).toBe(true);
-    expect(atFrame72.trackingGlitch).toBe(false);
-    expect(atFrame72.burnProgress).toBe(0);
-    expect(atFrame72.shouldComplete).toBe(false);
+    const atFrame70 = computeDeathVhsState(70 / 24);
+    expect(atFrame70.showText).toBe(true);
+    expect(atFrame70.enteringGlitch).toBe(true);
+    expect(atFrame70.trackingGlitch).toBe(false);
+    expect(atFrame70.burnProgress).toBe(0);
+    expect(atFrame70.shouldComplete).toBe(false);
   });
 
   it('triggers settle, tracking glitch, burn-out dissolve, and exact 9s+13f completion', () => {

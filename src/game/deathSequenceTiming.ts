@@ -1,5 +1,5 @@
 export const DEATH_VIDEO_FPS = 24;
-export const DEATH_VIDEO_TEXT_SHOW_SEC = 72 / DEATH_VIDEO_FPS; // 3.0s @ 24fps
+export const DEATH_VIDEO_TEXT_SHOW_SEC = 70 / DEATH_VIDEO_FPS; // 2s+22f (2.9167s) @ 24fps — 2 frames earlier than 3.0s
 export const DEATH_VIDEO_TOTAL_SEC = 3 + 6 + 13 / DEATH_VIDEO_FPS; // 9.5416667s (229 frames @ 24fps)
 export const DEATH_VIDEO_ENTER_GLITCH_DURATION_SEC = 0.34;
 export const DEATH_VIDEO_TRACKING_GLITCH_START_SEC = 6.85;

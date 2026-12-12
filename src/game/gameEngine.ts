@@ -138,6 +138,7 @@ export class GameEngine {
   private webglLost = false;
   private runElapsedSec = 0;
   private teacherGraceTimer = 0;
+  private hideToggleCooldown = 0;
   private readonly trapMeshes: THREE.Object3D[] = [];
   private structuralWalls: readonly WallBox[] = [];
   private readonly tmpLookDir = new THREE.Vector3();
@@ -602,6 +603,7 @@ export class GameEngine {
     this.deathSeq = null;
     this.hud.hideDeathBlackout();
     this.teacherKnockback = null;
+    this.hideToggleCooldown = 0;
     this.throwHoldActive = false;
     this.throwHoldElapsed = 0;
     this.blanketOverheatFlashTimer = 0;
@@ -783,6 +785,7 @@ export class GameEngine {
     this.knifeGauntlet.reset();
     this.teacherPark.reset();
     this.teacherGraceTimer = 0;
+    this.hideToggleCooldown = 0;
     this.madeLoudNoiseInStorage = false;
     this.bambooShakeTimer = 0;
     this.blanketOverheatFlashTimer = 0;
@@ -888,6 +891,7 @@ export class GameEngine {
     this.throwHoldElapsed = 0;
     this.teacherKnockback = null;
     this.teacherGraceTimer = 0;
+    this.hideToggleCooldown = 0;
     this.deathSeq = null;
     this.hud.showJumpscare(false);
     this.hud.hideDeathBlackout();
@@ -1335,10 +1339,12 @@ export class GameEngine {
     this.sound.unlock();
 
     if (this.phase === 'HIDING') {
+      if (this.hideToggleCooldown > 0) return;
       const prevHideType = this.player.hidingSpot?.type;
       this.player.exitHiding();
       this.granny.notifyPlayerExitedHide();
       this.phase = 'PLAYING';
+      this.hideToggleCooldown = 0.4;
       this.sound.playHide(
         false,
         prevHideType === 'locker'
@@ -1401,6 +1407,7 @@ export class GameEngine {
     }
 
     if (target.kind === 'hide' && target.hidingSpotId) {
+      if (this.hideToggleCooldown > 0) return;
       if (
         target.hidingSpotId === 'bath_tub_0' ||
         target.hidingSpotId === 'bath_tub_1'
@@ -1439,6 +1446,7 @@ export class GameEngine {
       this.throwHoldActive = false;
       this.throwHoldElapsed = 0;
       this.phase = 'HIDING';
+      this.hideToggleCooldown = 0.5;
       this.sound.playHide(
         true,
         spot.type === 'locker'
@@ -2368,6 +2376,9 @@ export class GameEngine {
       if (this.teacherGraceTimer > 0) {
         this.teacherGraceTimer = Math.max(0, this.teacherGraceTimer - dt);
       }
+      if (this.hideToggleCooldown > 0) {
+        this.hideToggleCooldown = Math.max(0, this.hideToggleCooldown - dt);
+      }
       const prevNeedleCooldown = this.state.needleCooldownSec;
       this.state.tickTimers(dt);
       if (
@@ -2903,6 +2914,11 @@ export class GameEngine {
         water_jug: '#5ea4e6',
       };
 
+      const suppressHidePrompt =
+        this.phase === 'PLAYING' &&
+        this.activeTarget?.kind === 'hide' &&
+        this.hideToggleCooldown > 0;
+
       this.hud.update({
         flashlightOn: this.state.flashlightOn,
         flashlightBattery: this.state.flashlightBattery,
@@ -2950,13 +2966,16 @@ export class GameEngine {
           this.state.needleCooldownSec <= 0,
         inBloodyBathroom: currentRoom === 'bathroom_2f',
         hidingMode: this.player.hidingSpot?.type ?? 'none',
+        hideExitReady: this.phase === 'HIDING' && this.hideToggleCooldown <= 0,
         spottedWhileHiding: this.granny.sawPlayerHide,
-        interactLabel: this.hud.isModalOpen()
-          ? null
-          : (this.activeTarget?.label ?? null),
-        interactIcon: this.hud.isModalOpen()
-          ? null
-          : this.resolveInteractIcon(this.activeTarget),
+        interactLabel:
+          this.hud.isModalOpen() || suppressHidePrompt
+            ? null
+            : (this.activeTarget?.label ?? null),
+        interactIcon:
+          this.hud.isModalOpen() || suppressHidePrompt
+            ? null
+            : this.resolveInteractIcon(this.activeTarget),
         elapsedSec: this.runElapsedSec,
       });
     } else if (this.phase === 'TITLE') {

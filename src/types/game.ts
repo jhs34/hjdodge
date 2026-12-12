@@ -262,6 +262,7 @@ export interface HudSnapshot {
   canFireNeedle: boolean;
   inBloodyBathroom: boolean;
   hidingMode: HidingType | 'none';
+  hideExitReady?: boolean;
   interactLabel: string | null;
   interactIcon?: InteractIconId | null;
   spottedWhileHiding?: boolean;

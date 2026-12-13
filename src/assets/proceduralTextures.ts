@@ -1727,3 +1727,81 @@ export function createHouseTextures(maxAnisotropy = 1): HouseTextureSet {
   }
   return set;
 }
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Generates an RGBA procedural flashlight lens cookie texture buffer.
+ * Guarantees pure black `(0, 0, 0, 255)` for `r >= 0.95` to prevent square
+ * frustum edge artifacts on Three.js SpotLight projections.
+ */
+export function buildFlashlightCookieData(size = 256): Uint8Array {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = ((y + 0.5) / size) * 2 - 1;
+    for (let x = 0; x < size; x += 1) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const idx = (y * size + x) * 4;
+      const r = Math.hypot(nx, ny);
+
+      if (r >= 0.95) {
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 255;
+        continue;
+      }
+
+      // Outer frustum fade strictly reaches 0 by r = 0.95
+      const outerMask = 1 - smoothstep01(0.68, 0.95, r);
+      // Focused central hotspot + secondary spill apron
+      const hotspot = 1 - smoothstep01(0.06, 0.38, r);
+      const spill = 1 - smoothstep01(0.24, 0.86, r);
+      // Subtle fresnel / reflector lens rings + organic dusty smudge
+      const angle = Math.atan2(ny, nx);
+      const ringA = Math.exp(-((r - 0.39) * (r - 0.39)) / 0.0022) * 0.09;
+      const ringB = Math.exp(-((r - 0.63) * (r - 0.63)) / 0.0045) * 0.06;
+      const lensSmudge =
+        0.95 +
+        0.05 *
+          (Math.sin(angle * 3 + r * 5.5) * 0.55 +
+            Math.cos(nx * 9.0 - ny * 7.5) * 0.45);
+
+      const intensity = Math.max(
+        0,
+        Math.min(
+          1,
+          (hotspot * 0.78 + spill * 0.42 + ringA + ringB) * outerMask * lensSmudge,
+        ),
+      );
+
+      // Subtle optical chromatic warmth in center vs amber-neutral outer corona
+      const rimShift = smoothstep01(0.25, 0.85, r);
+      const red = Math.round(intensity * 255);
+      const green = Math.round(intensity * (250 - rimShift * 14));
+      const blue = Math.round(intensity * (238 - rimShift * 30));
+
+      data[idx] = Math.max(0, Math.min(255, red));
+      data[idx + 1] = Math.max(0, Math.min(255, green));
+      data[idx + 2] = Math.max(0, Math.min(255, blue));
+      data[idx + 3] = 255;
+    }
+  }
+  return data;
+}
+
+export function createFlashlightCookieTexture(size = 256): THREE.DataTexture {
+  const data = buildFlashlightCookieData(size);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}

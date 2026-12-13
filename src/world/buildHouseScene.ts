@@ -2260,10 +2260,10 @@ export function buildFullHouseScene(
   );
   roomShadowSpot.visible = true;
   roomShadowSpot.castShadow = true;
-  roomShadowSpot.shadow.bias = -0.0008;
-  roomShadowSpot.shadow.normalBias = 0.035;
-  roomShadowSpot.shadow.radius = 4.0;
-  roomShadowSpot.shadow.camera.near = 0.35;
+  roomShadowSpot.shadow.bias = -0.0005;
+  roomShadowSpot.shadow.normalBias = 0.028;
+  roomShadowSpot.shadow.radius = 2.8;
+  roomShadowSpot.shadow.camera.near = 0.28;
   roomShadowSpot.shadow.camera.far = 16;
   roomShadowSpot.shadow.mapSize.set(512, 512);
   roomShadowSpot.target.position.set(0, 0, 0);
@@ -2434,7 +2434,7 @@ export function buildFullHouseScene(
     playerPos: Vec3,
     playerRoom: RoomId | null,
     maxRoomShadowLights: number,
-    _mapSize: number,
+    mapSize: number,
     blurRadius: number,
     elapsedSec?: number,
   ): void => {
@@ -2443,6 +2443,15 @@ export function buildFullHouseScene(
       roomShadowSpot.intensity = 0;
       syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
       return;
+    }
+
+    const clampedMapSize = Math.max(256, Math.min(1024, Math.round(mapSize)));
+    if (roomShadowSpot.shadow.mapSize.x !== clampedMapSize) {
+      roomShadowSpot.shadow.mapSize.set(clampedMapSize, clampedMapSize);
+      if (roomShadowSpot.shadow.map) {
+        roomShadowSpot.shadow.map.dispose();
+        roomShadowSpot.shadow.map = null;
+      }
     }
 
     if (

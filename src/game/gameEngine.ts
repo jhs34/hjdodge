@@ -6,6 +6,7 @@ import {
 import {
   createEnding1FallbackDataUrl,
   createEnding2FallbackDataUrl,
+  createFlashlightCookieTexture,
   createGrannyJumpscareDataUrl,
 } from '../assets/proceduralTextures';
 import {
@@ -68,6 +69,10 @@ import {
 } from './deathSequenceTiming';
 import { GameState, MAX_PLAYER_HP } from './gameState';
 import {
+  AtmosphereFogController,
+  FlashlightSwayRig,
+} from '../graphics/atmosphereAndFlashlight';
+import {
   createDarkHorrorEnvironment,
   type HorrorEnvironmentHandle,
 } from '../graphics/horrorEnvironment';
@@ -105,11 +110,11 @@ function pickRandomGrannyDeathMessage(): string {
   return GRANNY_CAUGHT_DEATH_MESSAGES[idx] ?? GRANNY_CAUGHT_DEATH_MESSAGES[0];
 }
 
-const FLASHLIGHT_ON_INTENSITY = 11.2;
+const FLASHLIGHT_ON_INTENSITY = 14.5;
 const NEAR_LIGHT_BASE_INTENSITY = 0.3;
 const NEAR_LIGHT_BASE_DISTANCE = 4.4;
-const NEAR_LIGHT_FLASH_INTENSITY = 1.15;
-const NEAR_LIGHT_FLASH_DISTANCE = 7.5;
+const NEAR_LIGHT_FLASH_INTENSITY = 0.85;
+const NEAR_LIGHT_FLASH_DISTANCE = 6.5;
 
 export class GameEngine {
   private readonly renderer: THREE.WebGLRenderer;
@@ -117,6 +122,9 @@ export class GameEngine {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly flashlight: THREE.SpotLight;
   private readonly flashTarget: THREE.Object3D;
+  private readonly flashlightCookie: THREE.DataTexture;
+  private readonly flashlightRig = new FlashlightSwayRig();
+  private readonly atmosphere = new AtmosphereFogController();
   private readonly nearLight: THREE.PointLight;
   private readonly horrorEnv: HorrorEnvironmentHandle | null;
 
@@ -221,6 +229,13 @@ export class GameEngine {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x050407);
     this.scene.fog = new THREE.FogExp2(0x050407, 0.044);
+    this.atmosphere.update(
+      this.scene,
+      0,
+      this.player.pos.y,
+      this.phase,
+      true,
+    );
 
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -232,27 +247,35 @@ export class GameEngine {
     );
     this.camera.rotation.order = 'YXZ';
 
+    this.flashlightCookie = createFlashlightCookieTexture(256);
     this.flashlight = new THREE.SpotLight(
-      0xfff0d4,
+      0xfff0d6,
       0,
-      32,
-      Math.PI / 2.95,
-      0.52,
+      30,
+      Math.PI / 3.8,
+      0.35,
       0.85,
     );
+    this.flashlight.map = this.flashlightCookie;
     this.flashlight.castShadow = true;
-    this.flashlight.shadow.mapSize.set(512, 512);
-    this.flashlight.shadow.radius = 4.2;
-    this.flashlight.shadow.bias = -0.0005;
-    this.flashlight.shadow.normalBias = 0.025;
-    this.flashlight.shadow.camera.near = 0.18;
-    this.flashlight.shadow.camera.far = 32;
-    this.flashlight.shadow.camera.fov = 72;
+    this.flashlight.shadow.mapSize.set(1024, 1024);
+    this.flashlight.shadow.radius = 2.6;
+    this.flashlight.shadow.bias = -0.00035;
+    this.flashlight.shadow.normalBias = 0.022;
+    this.flashlight.shadow.camera.near = 0.16;
+    this.flashlight.shadow.camera.far = 30;
     this.flashTarget = new THREE.Object3D();
     this.flashTarget.position.set(0, 0, -4);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashTarget);
     this.flashlight.target = this.flashTarget;
+    this.flashlightRig.reset(
+      this.player.yaw,
+      this.player.pitch,
+      false,
+      this.flashlight.position,
+      this.flashTarget.position,
+    );
 
     this.nearLight = new THREE.PointLight(
       0xd9c7a8,
@@ -489,9 +512,9 @@ export class GameEngine {
     const targetSize = this.isSoftwareRenderer
       ? 256
       : quality === 'high'
-        ? 1024
-        : 512;
-    this.flashlight.shadow.radius = quality === 'high' ? 5.0 : 4.2;
+        ? 2048
+        : 1024;
+    this.flashlight.shadow.radius = quality === 'high' ? 3.2 : 2.6;
     if (this.flashlight.shadow.mapSize.x !== targetSize) {
       this.flashlight.shadow.mapSize.set(targetSize, targetSize);
       if (this.flashlight.shadow.map) {
@@ -518,8 +541,8 @@ export class GameEngine {
       return;
     }
     const maxRoomLights = 1;
-    const mapSize = this.isSoftwareRenderer ? 256 : q === 'high' ? 512 : 384;
-    const blurRadius = q === 'high' ? 5.2 : 4.2;
+    const mapSize = this.isSoftwareRenderer ? 256 : q === 'high' ? 1024 : 512;
+    const blurRadius = q === 'high' ? 3.4 : 2.8;
     this.builtScene.updateDynamicLightShadows(
       this.player.pos,
       playerRoom,
@@ -978,6 +1001,20 @@ export class GameEngine {
     this.player.resetPosition(PLAYER_START_SPAWN);
     this.lastSafePos = { ...PLAYER_START_SPAWN };
     this.syncCameraToPlayer();
+    this.flashlightRig.reset(
+      this.player.yaw,
+      this.player.pitch,
+      false,
+      this.flashlight.position,
+      this.flashTarget.position,
+    );
+    this.atmosphere.update(
+      this.scene,
+      0,
+      this.player.pos.y,
+      this.phase,
+      true,
+    );
 
     this.hud.showDayIntro(this.state.day, subtitle);
     if (this.dayIntroTimer !== null) {
@@ -2312,6 +2349,13 @@ export class GameEngine {
     if (this.webglLost || this.hud.isOpaqueScreenVisible()) {
       return;
     }
+    this.atmosphere.update(
+      this.scene,
+      dt,
+      this.player.pos.y,
+      this.phase,
+      false,
+    );
     if (!this.isSoftwareRenderer) {
       this.renderScenePasses();
       return;
@@ -2891,6 +2935,17 @@ export class GameEngine {
         this.phase === 'HIDING' ? null : this.state.heldItem,
       );
       this.heldItemView.update(this.player.headBobPhase, isMoving, throwCharge);
+      this.flashlightRig.update(
+        dt,
+        this.player.yaw,
+        this.player.pitch,
+        this.player.headBobPhase,
+        isMoving,
+        this.player.sprinting,
+        this.phase === 'HIDING',
+        this.flashlight.position,
+        this.flashTarget.position,
+      );
 
       const grannyDanger =
         this.granny.state === 'CHASE' ||
@@ -3017,6 +3072,20 @@ export class GameEngine {
     this.teacherPark.setVisible(false);
     this.granny.resetForNewDay(true);
     this.grannyVisual.root.rotation.set(0, 0, 0);
+    this.flashlightRig.reset(
+      this.player.yaw,
+      this.player.pitch,
+      false,
+      this.flashlight.position,
+      this.flashTarget.position,
+    );
+    this.atmosphere.update(
+      this.scene,
+      0,
+      this.player.pos.y,
+      this.phase,
+      true,
+    );
     this.cutscene.startEnding1(this.builtScene, this.grannyVisual, this.sound);
     this.hud.startCutsceneUi('시동을 켰다! 지하실 차고 문이 열리기 시작한다!');
   }
@@ -3039,6 +3108,20 @@ export class GameEngine {
     this.teacherPark.setVisible(false);
     this.granny.resetForNewDay(true);
     this.grannyVisual.root.rotation.set(0, 0, 0);
+    this.flashlightRig.reset(
+      this.player.yaw,
+      this.player.pitch,
+      false,
+      this.flashlight.position,
+      this.flashTarget.position,
+    );
+    this.atmosphere.update(
+      this.scene,
+      0,
+      this.player.pos.y,
+      this.phase,
+      true,
+    );
     this.cutscene.startEnding2(this.builtScene, this.grannyVisual, this.sound);
     this.hud.startCutsceneUi('열쇠 1을 주방 씽크대 배수구에 끼워보았다.');
   }
@@ -3050,6 +3133,25 @@ export class GameEngine {
     );
     if (!devScene) return;
 
+    this.applyDevSceneCases(devScene);
+    this.flashlightRig.reset(
+      this.player.yaw,
+      this.player.pitch,
+      this.phase === 'HIDING',
+      this.flashlight.position,
+      this.flashTarget.position,
+    );
+    this.atmosphere.update(
+      this.scene,
+      0,
+      this.player.pos.y,
+      this.phase,
+      true,
+    );
+  }
+
+  private applyDevSceneCases(devScene: string): void {
+    if (!import.meta.env.DEV) return;
     this.sound.setMenuMusicActive(false);
     this.hud.titleScreen.hidden = true;
     this.hud.dayCurtain.hidden = true;
@@ -3658,6 +3760,7 @@ export class GameEngine {
     this.teacherPark.dispose();
     this.grannyVisual.dispose();
     this.builtScene.dispose();
+    this.flashlightCookie.dispose();
     this.scene.environment = null;
     this.horrorEnv?.dispose();
     this.renderer.dispose();

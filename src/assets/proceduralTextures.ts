@@ -2,21 +2,204 @@ import * as THREE from 'three';
 
 export interface HouseTextureSet {
   woodFloor: THREE.CanvasTexture;
+  woodFloorNormal: THREE.DataTexture;
+  woodFloorRoughness: THREE.DataTexture;
   wallpaper: THREE.CanvasTexture;
+  wallpaperNormal: THREE.DataTexture;
+  wallpaperRoughness: THREE.DataTexture;
   ceiling: THREE.CanvasTexture;
+  ceilingNormal: THREE.DataTexture;
+  ceilingRoughness: THREE.DataTexture;
   walnutWood: THREE.CanvasTexture;
+  walnutWoodNormal: THREE.DataTexture;
+  walnutWoodRoughness: THREE.DataTexture;
   fabric: THREE.CanvasTexture;
+  fabricNormal: THREE.DataTexture;
+  fabricRoughness: THREE.DataTexture;
   rustedMetal: THREE.CanvasTexture;
+  rustedMetalNormal: THREE.DataTexture;
+  rustedMetalRm: THREE.DataTexture;
   windowGlass: THREE.CanvasTexture;
   paperNote: THREE.CanvasTexture;
   bloodTile: THREE.CanvasTexture;
+  bloodTileNormal: THREE.DataTexture;
+  bloodTileRoughness: THREE.DataTexture;
   concreteFloor: THREE.CanvasTexture;
+  concreteFloorNormal: THREE.DataTexture;
+  concreteFloorRoughness: THREE.DataTexture;
   concreteWall: THREE.CanvasTexture;
+  concreteWallNormal: THREE.DataTexture;
+  concreteWallRoughness: THREE.DataTexture;
   kitchenTile: THREE.CanvasTexture;
+  kitchenTileNormal: THREE.DataTexture;
+  kitchenTileRoughness: THREE.DataTexture;
   carpet: THREE.CanvasTexture;
+  carpetNormal: THREE.DataTexture;
+  carpetRoughness: THREE.DataTexture;
   prisonStone: THREE.CanvasTexture;
+  prisonStoneNormal: THREE.DataTexture;
+  prisonStoneRoughness: THREE.DataTexture;
   garageShutter: THREE.CanvasTexture;
+  garageShutterNormal: THREE.DataTexture;
+  garageShutterRm: THREE.DataTexture;
   portraitFallback: THREE.CanvasTexture;
+}
+
+export function buildNormalDataFromHeights(
+  heights: Float32Array,
+  width: number,
+  height: number,
+  strength: number,
+): Uint8Array {
+  const out = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const ym = (y - 1 + height) % height;
+    const yp = (y + 1) % height;
+    for (let x = 0; x < width; x++) {
+      const xm = (x - 1 + width) % width;
+      const xp = (x + 1) % width;
+
+      const hLeft = heights[y * width + xm];
+      const hRight = heights[y * width + xp];
+      const hUp = heights[ym * width + x];
+      const hDown = heights[yp * width + x];
+
+      const nx = (hLeft - hRight) * strength;
+      // flipY = true maps row y+1 downward (-V) and y-1 upward (+V), so +Y up tangent normal uses (hDown - hUp)
+      const ny = (hDown - hUp) * strength;
+      const nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+
+      const offset = (y * width + x) * 4;
+      out[offset] = Math.max(0, Math.min(255, Math.round((nx * invLen * 0.5 + 0.5) * 255)));
+      out[offset + 1] = Math.max(0, Math.min(255, Math.round((ny * invLen * 0.5 + 0.5) * 255)));
+      out[offset + 2] = Math.max(0, Math.min(255, Math.round((nz * invLen * 0.5 + 0.5) * 255)));
+      out[offset + 3] = 255;
+    }
+  }
+  return out;
+}
+
+export function packRoughnessMetalnessData(
+  roughness: Float32Array,
+  metalness: Float32Array | null,
+  width: number,
+  height: number,
+): Uint8Array {
+  const count = width * height;
+  const out = new Uint8Array(count * 4);
+  const clampByte = (v: number): number =>
+    Math.max(0, Math.min(255, Math.round(v * 255)));
+
+  for (let i = 0; i < count; i++) {
+    const offset = i * 4;
+    out[offset] = 255;
+    out[offset + 1] = clampByte(roughness[i]);
+    out[offset + 2] = metalness ? clampByte(metalness[i]) : 0;
+    out[offset + 3] = 255;
+  }
+  return out;
+}
+
+function configureLinearDataTexture(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.DataTexture {
+  const tex = new THREE.DataTexture(
+    data,
+    width,
+    height,
+    THREE.RGBAFormat,
+    THREE.UnsignedByteType,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = true;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function sampleCanvasPixels(
+  canvas: HTMLCanvasElement,
+  size: number,
+): Uint8ClampedArray {
+  if (canvas.width === size && canvas.height === size) {
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      return ctx.getImageData(0, 0, size, size).data;
+    }
+  }
+  const [_scratch, sCtx] = makeCanvas(size, size);
+  sCtx.drawImage(canvas, 0, 0, size, size);
+  return sCtx.getImageData(0, 0, size, size).data;
+}
+
+function buildPbrMapsFromCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  size: number,
+  repeatX: number,
+  repeatY: number,
+  normalStrength: number,
+  classify: (
+    r: number,
+    g: number,
+    b: number,
+    luma: number,
+    index: number,
+  ) => { height: number; roughness: number; metalness?: number },
+  packMetalness = false,
+): { normal: THREE.DataTexture; surface: THREE.DataTexture } {
+  const pixels = sampleCanvasPixels(sourceCanvas, size);
+  const count = size * size;
+  const heights = new Float32Array(count);
+  const roughness = new Float32Array(count);
+  const metalness = packMetalness ? new Float32Array(count) : null;
+
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    const r = pixels[p];
+    const g = pixels[p + 1];
+    const b = pixels[p + 2];
+    const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const sample = classify(r, g, b, luma, i);
+    heights[i] = sample.height;
+    roughness[i] = sample.roughness;
+    if (metalness) {
+      metalness[i] = sample.metalness ?? 0;
+    }
+  }
+
+  const normalData = buildNormalDataFromHeights(
+    heights,
+    size,
+    size,
+    normalStrength,
+  );
+  const surfaceData = packRoughnessMetalnessData(
+    roughness,
+    metalness,
+    size,
+    size,
+  );
+
+  return {
+    normal: configureLinearDataTexture(normalData, size, size, repeatX, repeatY),
+    surface: configureLinearDataTexture(
+      surfaceData,
+      size,
+      size,
+      repeatX,
+      repeatY,
+    ),
+  };
 }
 
 function mulberry32(seed: number): () => number {
@@ -217,16 +400,16 @@ function createFabricTexture(): THREE.CanvasTexture {
 }
 
 function createRustedMetalTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(128, 128);
+  const [canvas, ctx] = makeCanvas(256, 256);
   const rand = mulberry32(606);
 
   ctx.fillStyle = '#4a4c4e';
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 360; i++) {
     ctx.fillStyle =
-      rand() > 0.4 ? 'rgba(110, 52, 24, 0.35)' : 'rgba(25, 25, 27, 0.35)';
-    ctx.fillRect(rand() * 128, rand() * 128, 2 + rand() * 6, 2 + rand() * 6);
+      rand() > 0.4 ? 'rgba(110, 52, 24, 0.36)' : 'rgba(25, 25, 27, 0.36)';
+    ctx.fillRect(rand() * 256, rand() * 256, 3 + rand() * 10, 3 + rand() * 10);
   }
   return configureTexture(canvas, 1, 1);
 }
@@ -1282,26 +1465,261 @@ export function createSubtleHintTexture(lines: string[]): THREE.CanvasTexture {
 }
 
 export function createHouseTextures(maxAnisotropy = 1): HouseTextureSet {
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+  const srcCanvas = (tex: THREE.CanvasTexture): HTMLCanvasElement =>
+    tex.image as HTMLCanvasElement;
+
+  const woodFloor = createWoodFloorTexture();
+  const wallpaper = createWallpaperTexture();
+  const ceiling = createCeilingTexture();
+  const walnutWood = createWalnutWoodTexture();
+  const fabric = createFabricTexture();
+  const rustedMetal = createRustedMetalTexture();
+  const windowGlass = createWindowGlassTexture();
+  const paperNote = createPaperNoteTexture();
+  const bloodTile = createBloodTileTexture();
+  const concreteFloor = createConcreteTexture(1201, 44, 4);
+  const concreteWall = createConcreteTexture(1202, 54, 2);
+  const kitchenTile = createKitchenTileTexture();
+  const carpet = createCarpetTexture();
+  const prisonStone = createPrisonStoneTexture();
+  const garageShutter = createGarageShutterTexture();
+  const portraitFallback = createPortraitFallbackTexture();
+
+  const woodFloorPbr = buildPbrMapsFromCanvas(
+    srcCanvas(woodFloor),
+    256,
+    3,
+    3,
+    2.4,
+    (_r, _g, _b, luma) =>
+      luma < 0.11
+        ? { height: 0.08, roughness: 0.92 }
+        : {
+            height: 0.35 + luma * 0.65,
+            roughness: clamp01(Math.min(0.78, 0.56 + (1 - luma) * 0.22)),
+          },
+  );
+
+  const wallpaperPbr = buildPbrMapsFromCanvas(
+    srcCanvas(wallpaper),
+    256,
+    2,
+    1,
+    1.4,
+    (_r, _g, _b, luma) =>
+      luma < 0.16
+        ? { height: 0.35, roughness: 0.68 }
+        : {
+            height: 0.55 + luma * 0.35,
+            roughness: clamp01(Math.min(0.92, 0.84 + (1 - luma) * 0.08)),
+          },
+  );
+
+  const ceilingPbr = buildPbrMapsFromCanvas(
+    srcCanvas(ceiling),
+    256,
+    2,
+    2,
+    1.8,
+    (_r, _g, _b, luma) =>
+      luma < 0.13
+        ? { height: 0.12, roughness: 0.96 }
+        : {
+            height: 0.45 + luma * 0.4,
+            roughness: clamp01(Math.min(0.96, 0.86 + (1 - luma) * 0.1)),
+          },
+  );
+
+  const walnutWoodPbr = buildPbrMapsFromCanvas(
+    srcCanvas(walnutWood),
+    256,
+    1,
+    1,
+    1.6,
+    (_r, _g, _b, luma) => ({
+      height: 0.3 + luma * 0.7,
+      roughness: clamp01(Math.min(0.76, Math.max(0.52, 0.52 + (1 - luma) * 0.24))),
+    }),
+  );
+
+  const fabricPbr = buildPbrMapsFromCanvas(
+    srcCanvas(fabric),
+    256,
+    2,
+    2,
+    1.3,
+    (_r, _g, _b, luma) => ({
+      height: 0.3 + luma * 0.65,
+      roughness: clamp01(Math.min(0.96, 0.86 + (1 - luma) * 0.1)),
+    }),
+  );
+
+  const rustedMetalPbr = buildPbrMapsFromCanvas(
+    srcCanvas(rustedMetal),
+    256,
+    1,
+    1,
+    2.4,
+    (r, _g, b, luma) => {
+      if (r - b > 18) {
+        return { height: 0.25 + luma * 0.35, roughness: 0.84, metalness: 0.18 };
+      }
+      if (luma < 0.16) {
+        return { height: 0.18, roughness: 0.76, metalness: 0.35 };
+      }
+      return { height: 0.55 + luma * 0.45, roughness: 0.36, metalness: 0.9 };
+    },
+    true,
+  );
+
+  const bloodTilePbr = buildPbrMapsFromCanvas(
+    srcCanvas(bloodTile),
+    256,
+    2,
+    2,
+    2.8,
+    (r, g, _b, luma) => {
+      if (r > g * 1.35 && r > 42) {
+        return { height: 0.68, roughness: 0.13 };
+      }
+      if (luma < 0.16) {
+        return { height: 0.06, roughness: 0.94 };
+      }
+      return {
+        height: 0.52 + luma * 0.35,
+        roughness: clamp01(Math.min(0.44, Math.max(0.3, 0.3 + (1 - luma) * 0.18))),
+      };
+    },
+  );
+
+  const concreteFloorPbr = buildPbrMapsFromCanvas(
+    srcCanvas(concreteFloor),
+    256,
+    4,
+    4,
+    2.1,
+    (_r, _g, _b, luma) => {
+      if (luma < 0.11) return { height: 0.1, roughness: 0.94 };
+      if (luma < 0.155) return { height: 0.38, roughness: 0.56 };
+      return { height: 0.45 + luma * 0.45, roughness: 0.88 };
+    },
+  );
+
+  const concreteWallPbr = buildPbrMapsFromCanvas(
+    srcCanvas(concreteWall),
+    256,
+    2,
+    2,
+    2.1,
+    (_r, _g, _b, luma) => {
+      if (luma < 0.13) return { height: 0.12, roughness: 0.94 };
+      if (luma < 0.185) return { height: 0.4, roughness: 0.62 };
+      return { height: 0.45 + luma * 0.45, roughness: 0.88 };
+    },
+  );
+
+  const kitchenTilePbr = buildPbrMapsFromCanvas(
+    srcCanvas(kitchenTile),
+    256,
+    3,
+    3,
+    2.0,
+    (_r, _g, _b, luma) =>
+      luma < 0.18
+        ? { height: 0.18, roughness: 0.88 }
+        : {
+            height: 0.45 + luma * 0.45,
+            roughness: clamp01(Math.min(0.52, Math.max(0.36, 0.36 + (1 - luma) * 0.18))),
+          },
+  );
+
+  const carpetPbr = buildPbrMapsFromCanvas(
+    srcCanvas(carpet),
+    256,
+    1,
+    1,
+    1.4,
+    (_r, _g, _b, luma) => ({
+      height: 0.35 + luma * 0.6,
+      roughness: clamp01(Math.min(0.96, 0.88 + (1 - luma) * 0.08)),
+    }),
+  );
+
+  const prisonStonePbr = buildPbrMapsFromCanvas(
+    srcCanvas(prisonStone),
+    256,
+    2,
+    1,
+    2.9,
+    (_r, _g, _b, luma) =>
+      luma < 0.15
+        ? { height: 0.08, roughness: 0.94 }
+        : {
+            height: 0.45 + luma * 0.55,
+            roughness: clamp01(Math.min(0.94, Math.max(0.82, 0.82 + (1 - luma) * 0.12))),
+          },
+  );
+
+  const garageShutterPbr = buildPbrMapsFromCanvas(
+    srcCanvas(garageShutter),
+    256,
+    1,
+    1,
+    3.2,
+    (r, _g, b, luma) =>
+      r - b > 18
+        ? { height: 0.28 + luma * 0.45, roughness: 0.82, metalness: 0.2 }
+        : { height: 0.25 + luma * 0.75, roughness: 0.4, metalness: 0.82 },
+    true,
+  );
+
   const set: HouseTextureSet = {
-    woodFloor: createWoodFloorTexture(),
-    wallpaper: createWallpaperTexture(),
-    ceiling: createCeilingTexture(),
-    walnutWood: createWalnutWoodTexture(),
-    fabric: createFabricTexture(),
-    rustedMetal: createRustedMetalTexture(),
-    windowGlass: createWindowGlassTexture(),
-    paperNote: createPaperNoteTexture(),
-    bloodTile: createBloodTileTexture(),
-    concreteFloor: createConcreteTexture(1201, 44, 4),
-    concreteWall: createConcreteTexture(1202, 54, 2),
-    kitchenTile: createKitchenTileTexture(),
-    carpet: createCarpetTexture(),
-    prisonStone: createPrisonStoneTexture(),
-    garageShutter: createGarageShutterTexture(),
-    portraitFallback: createPortraitFallbackTexture(),
+    woodFloor,
+    woodFloorNormal: woodFloorPbr.normal,
+    woodFloorRoughness: woodFloorPbr.surface,
+    wallpaper,
+    wallpaperNormal: wallpaperPbr.normal,
+    wallpaperRoughness: wallpaperPbr.surface,
+    ceiling,
+    ceilingNormal: ceilingPbr.normal,
+    ceilingRoughness: ceilingPbr.surface,
+    walnutWood,
+    walnutWoodNormal: walnutWoodPbr.normal,
+    walnutWoodRoughness: walnutWoodPbr.surface,
+    fabric,
+    fabricNormal: fabricPbr.normal,
+    fabricRoughness: fabricPbr.surface,
+    rustedMetal,
+    rustedMetalNormal: rustedMetalPbr.normal,
+    rustedMetalRm: rustedMetalPbr.surface,
+    windowGlass,
+    paperNote,
+    bloodTile,
+    bloodTileNormal: bloodTilePbr.normal,
+    bloodTileRoughness: bloodTilePbr.surface,
+    concreteFloor,
+    concreteFloorNormal: concreteFloorPbr.normal,
+    concreteFloorRoughness: concreteFloorPbr.surface,
+    concreteWall,
+    concreteWallNormal: concreteWallPbr.normal,
+    concreteWallRoughness: concreteWallPbr.surface,
+    kitchenTile,
+    kitchenTileNormal: kitchenTilePbr.normal,
+    kitchenTileRoughness: kitchenTilePbr.surface,
+    carpet,
+    carpetNormal: carpetPbr.normal,
+    carpetRoughness: carpetPbr.surface,
+    prisonStone,
+    prisonStoneNormal: prisonStonePbr.normal,
+    prisonStoneRoughness: prisonStonePbr.surface,
+    garageShutter,
+    garageShutterNormal: garageShutterPbr.normal,
+    garageShutterRm: garageShutterPbr.surface,
+    portraitFallback,
   };
   if (maxAnisotropy > 1) {
-    const aniso = Math.min(8, maxAnisotropy);
+    const aniso = Math.min(4, maxAnisotropy);
     for (const tex of Object.values(set)) {
       tex.anisotropy = aniso;
       tex.needsUpdate = true;

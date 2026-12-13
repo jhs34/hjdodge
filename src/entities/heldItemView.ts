@@ -9,9 +9,14 @@ function disposeObjectResources(root: THREE.Object3D): void {
       const disposeMat = (m: THREE.Material) => {
         if (
           m instanceof THREE.MeshBasicMaterial ||
-          m instanceof THREE.MeshPhongMaterial
+          m instanceof THREE.MeshStandardMaterial
         ) {
           m.map?.dispose();
+        }
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.normalMap?.dispose();
+          m.roughnessMap?.dispose();
+          m.metalnessMap?.dispose();
         }
         m.dispose();
       };
@@ -50,6 +55,11 @@ export class HeldItemView {
     this.aspect = Math.max(0.3, aspect);
     this.overlayCamera.aspect = this.aspect;
     this.overlayCamera.updateProjectionMatrix();
+  }
+
+  public setEnvironment(env: THREE.Texture | null, intensity = 0.55): void {
+    this.overlayScene.environment = env;
+    this.overlayScene.environmentIntensity = intensity;
   }
 
   public isVisible(): boolean {

@@ -64,7 +64,7 @@ export interface BuiltHouseScene {
   emptyRoomLight: THREE.PointLight;
   emptyBulbMat: THREE.MeshBasicMaterial;
   blanketHeatLight: THREE.PointLight;
-  blanketMat: THREE.MeshPhongMaterial;
+  blanketMat: THREE.MeshStandardMaterial;
   blanketOverheatGroup: THREE.Group;
   blanketSparkGroup: THREE.Group;
   blanketScorchMesh: THREE.Mesh;
@@ -327,9 +327,14 @@ function addBox(
 
 export function createBearTrapMesh(textures: HouseTextureSet): THREE.Group {
   const group = new THREE.Group();
-  const metalMat = new THREE.MeshPhongMaterial({
+  const metalMat = new THREE.MeshStandardMaterial({
     map: textures.rustedMetal,
-    shininess: 35,
+    normalMap: textures.rustedMetalNormal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: textures.rustedMetalRm,
+    metalnessMap: textures.rustedMetalRm,
+    roughness: 1.0,
+    metalness: 1.0,
   });
 
   const ring = new THREE.Mesh(
@@ -371,11 +376,12 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
   if (itemId === 'key1' || itemId === 'key2' || itemId === 'car_key') {
     const color =
       itemId === 'key1' ? 0xd9a74a : itemId === 'key2' ? 0x9aaec4 : 0xc93a3a;
-    const mat = new THREE.MeshPhongMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.24,
-      shininess: 65,
+      emissiveIntensity: 0.22,
+      roughness: 0.26,
+      metalness: 0.9,
     });
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.018, 6, 12), mat);
     bow.rotation.x = Math.PI / 2;
@@ -385,11 +391,12 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     addBox(grp, 0.045, 0.02, 0.025, 0.025, 0, 0.09, mat);
     addBox(grp, 0.035, 0.02, 0.022, 0.02, 0, 0.055, mat);
   } else if (itemId === 'needle') {
-    const mat = new THREE.MeshPhongMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: 0xe2fbff,
       emissive: 0x35d6ff,
       emissiveIntensity: 0.95,
-      shininess: 95,
+      roughness: 0.16,
+      metalness: 0.85,
     });
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.031, 0.031, 0.31, 8),
@@ -417,16 +424,17 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
     halo.receiveShadow = false;
     grp.add(halo);
   } else {
-    const jugMat = new THREE.MeshPhongMaterial({
+    const jugMat = new THREE.MeshStandardMaterial({
       color: 0x3c7fb5,
       emissive: 0x163854,
-      emissiveIntensity: 0.25,
-      shininess: 40,
+      emissiveIntensity: 0.22,
+      roughness: 0.34,
+      metalness: 0.04,
     });
     addBox(grp, 0.24, 0.34, 0.18, 0, 0.17, 0, jugMat);
     const cap = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8),
-      new THREE.MeshPhongMaterial({ color: 0xe6e0d4, shininess: 30 }),
+      new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.48, metalness: 0.02 }),
     );
     cap.position.set(0.04, 0.36, 0);
     grp.add(cap);
@@ -443,21 +451,24 @@ export function createPickupMesh(itemId: ItemId): THREE.Group {
 
 export function createBatteryPickupMesh(): THREE.Group {
   const grp = new THREE.Group();
-  const bodyMat = new THREE.MeshPhongMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({
     color: 0x1f242c,
-    shininess: 40,
+    roughness: 0.38,
+    metalness: 0.3,
   });
-  const brassMat = new THREE.MeshPhongMaterial({
+  const brassMat = new THREE.MeshStandardMaterial({
     color: 0xd4a44a,
     emissive: 0x6b4b14,
-    emissiveIntensity: 0.42,
-    shininess: 75,
+    emissiveIntensity: 0.35,
+    roughness: 0.28,
+    metalness: 0.88,
   });
-  const capMat = new THREE.MeshPhongMaterial({
+  const capMat = new THREE.MeshStandardMaterial({
     color: 0xdfe4ea,
     emissive: 0x3d4854,
-    emissiveIntensity: 0.28,
-    shininess: 90,
+    emissiveIntensity: 0.25,
+    roughness: 0.22,
+    metalness: 0.92,
   });
 
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 12), bodyMat);
@@ -510,95 +521,135 @@ export function buildFullHouseScene(
     drivewayGroup,
   );
 
-  const floorMat = new THREE.MeshPhongMaterial({
+  const floorMat = new THREE.MeshStandardMaterial({
     map: textures.woodFloor,
-    bumpMap: textures.woodFloor,
-    bumpScale: 0.014,
-    shininess: 14,
+    normalMap: textures.woodFloorNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: textures.woodFloorRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const wallMat = new THREE.MeshPhongMaterial({
+  const wallMat = new THREE.MeshStandardMaterial({
     map: textures.wallpaper,
-    bumpMap: textures.wallpaper,
-    bumpScale: 0.012,
-    shininess: 6,
+    normalMap: textures.wallpaperNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.wallpaperRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const ceilingMat = new THREE.MeshPhongMaterial({
+  const ceilingMat = new THREE.MeshStandardMaterial({
     map: textures.ceiling,
-    shininess: 4,
+    normalMap: textures.ceilingNormal,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: textures.ceilingRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const woodMat = new THREE.MeshPhongMaterial({
+  const woodMat = new THREE.MeshStandardMaterial({
     map: textures.walnutWood,
-    bumpMap: textures.walnutWood,
-    bumpScale: 0.012,
-    shininess: 20,
+    normalMap: textures.walnutWoodNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: textures.walnutWoodRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const fabricMat = new THREE.MeshPhongMaterial({
+  const fabricMat = new THREE.MeshStandardMaterial({
     map: textures.fabric,
-    shininess: 4,
+    normalMap: textures.fabricNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: textures.fabricRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const metalMat = new THREE.MeshPhongMaterial({
+  const metalMat = new THREE.MeshStandardMaterial({
     map: textures.rustedMetal,
-    shininess: 55,
+    normalMap: textures.rustedMetalNormal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: textures.rustedMetalRm,
+    metalnessMap: textures.rustedMetalRm,
+    roughness: 1.0,
+    metalness: 1.0,
   });
-  const bloodTileMat = new THREE.MeshPhongMaterial({
+  const bloodTileMat = new THREE.MeshStandardMaterial({
     map: textures.bloodTile,
-    bumpMap: textures.bloodTile,
-    bumpScale: 0.012,
-    shininess: 26,
+    normalMap: textures.bloodTileNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: textures.bloodTileRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
+    envMapIntensity: 1.25,
   });
-  const prisonStoneMat = new THREE.MeshPhongMaterial({
+  const prisonStoneMat = new THREE.MeshStandardMaterial({
     map: textures.prisonStone,
-    bumpMap: textures.prisonStone,
-    bumpScale: 0.018,
-    shininess: 8,
+    normalMap: textures.prisonStoneNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: textures.prisonStoneRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const kitchenTileMat = new THREE.MeshPhongMaterial({
+  const kitchenTileMat = new THREE.MeshStandardMaterial({
     map: textures.kitchenTile,
-    bumpMap: textures.kitchenTile,
-    bumpScale: 0.012,
-    shininess: 22,
+    normalMap: textures.kitchenTileNormal,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: textures.kitchenTileRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const concreteFloorMat = new THREE.MeshPhongMaterial({
+  const concreteFloorMat = new THREE.MeshStandardMaterial({
     map: textures.concreteFloor,
-    bumpMap: textures.concreteFloor,
-    bumpScale: 0.014,
-    shininess: 6,
+    normalMap: textures.concreteFloorNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: textures.concreteFloorRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const concreteWallMat = new THREE.MeshPhongMaterial({
+  const concreteWallMat = new THREE.MeshStandardMaterial({
     map: textures.concreteWall,
-    bumpMap: textures.concreteWall,
-    bumpScale: 0.014,
-    shininess: 5,
+    normalMap: textures.concreteWallNormal,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: textures.concreteWallRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const carpetMat = new THREE.MeshPhongMaterial({
+  const carpetMat = new THREE.MeshStandardMaterial({
     map: textures.carpet,
-    shininess: 3,
+    normalMap: textures.carpetNormal,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: textures.carpetRoughness,
+    roughness: 1.0,
+    metalness: 0.0,
   });
-  const blanketDefaultMat = new THREE.MeshPhongMaterial({
+  const blanketDefaultMat = new THREE.MeshStandardMaterial({
     color: 0x3b2824,
-    shininess: 4,
+    roughness: 0.9,
+    metalness: 0.0,
   });
-  const blanketMasterMat = new THREE.MeshPhongMaterial({
+  const blanketMasterMat = new THREE.MeshStandardMaterial({
     color: 0x48222a,
-    shininess: 4,
+    roughness: 0.88,
+    metalness: 0.0,
   });
-  const pillowMat = new THREE.MeshPhongMaterial({
+  const pillowMat = new THREE.MeshStandardMaterial({
     color: 0x9b8e7b,
-    shininess: 5,
+    roughness: 0.88,
+    metalness: 0.0,
   });
-  const porcelainMat = new THREE.MeshPhongMaterial({
+  const porcelainMat = new THREE.MeshStandardMaterial({
     color: 0xb0aca4,
-    shininess: 45,
+    roughness: 0.28,
+    metalness: 0.02,
+    envMapIntensity: 1.15,
   });
 
   // Darkened horror ambience so unlit rooms rely on flashlight and room light switches
-  root.add(new THREE.HemisphereLight(0x7c869c, 0x221d1a, 0.22));
+  root.add(new THREE.HemisphereLight(0x7c869c, 0x221d1a, 0.18));
 
   const staticBuiltTextures: THREE.Texture[] = [];
   const runClueTextures: THREE.Texture[] = [];
-  const portraitBrassTrimMat = new THREE.MeshPhongMaterial({
+  const portraitBrassTrimMat = new THREE.MeshStandardMaterial({
     color: 0x3b2c1a,
-    shininess: 32,
+    roughness: 0.36,
+    metalness: 0.78,
   });
 
   const addFramedPortrait = (
@@ -629,12 +680,13 @@ export function buildFullHouseScene(
       true,
     );
 
-    const artMat = new THREE.MeshPhongMaterial({
+    const artMat = new THREE.MeshStandardMaterial({
       map: textures.portraitFallback,
       emissive: 0xffffff,
       emissiveMap: textures.portraitFallback,
       emissiveIntensity: 0.14,
-      shininess: 14,
+      roughness: 0.72,
+      metalness: 0.0,
     });
     const artPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(width, height),
@@ -810,12 +862,13 @@ export function buildFullHouseScene(
 
   const noteMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.36, 0.44),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: textures.paperNote,
       emissive: 0xffffff,
       emissiveMap: textures.paperNote,
       emissiveIntensity: 0.12,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     }),
   );
   noteMesh.rotation.x = -Math.PI / 2;
@@ -824,11 +877,13 @@ export function buildFullHouseScene(
   noteMesh.receiveShadow = true;
   floor2Group.add(noteMesh);
 
-  const mirrorClueMat = new THREE.MeshPhongMaterial({
+  const mirrorClueMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
     emissiveIntensity: 0.14,
-    shininess: 32,
+    roughness: 0.22,
+    metalness: 0.12,
+    envMapIntensity: 1.2,
   });
   const mirrorClueMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.92, 1.02),
@@ -838,13 +893,15 @@ export function buildFullHouseScene(
   mirrorClueMesh.receiveShadow = true;
   floor2Group.add(mirrorClueMesh);
 
-  const sinkMirrorMats: THREE.MeshPhongMaterial[] = [];
+  const sinkMirrorMats: THREE.MeshStandardMaterial[] = [];
   for (const sz of [5.0, 7.2, 9.4]) {
-    const sMat = new THREE.MeshPhongMaterial({
+    const sMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xffffff,
       emissiveIntensity: 0.14,
-      shininess: 32,
+      roughness: 0.22,
+      metalness: 0.12,
+      envMapIntensity: 1.2,
     });
     const sMirror = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.92), sMat);
     sMirror.rotation.y = Math.PI / 2;
@@ -859,12 +916,13 @@ export function buildFullHouseScene(
   staticBuiltTextures.push(keypadSketchTex);
   const keypadSketchPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 0.28),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: keypadSketchTex,
       emissive: 0xffffff,
       emissiveMap: keypadSketchTex,
       emissiveIntensity: 0.14,
-      shininess: 8,
+      roughness: 0.86,
+      metalness: 0.0,
     }),
   );
   keypadSketchPlane.rotation.y = -Math.PI / 2;
@@ -891,7 +949,11 @@ export function buildFullHouseScene(
   addBox(prisonSupportBeams, 4.4, 0.14, 0.24, 16.3, f2 - 0.18, 2.0, metalMat);
   floor2Group.add(prisonSupportBeams);
 
-  const vaseMat = new THREE.MeshPhongMaterial({ color: 0x85523d, shininess: 40 });
+  const vaseMat = new THREE.MeshStandardMaterial({
+    color: 0x85523d,
+    roughness: 0.36,
+    metalness: 0.04,
+  });
   const vaseIntact = new THREE.Group();
   vaseIntact.position.set(23.2, f2 + 0.9, 0);
   const vaseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.44, 10), vaseMat);
@@ -918,7 +980,12 @@ export function buildFullHouseScene(
   // Dynamic deadly bathtub water & floor blood puddle markers
   const bathWater = new THREE.Mesh(
     new THREE.BoxGeometry(1.24, 0.04, 2.38),
-    new THREE.MeshPhongMaterial({ color: 0x5c0d0d, shininess: 75 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x5c0d0d,
+      roughness: 0.14,
+      metalness: 0.0,
+      envMapIntensity: 1.4,
+    }),
   );
   bathWater.position.set(10.75, f2 + 0.14, 5.5);
   bathWater.receiveShadow = true;
@@ -931,8 +998,11 @@ export function buildFullHouseScene(
 
   const tubBloodMarks = new THREE.Group();
   tubBloodMarks.position.set(10.75, f2, 5.5);
-  const puddleMat = new THREE.MeshBasicMaterial({
+  const puddleMat = new THREE.MeshStandardMaterial({
     map: bloodPuddleTex,
+    roughness: 0.14,
+    metalness: 0.0,
+    envMapIntensity: 1.35,
     transparent: true,
     alphaTest: 0.02,
     depthWrite: false,
@@ -946,13 +1016,17 @@ export function buildFullHouseScene(
   );
   mainPuddle.rotation.x = -Math.PI / 2;
   mainPuddle.position.set(-1.1, 0.011, 0.08);
+  mainPuddle.receiveShadow = true;
   tubBloodMarks.add(mainPuddle);
 
   const innerPool = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 2.3),
-    new THREE.MeshBasicMaterial({
+    new THREE.MeshStandardMaterial({
       map: bloodPuddleTex,
       color: 0xb8b8b8,
+      roughness: 0.14,
+      metalness: 0.0,
+      envMapIntensity: 1.35,
       transparent: true,
       opacity: 0.88,
       alphaTest: 0.02,
@@ -966,10 +1040,14 @@ export function buildFullHouseScene(
   innerPool.rotation.x = -Math.PI / 2;
   innerPool.rotation.y = 0.28;
   innerPool.position.set(-1.18, 0.014, -0.06);
+  innerPool.receiveShadow = true;
   tubBloodMarks.add(innerPool);
 
-  const dripMat = new THREE.MeshBasicMaterial({
+  const dripMat = new THREE.MeshStandardMaterial({
     map: bloodDripTex,
+    roughness: 0.16,
+    metalness: 0.0,
+    envMapIntensity: 1.35,
     transparent: true,
     alphaTest: 0.02,
     depthWrite: false,
@@ -983,6 +1061,7 @@ export function buildFullHouseScene(
   );
   sideDrip.rotation.y = -Math.PI / 2;
   sideDrip.position.set(-0.765, 0.35, 0.05);
+  sideDrip.receiveShadow = true;
   tubBloodMarks.add(sideDrip);
   floor2Group.add(tubBloodMarks);
 
@@ -1068,7 +1147,12 @@ export function buildFullHouseScene(
   floor1Group.add(atriumCord);
   const atriumShade = new THREE.Mesh(
     new THREE.ConeGeometry(0.46, 0.36, 12, 1, true),
-    new THREE.MeshPhongMaterial({ color: 0xc99c58, side: THREE.DoubleSide, shininess: 24 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xc99c58,
+      side: THREE.DoubleSide,
+      roughness: 0.45,
+      metalness: 0.15,
+    }),
   );
   atriumShade.position.set(-0.2, 5.0, -8.8);
   floor1Group.add(atriumShade);
@@ -1156,25 +1240,29 @@ export function buildFullHouseScene(
   clockGroup.rotation.y = -Math.PI / 2;
 
   const clockWoodMat = woodMat;
-  const clockTrimMat = new THREE.MeshPhongMaterial({
+  const clockTrimMat = new THREE.MeshStandardMaterial({
     color: 0x261610,
-    shininess: 22,
+    roughness: 0.56,
+    metalness: 0.0,
   });
-  const clockCavityMat = new THREE.MeshPhongMaterial({
+  const clockCavityMat = new THREE.MeshStandardMaterial({
     color: 0x0d0907,
-    shininess: 4,
+    roughness: 0.92,
+    metalness: 0.0,
   });
-  const clockBrassMat = new THREE.MeshPhongMaterial({
+  const clockBrassMat = new THREE.MeshStandardMaterial({
     color: 0xc9a046,
     emissive: 0x261b05,
-    emissiveIntensity: 0.35,
-    shininess: 85,
+    emissiveIntensity: 0.28,
+    roughness: 0.28,
+    metalness: 0.88,
   });
-  const clockGlassMat = new THREE.MeshPhongMaterial({
+  const clockGlassMat = new THREE.MeshStandardMaterial({
     color: 0x8ea4a0,
     transparent: true,
-    opacity: 0.2,
-    shininess: 90,
+    opacity: 0.22,
+    roughness: 0.12,
+    metalness: 0.05,
   });
 
   // Plinth base & stepped waist collar
@@ -1276,11 +1364,12 @@ export function buildFullHouseScene(
 
   const dialFace = new THREE.Mesh(
     new THREE.CircleGeometry(0.23, 24),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: dialTexture,
       emissive: 0x382d1a,
-      emissiveIntensity: 0.28,
-      shininess: 18,
+      emissiveIntensity: 0.25,
+      roughness: 0.72,
+      metalness: 0.0,
     }),
   );
   dialFace.position.set(0, 2.05, 0.374);
@@ -1309,8 +1398,16 @@ export function buildFullHouseScene(
   // Kitchen Sink + Keyhole Overflow Drain + Soy Sauce Ending VFX
   const kitchenSinkGroup = new THREE.Group();
   kitchenSinkGroup.position.set(-20.5, f1, -3.6);
-  const darkMetalMat = new THREE.MeshPhongMaterial({ color: 0x181a1d, shininess: 42 });
-  const sinkRimMat = new THREE.MeshPhongMaterial({ color: 0x62676b, shininess: 55 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x181a1d,
+    roughness: 0.42,
+    metalness: 0.82,
+  });
+  const sinkRimMat = new THREE.MeshStandardMaterial({
+    color: 0x62676b,
+    roughness: 0.32,
+    metalness: 0.88,
+  });
   addBox(kitchenSinkGroup, 0.76, 0.12, 1.25, 0, 0.94, 0, metalMat);
   addBox(kitchenSinkGroup, 0.5, 0.014, 0.92, 0.04, 1.003, 0, darkMetalMat, false, false);
   addBox(kitchenSinkGroup, 0.06, 0.26, 0.06, -0.35, 1.08, 0, metalMat);
@@ -1326,13 +1423,14 @@ export function buildFullHouseScene(
   addBox(kitchenSinkGroup, 0.012, 0.04, 0.014, -0.305, 1.06, 0.22, darkMetalMat, false, false);
   floor1Group.add(kitchenSinkGroup);
 
-  const soySauceMat = new THREE.MeshPhongMaterial({
+  const soySauceMat = new THREE.MeshStandardMaterial({
     color: 0x260b04,
     emissive: 0x0d0200,
-    specular: 0x733d1f,
-    shininess: 92,
+    roughness: 0.1,
+    metalness: 0.0,
     transparent: true,
     opacity: 0.94,
+    envMapIntensity: 1.4,
   });
   const soySauceJetGroup = new THREE.Group();
   soySauceJetGroup.position.set(-20.5, f1 + 1.04, -3.6);
@@ -1363,11 +1461,12 @@ export function buildFullHouseScene(
   floor1Group.add(soySaucePuddle);
 
   // 1F Environmental Subtle Clues (Spider Clue #3 in Empty Room + 69° hint + Sink hint + Calendar + Wall Scratch)
-  const spiderClueMat = new THREE.MeshPhongMaterial({
+  const spiderClueMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xffffff,
     emissiveIntensity: 0.14,
-    shininess: 14,
+    roughness: 0.84,
+    metalness: 0.0,
   });
   const spiderClueMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.95, 0.95),
@@ -1393,12 +1492,13 @@ export function buildFullHouseScene(
 
   const hint69Plane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: hint69Tex,
       emissive: 0xffffff,
       emissiveMap: hint69Tex,
       emissiveIntensity: 0.12,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     }),
   );
   hint69Plane.rotation.y = Math.PI / 2;
@@ -1408,12 +1508,13 @@ export function buildFullHouseScene(
 
   const hintSinkPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.75, 0.56),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: hintSinkTex,
       emissive: 0xffffff,
       emissiveMap: hintSinkTex,
       emissiveIntensity: 0.12,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     }),
   );
   hintSinkPlane.rotation.y = Math.PI / 2;
@@ -1423,12 +1524,13 @@ export function buildFullHouseScene(
 
   const calendar69Mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.46, 0.62),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: cal69Tex,
       emissive: 0xffffff,
       emissiveMap: cal69Tex,
       emissiveIntensity: 0.12,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     }),
   );
   calendar69Mesh.rotation.y = Math.PI / 2;
@@ -1438,13 +1540,14 @@ export function buildFullHouseScene(
 
   const scratch69Mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.68, 0.5),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       map: scratch69Tex,
       emissive: 0xffffff,
       emissiveMap: scratch69Tex,
       emissiveIntensity: 0.1,
       transparent: true,
-      shininess: 6,
+      roughness: 0.9,
+      metalness: 0.0,
     }),
   );
   scratch69Mesh.rotation.y = Math.PI;
@@ -1459,7 +1562,24 @@ export function buildFullHouseScene(
   tvScreen.position.set(-2.0, f1 + 1.06, -9.42);
   floor1Group.add(tvScreen);
 
-  addBox(floor1Group, 0.1, 0.35, 0.95, -20.1, f1 + 0.45, -9.8, new THREE.MeshPhongMaterial({ color: 0xa13b18, emissive: 0x451404, emissiveIntensity: 0.45 }), false, false);
+  addBox(
+    floor1Group,
+    0.1,
+    0.35,
+    0.95,
+    -20.1,
+    f1 + 0.45,
+    -9.8,
+    new THREE.MeshStandardMaterial({
+      color: 0xa13b18,
+      emissive: 0x451404,
+      emissiveIntensity: 0.45,
+      roughness: 0.78,
+      metalness: 0.0,
+    }),
+    false,
+    false,
+  );
   const plate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.2, 0.16, 0.025, 12),
     porcelainMat,
@@ -1471,7 +1591,11 @@ export function buildFullHouseScene(
 
   // Granny Bed + Blanket + Overheat / Scorch / Electric Spark VFX
   const bGrannyBed = new StaticBatcher();
-  const blanketMat = new THREE.MeshPhongMaterial({ color: 0x5c2e22, shininess: 6 });
+  const blanketMat = new THREE.MeshStandardMaterial({
+    color: 0x5c2e22,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
   bGrannyBed.addBed(-7.8, f1, 8.6, 0, 1.15, woodMat, fabricMat, blanketMat, pillowMat);
   bGrannyBed.flushInto(floor1Group);
 
@@ -1514,11 +1638,12 @@ export function buildFullHouseScene(
 
   const blanketScorchMesh = new THREE.Mesh(
     new THREE.BoxGeometry(0.95, 0.012, 0.78),
-    new THREE.MeshPhongMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0x16100d,
       emissive: 0x1a0602,
       emissiveIntensity: 0.22,
-      shininess: 4,
+      roughness: 0.94,
+      metalness: 0.0,
       transparent: true,
       opacity: 0.9,
     }),
@@ -1561,7 +1686,11 @@ export function buildFullHouseScene(
 
   const spiderRig = new THREE.Group();
   spiderRig.position.set(3.2, CEILING_1F_Y - 0.35, 7.4);
-  const spiderMat = new THREE.MeshPhongMaterial({ color: 0x110e0e, shininess: 18 });
+  const spiderMat = new THREE.MeshStandardMaterial({
+    color: 0x110e0e,
+    roughness: 0.48,
+    metalness: 0.05,
+  });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe62929 });
   const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), spiderMat);
   abdomen.position.set(0, 0.05, -0.25);
@@ -1680,9 +1809,23 @@ export function buildFullHouseScene(
   // Escape Car Group at (-4.0, b1, -5.4)
   const carGroup = new THREE.Group();
   carGroup.position.set(-4.0, b1, -5.4);
-  const carBodyMat = new THREE.MeshPhongMaterial({ color: 0x4b584d, shininess: 48 });
-  const glassMat = new THREE.MeshPhongMaterial({ color: 0x222c33, shininess: 80 });
-  const tireMat = new THREE.MeshPhongMaterial({ color: 0x151515, shininess: 5 });
+  const carBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x4b584d,
+    roughness: 0.34,
+    metalness: 0.55,
+    envMapIntensity: 1.2,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x222c33,
+    roughness: 0.12,
+    metalness: 0.15,
+    envMapIntensity: 1.3,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x151515,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
   addBox(carGroup, 4.9, 0.72, 2.08, 0, 0.58, 0, carBodyMat);
   addBox(carGroup, 2.35, 0.62, 1.88, 0.15, 1.24, 0, carBodyMat);
   addBox(carGroup, 2.42, 0.44, 1.72, 0.15, 1.24, 0, glassMat);
@@ -1738,8 +1881,16 @@ export function buildFullHouseScene(
 
   // Outdoor Night Driveway extending West from X = -11.0 to -46.0
   const bDrive = new StaticBatcher();
-  const roadMat = new THREE.MeshPhongMaterial({ color: 0x1b1d22, shininess: 10 });
-  const grassMat = new THREE.MeshPhongMaterial({ color: 0x151e14, shininess: 3 });
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1d22,
+    roughness: 0.84,
+    metalness: 0.0,
+  });
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: 0x151e14,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xa08b55 });
   bDrive.addBox(36.0, 0.14, 6.8, -29.0, b1 - 0.07, -5.4, roadMat, 0, 0, 0, false);
   bDrive.addBox(36.0, 0.12, 18.0, -29.0, b1 - 0.09, -5.4, grassMat, 0, 0, 0, false);
@@ -1762,7 +1913,15 @@ export function buildFullHouseScene(
     -10.82,
     b1 + 1.45,
     -5.4,
-    new THREE.MeshPhongMaterial({ map: textures.garageShutter, shininess: 30 }),
+    new THREE.MeshStandardMaterial({
+      map: textures.garageShutter,
+      normalMap: textures.garageShutterNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: textures.garageShutterRm,
+      metalnessMap: textures.garageShutterRm,
+      roughness: 1.0,
+      metalness: 1.0,
+    }),
   );
 
   const lockboxLed1Mat = new THREE.MeshBasicMaterial({ color: 0xb82828 });
@@ -1776,7 +1935,11 @@ export function buildFullHouseScene(
 
   const teddyGroup = new THREE.Group();
   teddyGroup.position.set(-2.8, b1, 16.8);
-  const furMat = new THREE.MeshPhongMaterial({ color: 0x6e4a2e, shininess: 4 });
+  const furMat = new THREE.MeshStandardMaterial({
+    color: 0x6e4a2e,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
   const tTorso = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), furMat);
   tTorso.position.y = 0.42;
   tTorso.castShadow = true;
@@ -1800,14 +1963,23 @@ export function buildFullHouseScene(
   // TOGGLEABLE ROOM & HALLWAY LIGHT SWITCHES + CEILING BULB RIGS
   // =====================================================================
   const roomLights = new Map<RoomLightId, RoomLightRig>();
-  const switchPlateNormalMat = new THREE.MeshPhongMaterial({ color: 0xa49b8d, shininess: 22 });
-  const switchPlateStartMat = new THREE.MeshPhongMaterial({
+  const switchPlateNormalMat = new THREE.MeshStandardMaterial({
+    color: 0xa49b8d,
+    roughness: 0.45,
+    metalness: 0.05,
+  });
+  const switchPlateStartMat = new THREE.MeshStandardMaterial({
     color: 0xe6be78,
     emissive: 0x704a14,
     emissiveIntensity: 0.65,
-    shininess: 35,
+    roughness: 0.38,
+    metalness: 0.08,
   });
-  const rockerMat = new THREE.MeshPhongMaterial({ color: 0x302b27, shininess: 18 });
+  const rockerMat = new THREE.MeshStandardMaterial({
+    color: 0x302b27,
+    roughness: 0.52,
+    metalness: 0.05,
+  });
   const bezelGlowMat = new THREE.MeshBasicMaterial({ color: 0xe6a84c });
 
   for (const sw of lightSwitches) {

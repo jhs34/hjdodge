@@ -51,25 +51,30 @@ export class TeacherPark {
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
-    const sweaterMat = new THREE.MeshPhongMaterial({
+    const sweaterMat = new THREE.MeshStandardMaterial({
       color: 0x3b4d3e,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     });
-    const pantsMat = new THREE.MeshPhongMaterial({
+    const pantsMat = new THREE.MeshStandardMaterial({
       color: 0x2a2b2e,
-      shininess: 5,
+      roughness: 0.9,
+      metalness: 0.0,
     });
-    const skinMat = new THREE.MeshPhongMaterial({
+    const skinMat = new THREE.MeshStandardMaterial({
       color: 0xd1b395,
-      shininess: 10,
+      roughness: 0.72,
+      metalness: 0.0,
     });
-    const bambooMat = new THREE.MeshPhongMaterial({
+    const bambooMat = new THREE.MeshStandardMaterial({
       color: 0xb7a05a,
-      shininess: 22,
+      roughness: 0.56,
+      metalness: 0.0,
     });
-    const bambooJointMat = new THREE.MeshPhongMaterial({
+    const bambooJointMat = new THREE.MeshStandardMaterial({
       color: 0x6e5c2b,
-      shininess: 14,
+      roughness: 0.68,
+      metalness: 0.0,
     });
 
     this.root.position.set(STORAGE_COT_POS.x, FLOOR_B1_Y, STORAGE_COT_POS.z);
@@ -98,16 +103,17 @@ export class TeacherPark {
 
     const hasDom = typeof document !== 'undefined';
     const fallbackTex = hasDom ? createTeacherParkFallbackTexture() : null;
-    const faceMat = new THREE.MeshPhongMaterial(
+    const faceMat = new THREE.MeshStandardMaterial(
       fallbackTex
         ? {
             map: fallbackTex,
             emissive: 0xffffff,
             emissiveMap: fallbackTex,
-            emissiveIntensity: 0.34,
-            shininess: 14,
+            emissiveIntensity: 0.3,
+            roughness: 0.68,
+            metalness: 0.0,
           }
-        : { color: 0xd1b395, shininess: 14 },
+        : { color: 0xd1b395, roughness: 0.68, metalness: 0.0 },
     );
     const facePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(0.3, 0.32),
@@ -334,7 +340,7 @@ export class TeacherPark {
         const disposeMat = (m: THREE.Material) => {
           if (
             m instanceof THREE.MeshBasicMaterial ||
-            m instanceof THREE.MeshPhongMaterial
+            m instanceof THREE.MeshStandardMaterial
           ) {
             m.map?.dispose();
           }

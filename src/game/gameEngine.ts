@@ -68,6 +68,10 @@ import {
 } from './deathSequenceTiming';
 import { GameState, MAX_PLAYER_HP } from './gameState';
 import {
+  createDarkHorrorEnvironment,
+  type HorrorEnvironmentHandle,
+} from '../graphics/horrorEnvironment';
+import {
   loadEndingsProgress,
   loadSettings,
   markEndingUnlocked,
@@ -114,6 +118,7 @@ export class GameEngine {
   private readonly flashlight: THREE.SpotLight;
   private readonly flashTarget: THREE.Object3D;
   private readonly nearLight: THREE.PointLight;
+  private readonly horrorEnv: HorrorEnvironmentHandle | null;
 
   private readonly sound = new SoundEngine();
   private world: FullHouseWorldSpec;
@@ -277,8 +282,16 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.22;
+
+    this.horrorEnv = createDarkHorrorEnvironment(this.renderer);
+    if (this.horrorEnv) {
+      this.scene.environment = this.horrorEnv.texture;
+      this.scene.environmentIntensity = 0.24;
+      this.heldItemView.setEnvironment(this.horrorEnv.texture, 0.55);
+    }
 
     const maxAnisotropy = this.isSoftwareRenderer
       ? 1
@@ -3639,11 +3652,14 @@ export class GameEngine {
     this.clearTrapMeshes();
     this.needleProjectile.clear();
     this.thrownItem.clear();
+    this.heldItemView.setEnvironment(null);
     this.heldItemView.dispose();
     this.knifeGauntlet.dispose();
     this.teacherPark.dispose();
     this.grannyVisual.dispose();
     this.builtScene.dispose();
+    this.scene.environment = null;
+    this.horrorEnv?.dispose();
     this.renderer.dispose();
   }
 }

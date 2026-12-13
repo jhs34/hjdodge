@@ -25,29 +25,35 @@ export class GrannyVisual {
   private walkPhase = 0;
 
   constructor(scene: THREE.Scene) {
-    const dressMat = new THREE.MeshPhongMaterial({
+    const dressMat = new THREE.MeshStandardMaterial({
       color: 0x3b2c26,
-      shininess: 6,
+      roughness: 0.9,
+      metalness: 0.0,
     });
-    const shawlMat = new THREE.MeshPhongMaterial({
+    const shawlMat = new THREE.MeshStandardMaterial({
       color: 0x261c1a,
-      shininess: 4,
+      roughness: 0.92,
+      metalness: 0.0,
     });
-    const skinMat = new THREE.MeshPhongMaterial({
+    const skinMat = new THREE.MeshStandardMaterial({
       color: 0x766c5d,
-      shininess: 10,
+      roughness: 0.72,
+      metalness: 0.0,
     });
-    const hairMat = new THREE.MeshPhongMaterial({
+    const hairMat = new THREE.MeshStandardMaterial({
       color: 0x4e4b48,
-      shininess: 8,
+      roughness: 0.88,
+      metalness: 0.0,
     });
-    const headShellMat = new THREE.MeshPhongMaterial({
+    const headShellMat = new THREE.MeshStandardMaterial({
       color: 0x1d1b1c,
-      shininess: 4,
+      roughness: 0.9,
+      metalness: 0.0,
     });
-    const batMat = new THREE.MeshPhongMaterial({
+    const batMat = new THREE.MeshStandardMaterial({
       color: 0x4b2f1c,
-      shininess: 18,
+      roughness: 0.62,
+      metalness: 0.0,
     });
 
     this.root.add(this.bodyPivot);
@@ -145,12 +151,13 @@ export class GrannyVisual {
     this.headGroup.add(hairCap);
 
     const fallbackTex = createGrannyFaceFallbackTexture();
-    const faceMat = new THREE.MeshPhongMaterial({
+    const faceMat = new THREE.MeshStandardMaterial({
       map: fallbackTex,
       emissive: 0xffffff,
       emissiveMap: fallbackTex,
-      emissiveIntensity: 0.28,
-      shininess: 16,
+      emissiveIntensity: 0.24,
+      roughness: 0.64,
+      metalness: 0.0,
     });
     const facePlane = new THREE.Mesh(
       new THREE.PlaneGeometry(0.324, 0.364),
@@ -313,7 +320,7 @@ export class GrannyVisual {
         const disposeMat = (m: THREE.Material) => {
           if (
             m instanceof THREE.MeshBasicMaterial ||
-            m instanceof THREE.MeshPhongMaterial
+            m instanceof THREE.MeshStandardMaterial
           ) {
             m.map?.dispose();
           }

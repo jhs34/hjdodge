@@ -20,15 +20,17 @@ export class KnifeGauntlet {
   private whooshCooldownSec = 0;
 
   constructor(scene: THREE.Scene) {
-    const bladeMat = new THREE.MeshPhongMaterial({
+    const bladeMat = new THREE.MeshStandardMaterial({
       color: 0xdbe3ea,
       emissive: 0x2b1212,
-      emissiveIntensity: 0.25,
-      shininess: 95,
+      emissiveIntensity: 0.2,
+      roughness: 0.18,
+      metalness: 0.92,
     });
-    const handleMat = new THREE.MeshPhongMaterial({
+    const handleMat = new THREE.MeshStandardMaterial({
       color: 0x452818,
-      shininess: 18,
+      roughness: 0.68,
+      metalness: 0.0,
     });
 
     const configs: Array<[number, number, number]> = [

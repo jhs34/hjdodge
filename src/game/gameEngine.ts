@@ -77,6 +77,10 @@ import {
   type HorrorEnvironmentHandle,
 } from '../graphics/horrorEnvironment';
 import {
+  HorrorPostPipeline,
+  resolvePostFxPreset,
+} from '../graphics/horrorPostPipeline';
+import {
   loadEndingsProgress,
   loadSettings,
   markEndingUnlocked,
@@ -156,6 +160,11 @@ export class GameEngine {
   private structuralWalls: readonly WallBox[] = [];
   private readonly tmpLookDir = new THREE.Vector3();
   private hadActiveShadowPass = false;
+  private postPipeline: HorrorPostPipeline | null = null;
+  private usePostPipeline = false;
+  private currentGrannyDanger = 0;
+  private qaAllowSoftwarePost = false;
+  private qaDangerLevel: number | null = null;
 
   private phase: GamePhase = 'TITLE';
   private activeTarget: InteractableTarget | null = null;
@@ -439,6 +448,7 @@ export class GameEngine {
     });
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.webglLost = false;
+      this.postPipeline?.resetTemporalState();
       this.handleResize();
     });
 
@@ -523,6 +533,50 @@ export class GameEngine {
       }
     }
     this.syncDynamicShadows(true);
+    this.syncPostPipeline(quality);
+  }
+
+  private syncPostPipeline(quality: GameSettings['shadowQuality']): void {
+    const allowSoftwarePost = import.meta.env.DEV && this.qaAllowSoftwarePost;
+    const preset = resolvePostFxPreset(
+      quality,
+      this.isSoftwareRenderer,
+      allowSoftwarePost,
+    );
+    if (!preset.useComposer) {
+      this.usePostPipeline = false;
+      this.renderer.toneMapping = preset.rendererToneMapping;
+      return;
+    }
+
+    if (!this.postPipeline) {
+      try {
+        this.postPipeline = new HorrorPostPipeline(
+          this.renderer,
+          this.scene,
+          this.camera,
+          this.heldItemView,
+        );
+      } catch {
+        this.postPipeline = null;
+        this.usePostPipeline = false;
+        this.renderer.toneMapping = THREE.AgXToneMapping;
+        return;
+      }
+    }
+
+    this.postPipeline.applyPreset(preset);
+    const width = Math.max(
+      2,
+      this.hud.canvasHost.clientWidth || window.innerWidth,
+    );
+    const height = Math.max(
+      2,
+      this.hud.canvasHost.clientHeight || window.innerHeight,
+    );
+    this.postPipeline.setSize(width, height);
+    this.renderer.toneMapping = preset.rendererToneMapping;
+    this.usePostPipeline = true;
   }
 
   private syncDynamicShadows(force = false): void {
@@ -671,6 +725,8 @@ export class GameEngine {
     this.builtScene.setRoomLightState('living_room', true);
     this.player.resetPosition(PLAYER_START_SPAWN);
     this.syncCameraToPlayer();
+    this.currentGrannyDanger = 0;
+    this.postPipeline?.resetTemporalState();
     this.releaseWakeLock();
     this.hud.showTitle(loadEndingsProgress());
   }
@@ -778,6 +834,7 @@ export class GameEngine {
         : Math.min(window.devicePixelRatio || 1, maxDpr),
     );
     this.renderer.setSize(width, height);
+    this.postPipeline?.setSize(width, height);
   }
 
   private startNewRun(): void {
@@ -844,6 +901,8 @@ export class GameEngine {
     this.player.trapsRemaining = MAX_TRAPS;
     this.player.placedTraps = [];
     this.lastSafePos = { ...PLAYER_START_SPAWN };
+    this.currentGrannyDanger = 0;
+    this.postPipeline?.resetTemporalState();
 
     void this.requestWakeLock();
     this.beginDayIntro('집에서 탈출하세요.');
@@ -1015,6 +1074,8 @@ export class GameEngine {
       this.phase,
       true,
     );
+    this.currentGrannyDanger = 0;
+    this.postPipeline?.resetTemporalState();
 
     this.hud.showDayIntro(this.state.day, subtitle);
     if (this.dayIntroTimer !== null) {
@@ -2322,7 +2383,7 @@ export class GameEngine {
     }
   }
 
-  private renderScenePasses(): void {
+  private renderScenePasses(dt = 0.016): void {
     if (this.renderer.shadowMap.enabled) {
       const needShadows =
         this.flashlight.intensity > 0.05 ||
@@ -2333,6 +2394,10 @@ export class GameEngine {
         this.renderer.shadowMap.needsUpdate = true;
         this.hadActiveShadowPass = needShadows;
       }
+    }
+    if (this.usePostPipeline && this.postPipeline) {
+      this.postPipeline.render(dt, this.currentGrannyDanger);
+      return;
     }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -2357,13 +2422,14 @@ export class GameEngine {
       false,
     );
     if (!this.isSoftwareRenderer) {
-      this.renderScenePasses();
+      this.renderScenePasses(dt);
       return;
     }
     this.renderAccumulator += dt;
     if (this.renderAccumulator >= 0.125) {
+      const passDt = this.renderAccumulator;
       this.renderAccumulator = 0;
-      this.renderScenePasses();
+      this.renderScenePasses(passDt);
     }
   }
 
@@ -2382,12 +2448,14 @@ export class GameEngine {
     }
 
     if (this.phase === 'DYING') {
+      this.currentGrannyDanger = this.deathSeq?.kind === 'granny' ? 0.85 : 0;
       this.updateDeathSequence(dt);
       this.renderIfReady(dt);
       return;
     }
 
     if (this.phase === 'ENDING_1' || this.phase === 'ENDING_2') {
+      this.currentGrannyDanger = 0;
       const cutRes = this.cutscene.update(
         dt,
         this.camera,
@@ -2956,6 +3024,10 @@ export class GameEngine {
           distToGranny < 10.5)
           ? Math.max(0.18, Math.min(0.85, (11 - distToGranny) / 9))
           : 0;
+      this.currentGrannyDanger =
+        import.meta.env.DEV && this.qaDangerLevel !== null
+          ? this.qaDangerLevel
+          : grannyDanger;
 
       this.sound.updateTensionHeartbeat(
         dt,
@@ -3047,6 +3119,7 @@ export class GameEngine {
         elapsedSec: this.runElapsedSec,
       });
     } else if (this.phase === 'TITLE') {
+      this.currentGrannyDanger = 0;
       this.camera.rotation.y = Math.sin(this.elapsed * 0.25) * 0.22;
       this.camera.rotation.x = -0.05 + Math.sin(this.elapsed * 0.18) * 0.03;
     }
@@ -3057,6 +3130,7 @@ export class GameEngine {
   private startEnding1(): void {
     if (this.phase === 'ENDING_1' || this.phase === 'ENDING_2') return;
     this.phase = 'ENDING_1';
+    this.currentGrannyDanger = 0;
     this.closeLiveDialogs();
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
@@ -3086,6 +3160,7 @@ export class GameEngine {
       this.phase,
       true,
     );
+    this.postPipeline?.resetTemporalState();
     this.cutscene.startEnding1(this.builtScene, this.grannyVisual, this.sound);
     this.hud.startCutsceneUi('시동을 켰다! 지하실 차고 문이 열리기 시작한다!');
   }
@@ -3093,6 +3168,7 @@ export class GameEngine {
   private startEnding2(): void {
     if (this.phase === 'ENDING_1' || this.phase === 'ENDING_2') return;
     this.phase = 'ENDING_2';
+    this.currentGrannyDanger = 0;
     this.closeLiveDialogs();
     this.input.setEnabled(false);
     this.input.setTouchSprintMode(false);
@@ -3122,15 +3198,39 @@ export class GameEngine {
       this.phase,
       true,
     );
+    this.postPipeline?.resetTemporalState();
     this.cutscene.startEnding2(this.builtScene, this.grannyVisual, this.sound);
     this.hud.startCutsceneUi('열쇠 1을 주방 씽크대 배수구에 끼워보았다.');
   }
 
   private applyDevSceneFromUrl(): void {
     if (!import.meta.env.DEV) return;
-    const devScene = new URLSearchParams(window.location.search).get(
-      'devScene',
-    );
+    const params = new URLSearchParams(window.location.search);
+    const devScene = params.get('devScene');
+    const devPostFxParam = params.get('devPostFx');
+    const devDangerParam = params.get('devDanger');
+
+    const devPostFx =
+      devPostFxParam === 'off' ||
+      devPostFxParam === 'medium' ||
+      devPostFxParam === 'high'
+        ? devPostFxParam
+        : null;
+    if (devPostFx) {
+      this.qaAllowSoftwarePost = devPostFx !== 'off';
+      this.settings = { ...this.settings, shadowQuality: devPostFx };
+      this.applyShadowQuality(devPostFx);
+      this.hud.syncSettings(this.settings);
+    }
+
+    if (devDangerParam !== null && devDangerParam !== '') {
+      const parsedDanger = Number(devDangerParam);
+      if (Number.isFinite(parsedDanger)) {
+        this.qaDangerLevel = Math.max(0, Math.min(1, parsedDanger));
+        this.currentGrannyDanger = this.qaDangerLevel;
+      }
+    }
+
     if (!devScene) return;
 
     this.applyDevSceneCases(devScene);
@@ -3148,6 +3248,7 @@ export class GameEngine {
       this.phase,
       true,
     );
+    this.postPipeline?.resetTemporalState();
   }
 
   private applyDevSceneCases(devScene: string): void {
@@ -3761,6 +3862,8 @@ export class GameEngine {
     this.grannyVisual.dispose();
     this.builtScene.dispose();
     this.flashlightCookie.dispose();
+    this.postPipeline?.dispose();
+    this.postPipeline = null;
     this.scene.environment = null;
     this.horrorEnv?.dispose();
     this.renderer.dispose();

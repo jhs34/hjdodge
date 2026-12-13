@@ -10,6 +10,9 @@ export default defineConfig({
           if (id.includes('node_modules/three')) {
             return 'three-vendor';
           }
+          if (id.includes('node_modules/postprocessing') || id.includes('node_modules/n8ao')) {
+            return 'postfx-vendor';
+          }
           return undefined;
         },
       },

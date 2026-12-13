@@ -2287,6 +2287,8 @@ export function buildFullHouseScene(
     return 1;
   };
 
+  const ROOM_LIGHT_SCALE = 0.72;
+
   const syncFixedLightPool = (
     playerX: number,
     playerY: number,
@@ -2369,8 +2371,8 @@ export function buildFullHouseScene(
       slot.color.setHex(rig.def.color);
       slot.position.set(rig.def.lightPos.x, rig.def.lightPos.y, rig.def.lightPos.z);
       slot.distance = rig.def.distance;
-      const spotTrim = rig.def.id === activeShadowRigId ? 0.58 : 1.0;
-      slot.intensity = rig.def.intensity * weight * spotTrim;
+      const spotTrim = rig.def.id === activeShadowRigId ? 0.5 : 1.0;
+      slot.intensity = rig.def.intensity * ROOM_LIGHT_SCALE * weight * spotTrim;
     }
   };
 
@@ -2510,7 +2512,8 @@ export function buildFullHouseScene(
     );
     roomShadowSpot.target.updateMatrixWorld();
     roomShadowSpot.distance = Math.min(20, bestRig.def.distance + 1.5);
-    roomShadowSpot.intensity = bestRig.def.intensity * 0.72 * bestWeight;
+    roomShadowSpot.intensity =
+      bestRig.def.intensity * ROOM_LIGHT_SCALE * 0.68 * bestWeight;
     roomShadowSpot.shadow.radius = blurRadius;
 
     syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);

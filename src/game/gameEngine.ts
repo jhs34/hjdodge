@@ -2443,6 +2443,7 @@ export class GameEngine {
     this.updateLivingRoomTv(dt);
     if (!this.hud.isOpaqueScreenVisible() && !this.hud.isPauseBlockingModalOpen()) {
       this.builtScene.updateAmbientDust(dt);
+      this.builtScene.updateRoomLightFlicker(dt);
       this.builtScene.clockPendulumPivot.rotation.z =
         Math.sin(this.elapsed * Math.PI) * 0.14;
     }

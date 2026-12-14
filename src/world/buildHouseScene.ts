@@ -16,6 +16,7 @@ import {
   createWallScratch69Texture,
   type HouseTextureSet,
 } from '../assets/proceduralTextures';
+import { RoomLightFlickerController } from '../graphics/roomLightFlicker';
 import type {
   BatteryPickupDef,
   DoorDef,
@@ -101,6 +102,7 @@ export interface BuiltHouseScene {
     elapsedSec?: number,
   ) => void;
   hasActiveRoomShadow: () => boolean;
+  updateRoomLightFlicker: (dt: number) => void;
   updateAmbientDust: (dt: number) => void;
   applyRunClues: (
     password: [number, number, number],
@@ -2243,7 +2245,7 @@ export function buildFullHouseScene(
   const ROOM_FILL_POOL_SIZE = 4;
   const roomFillPool: THREE.PointLight[] = [];
   for (let i = 0; i < ROOM_FILL_POOL_SIZE; i++) {
-    const fill = new THREE.PointLight(0xffdca8, 0, 18, 0.85);
+    const fill = new THREE.PointLight(0xffb86b, 0, 18, 0.85);
     fill.visible = true;
     fill.castShadow = false;
     root.add(fill);
@@ -2251,7 +2253,7 @@ export function buildFullHouseScene(
   }
 
   const roomShadowSpot = new THREE.SpotLight(
-    0xffdca8,
+    0xffb86b,
     0,
     18,
     Math.PI * 0.44,
@@ -2287,7 +2289,15 @@ export function buildFullHouseScene(
     return 1;
   };
 
-  const ROOM_LIGHT_SCALE = 0.72;
+  const ROOM_LIGHT_SCALE = 0.56;
+  const lightFlicker = new RoomLightFlickerController();
+  const activeOnLightIds: RoomLightId[] = [];
+  const tmpBulbColor = new THREE.Color();
+  const slotLightIds: Array<RoomLightId | null> = new Array(
+    ROOM_FILL_POOL_SIZE,
+  ).fill(null);
+  const slotBaseIntensities: number[] = new Array(ROOM_FILL_POOL_SIZE).fill(0);
+  let activeShadowBaseIntensity = 0;
 
   const syncFixedLightPool = (
     playerX: number,
@@ -2298,6 +2308,9 @@ export function buildFullHouseScene(
       moonLight.intensity = 2.4;
       roomShadowSpot.intensity = 0;
       activeShadowRigId = null;
+      activeShadowBaseIntensity = 0;
+      slotLightIds.fill(null);
+      slotBaseIntensities.fill(0);
       const b1Rig = roomLights.get('basement_hall');
       if (b1Rig) {
         roomFillPool[0].color.setHex(b1Rig.def.color);
@@ -2319,6 +2332,9 @@ export function buildFullHouseScene(
       moonLight.intensity = 0;
       roomShadowSpot.intensity = 0;
       activeShadowRigId = null;
+      activeShadowBaseIntensity = 0;
+      slotLightIds.fill(null);
+      slotBaseIntensities.fill(0);
       const kitchenRig = roomLights.get('kitchen');
       if (kitchenRig) {
         roomFillPool[0].color.setHex(kitchenRig.def.color);
@@ -2364,6 +2380,8 @@ export function buildFullHouseScene(
       const slot = roomFillPool[i];
       const entry = candidates[i];
       if (!entry) {
+        slotLightIds[i] = null;
+        slotBaseIntensities[i] = 0;
         slot.intensity = 0;
         continue;
       }
@@ -2372,7 +2390,10 @@ export function buildFullHouseScene(
       slot.position.set(rig.def.lightPos.x, rig.def.lightPos.y, rig.def.lightPos.z);
       slot.distance = rig.def.distance;
       const spotTrim = rig.def.id === activeShadowRigId ? 0.5 : 1.0;
-      slot.intensity = rig.def.intensity * ROOM_LIGHT_SCALE * weight * spotTrim;
+      const base = rig.def.intensity * ROOM_LIGHT_SCALE * weight * spotTrim;
+      slotLightIds[i] = rig.def.id;
+      slotBaseIntensities[i] = base;
+      slot.intensity = base * lightFlicker.getMultiplier(rig.def.id);
     }
   };
 
@@ -2401,6 +2422,9 @@ export function buildFullHouseScene(
     const rig = roomLights.get(id);
     if (!rig) return;
     rig.isOn = on;
+    if (!on) {
+      lightFlicker.reset(id);
+    }
     rig.rockerMesh.rotation.x = on ? 0.34 : -0.34;
     rig.bulbMat.color.setHex(on ? rig.def.color : 0x2b2723);
     rig.indicatorMat.color.setHex(
@@ -2408,12 +2432,14 @@ export function buildFullHouseScene(
     );
     if (!on && activeShadowRigId === id) {
       activeShadowRigId = null;
+      activeShadowBaseIntensity = 0;
       roomShadowSpot.intensity = 0;
     }
     syncFixedLightPool(lastVisX, lastVisY, lastVisZ);
   };
 
   const resetAllRoomLightsOff = (): void => {
+    lightFlicker.reset();
     for (const id of roomLights.keys()) {
       const rig = roomLights.get(id);
       if (!rig) continue;
@@ -2426,6 +2452,9 @@ export function buildFullHouseScene(
       }
     }
     activeShadowRigId = null;
+    activeShadowBaseIntensity = 0;
+    slotLightIds.fill(null);
+    slotBaseIntensities.fill(0);
     roomShadowSpot.intensity = 0;
     for (const slot of roomFillPool) {
       slot.intensity = 0;
@@ -2442,6 +2471,7 @@ export function buildFullHouseScene(
   ): void => {
     if (maxRoomShadowLights <= 0 || cutsceneMode !== 'NONE') {
       activeShadowRigId = null;
+      activeShadowBaseIntensity = 0;
       roomShadowSpot.intensity = 0;
       syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
       return;
@@ -2493,6 +2523,7 @@ export function buildFullHouseScene(
 
     if (!bestRig) {
       activeShadowRigId = null;
+      activeShadowBaseIntensity = 0;
       roomShadowSpot.intensity = 0;
       syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
       return;
@@ -2512,8 +2543,10 @@ export function buildFullHouseScene(
     );
     roomShadowSpot.target.updateMatrixWorld();
     roomShadowSpot.distance = Math.min(20, bestRig.def.distance + 1.5);
-    roomShadowSpot.intensity =
+    activeShadowBaseIntensity =
       bestRig.def.intensity * ROOM_LIGHT_SCALE * 0.68 * bestWeight;
+    roomShadowSpot.intensity =
+      activeShadowBaseIntensity * lightFlicker.getMultiplier(bestRig.def.id);
     roomShadowSpot.shadow.radius = blurRadius;
 
     syncFixedLightPool(playerPos.x, playerPos.y, playerPos.z);
@@ -2523,6 +2556,38 @@ export function buildFullHouseScene(
     cutsceneMode === 'NONE' &&
     activeShadowRigId !== null &&
     roomShadowSpot.intensity > 0.05;
+
+  const updateRoomLightFlicker = (dt: number): void => {
+    if (cutsceneMode !== 'NONE') return;
+    activeOnLightIds.length = 0;
+    for (const [id, rig] of roomLights) {
+      if (rig.isOn) {
+        activeOnLightIds.push(id);
+      }
+    }
+    if (activeOnLightIds.length === 0) return;
+
+    lightFlicker.update(dt, activeOnLightIds);
+    for (let i = 0; i < ROOM_FILL_POOL_SIZE; i++) {
+      const lightId = slotLightIds[i];
+      if (lightId !== null) {
+        roomFillPool[i].intensity =
+          slotBaseIntensities[i] * lightFlicker.getMultiplier(lightId);
+      }
+    }
+    if (activeShadowRigId !== null && activeShadowBaseIntensity > 0) {
+      roomShadowSpot.intensity =
+        activeShadowBaseIntensity * lightFlicker.getMultiplier(activeShadowRigId);
+    }
+    for (let i = 0; i < activeOnLightIds.length; i++) {
+      const id = activeOnLightIds[i];
+      const rig = roomLights.get(id);
+      if (!rig) continue;
+      const mult = lightFlicker.getMultiplier(id);
+      tmpBulbColor.setHex(rig.def.color).multiplyScalar(0.55 + 0.45 * mult);
+      rig.bulbMat.color.copy(tmpBulbColor);
+    }
+  };
 
   const setCutsceneFloorMode = (mode: 'NONE' | 'ENDING_1' | 'ENDING_2') => {
     cutsceneMode = mode;
@@ -2591,6 +2656,7 @@ export function buildFullHouseScene(
     resetAllRoomLightsOff,
     updateDynamicLightShadows,
     hasActiveRoomShadow,
+    updateRoomLightFlicker,
     updateAmbientDust,
     applyRunClues,
     updateVisibilityForPlayer,
